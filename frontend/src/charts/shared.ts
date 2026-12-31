@@ -30,6 +30,9 @@ export const LIGHT: string[] = rules.light;
 export const DARK: string[] = rules.dark;
 export const NAMED_PALETTES: Record<string, string[]> = rules.palettes;
 
+/** How the columns of a map are known by their names. */
+export const PLACES: Record<keyof typeof rules.places, string> = rules.places;
+
 /** Words that stand in a report too. */
 export const WORDS_OF_BOTH: Record<keyof typeof rules.words, Said> = rules.words;
 /** What is written behind a number cut to thousands, millions and so on: 12.3K. */

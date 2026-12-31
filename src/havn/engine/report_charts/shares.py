@@ -5,7 +5,7 @@ import math
 from collections.abc import Callable
 from typing import Any
 
-from havn.engine.report_charts.axes import blank_axes, shorten, style_axes
+from havn.engine.report_charts.axes import blank_axes, outline, scale_key, shorten, style_axes
 from havn.engine.report_charts.colors import colors_of, ink_on, mix
 from havn.engine.report_charts.rows import Input
 from havn.engine.report_charts.rules import (
@@ -212,11 +212,7 @@ def draw_heatmap(ax: Any, c: Input) -> None:
 
     if not written and c.cfg.get("showLegend") is not False:
         # Where the numbers have no room, the ends of the scale say what a shade is.
-        ends = dict.fromkeys([low, 0.0, high] if both else [low, high])
-        marks = [ax.bar([0], [0], color=shade(v), label=c.tick(v)) for v in ends]
-        ax.legend(handles=marks, frameon=False, fontsize=c.text, labelcolor=INK_SECONDARY, loc="upper left",
-                  bbox_to_anchor=(-0.02, -0.02), ncol=len(marks), handlelength=1.1, handleheight=0.9,
-                  columnspacing=1.2, borderaxespad=0.1)
+        scale_key(ax, c, [low, high], shade, (-0.02, -0.02))
     for y, name in enumerate(rows):
         for x, beside in enumerate(across):
             v = held.get((name, beside))
@@ -234,9 +230,6 @@ def draw_heatmap(ax: Any, c: Input) -> None:
 
 
 def draw_sankey(ax: Any, c: Input) -> None:
-    from matplotlib.patches import PathPatch
-    from matplotlib.path import Path
-
     from_, to, value = _flow(c)
     links = [(a, b, v) for a, b, r in zip(c.names(from_), c.names(to), c.rows) if (v := number_in(r[value]) or 0) > 0]
     if not links:
@@ -294,8 +287,7 @@ def draw_sankey(ax: Any, c: Input) -> None:
         x1, x2 = xs[a[0]] + thick, xs[b[0]]
         mid = (x1 + x2) / 2
         points = [(x1, y1[i]), (mid, y1[i]), (mid, y2), (x2, y2), (x2, y2 + h), (mid, y2 + h), (mid, y1[i] + h), (x1, y1[i] + h), (x1, y1[i])]
-        codes = [Path.MOVETO, Path.CURVE4, Path.CURVE4, Path.CURVE4, Path.LINETO, Path.CURVE4, Path.CURVE4, Path.CURVE4, Path.CLOSEPOLY]
-        ax.add_patch(PathPatch(Path(points, codes), facecolor=colors[a[1]], alpha=0.35, linewidth=0))
+        outline(ax, points, "MCCCLCCCZ", facecolor=colors[a[1]], alpha=0.35, linewidth=0)
     for layer in layers:
         written: list[float] = []
         for n in sorted(layer, key=lambda n: -size[n]):

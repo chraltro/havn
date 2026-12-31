@@ -8,6 +8,9 @@ import type { Payload } from "./types";
 // progress screen (Wizard holds that back for 300 ms).
 export const FIRST_POLL_MS = 200;
 export const BACKOFF_MS = [2000, 5000];
+/** How often a result asks for the text about it, and for how long: after that it stands without. */
+const TEXT_EVERY_MS = 1200;
+const TEXT_FOR_MS = 90_000;
 
 /** How long and how often a cancel that did not get through is sent again. */
 export const TELL_EVERY_MS = 5000;
@@ -157,6 +160,22 @@ export function useWizard(id: string): Wizard {
       document.removeEventListener("visibilitychange", awake);
     };
   }, [sessionId, stepId, pending, show]);
+
+  // The number is shown before the text about it is written, and the text comes on by itself.
+  const writing = !!view?.step.props?.writing;
+  useEffect(() => {
+    if (!writing || !sessionId) return;
+    const since = Date.now();
+    const done = () => {
+      const now = current.current;
+      if (now?.step.props?.writing) show({ ...now, step: { ...now.step, props: { ...now.step.props, writing: false } } });
+    };
+    const timer = setInterval(() => {
+      if (Date.now() - since > TEXT_FOR_MS) return done();
+      if (!busy.current) simple.session(sessionId).then(show, () => {});
+    }, TEXT_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [writing, sessionId, stepId, show]);
 
   const post = useCallback(
     async (call: () => Promise<Payload>) => {

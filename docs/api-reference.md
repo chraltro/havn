@@ -380,6 +380,7 @@ See [Dashboards and Sharing](dashboards-sharing.md).
 | GET | `/api/relations` | read | The relations between tables, from `relations.yml` |
 | PUT | `/api/relations` | write | Save them. Body: `relations`, `columns`, `stamp?` (from the GET, so that nobody else is written over) |
 | POST | `/api/relations/suggest` | write | Relations that seem to be there, tried on the data |
+| POST | `/api/geo/map` | none | Where places are on a map, with the coastline around them. Body: `names`, `points?` (latitude and longitude of each), `within?` (the country of each), `column?`, `level?`, `country?`, `by?`, `view?`. It reads nothing from the workspace |
 
 ### Sharing
 
@@ -594,6 +595,8 @@ See [Performance](performance.md) and [Resources](resources.md). Plans and error
 | POST | `/api/running/{run_id}/stop` | read | Stop one of them. Your own query with read, anything else with execute |
 | GET | `/api/config/currency` | read | The currency amounts are shown in |
 | PUT | `/api/config/currency` | write | Write it in `project.yml`. Body: `currency` |
+| GET | `/api/config/model` | read | The language model that works out answers in the simple view, how much it thinks, and what there is to choose |
+| PUT | `/api/config/model` | write | Write them in `project.yml`. Body: `model`, `effort` (`low`, `medium`, `high`, `xhigh` or `max`) |
 | GET | `/api/config/database` | read | The memory and thread limits of DuckDB |
 | PUT | `/api/config/database` | write | Change them in `project.yml`. Body: `memory_limit?`, `threads?` |
 | GET | `/api/circuits` | read | Scripts that failed three times in a row, which havn skips for a minute before it tries again |

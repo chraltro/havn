@@ -272,6 +272,19 @@ def follows_the_newest(sql: str) -> bool:
     return False
 
 
+def picks_the_newest(sql: str) -> bool:
+    """Whether ``sql`` leaves out rows older than the newest there are. "Up to the newest day" leaves nothing out: the
+    rows of the year before, moved on by a year, have to stop there."""
+    tree = _parsed(sql)
+    if tree is None:
+        return False
+    for cond in list(tree.find_all(exp.LTE, exp.GTE)):
+        limit, of = (cond.expression, cond.this) if isinstance(cond, exp.LTE) else (cond.this, cond.expression)
+        if next(limit.find_all(exp.Max), None) is not None and next(of.find_all(exp.Max), None) is None:
+            cond.replace(exp.true())
+    return follows_the_newest(tree.sql(dialect="duckdb"))
+
+
 #: A year, a month or the last twelve months. A single day or a week of its own is something else.
 _STRETCH = re.compile(r"\byear\(|\('(year|month)'|\bextract\((year|month)\b|interval '?(12'? months?|1'? years?)\b", re.IGNORECASE)
 

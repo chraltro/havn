@@ -84,6 +84,8 @@ def test_each_type_is_drawn_and_awkward_rows_do_not_break_it(kind):
         good = widget(kind, ["a", "b", "n"], [["x", "p", 1], ["x", "q", 2], ["y", "p", 3]])
     elif kind in ("bubble", "radar", "scatter"):
         good = widget(kind, ["name", "a", "b", "c"], [["x", 1, 2, 3], ["y", 4, 5, 6]])
+    elif kind == "map":
+        good = widget(kind, ["city", "income", "cost"], [["Oslo", 5, 2], ["Bergen", -3, 1], ["Nowhere", 4, 1]])
     else:
         good = widget(kind, ["month", "income", "cost"], [[m, i * 10, 50 - i] for i, m in enumerate(MONTHS, 1)])
     assert render.render_widget_png(good, "nb").startswith(b"\x89PNG")

@@ -179,6 +179,8 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
       <>
         <Chart
           type={p.kind}
+          // What a column is called says whether 0301 is a municipality or a postcode.
+          named={p.kind === "map" ? p.x : undefined}
           columns={["", series[0].name]}
           rows={rows.map((r) => r.slice(0, 2))}
           x={0}

@@ -204,6 +204,12 @@ def _answer_table(ctx: Ctx, plan: dict) -> tuple[dict, dict, dict | None]:
                                         ctx.user, ctx.locale, table, head)
 
 
+def text_for_the_step(ctx: Ctx, made: dict) -> dict | None:
+    """``made``, the text just written about the answer, as the step shows it to the one who asked."""
+    ctx.data["explanation"] = made
+    return _answer_table(ctx, ctx.data["plan"])[2]
+
+
 def _over(ctx: Ctx, conn, answer: dict, metrics: dict) -> dict:
     """``answer`` over the stretch of time it is shown for."""
     from havn.engine.dashboards.windows import workspace_today
@@ -301,6 +307,7 @@ def result_step(ctx: Ctx) -> dict:
             "time": head.pop("time", None),
             "headline": head,
             "explanation": text,
+            "writing": bool(ctx.data.get("writing")),
             "table": table,
             "chart": (plan.get("answer") or {}).get("chart"),
             "checks": checks,

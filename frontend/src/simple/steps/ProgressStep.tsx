@@ -48,13 +48,14 @@ export default function ProgressStep({ step, session, sending, offline, cancel, 
     return () => clearInterval(timer);
   }, [running?.id, offline]);
 
-  // Counted from when the page was opened: somebody who comes back has waited longer, and knows it.
+  // Counted from when the page was opened, or the job before this one ended: somebody who comes back has waited longer, and knows it.
   const [waited, setWaited] = useState(0);
   useEffect(() => {
+    setWaited(0);
     const began = Date.now();
     const timer = setInterval(() => setWaited((Date.now() - began) / 1000), 5000);
     return () => clearInterval(timer);
-  }, []);
+  }, [step.id]);
   const usual: number | null = step.props.usual_s ?? null;
   // A question to the language model takes about this long until the workspace has times of its own.
   const question = session.kind === "new_question";

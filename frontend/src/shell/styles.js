@@ -72,7 +72,7 @@ export const styles = {
     background: "none", border: "none", padding: 0, cursor: "pointer",
     textDecoration: "underline dotted", textUnderlineOffset: "3px",
   },
-  fileTabs: { display: "flex", alignItems: "stretch", overflowX: "auto", flexShrink: 0, background: "var(--havn-bg-secondary)", borderBottom: "1px solid var(--havn-border)" },
+  fileTabs: { display: "flex", alignItems: "stretch", overflow: "auto hidden", flexShrink: 0, background: "var(--havn-bg-secondary)", borderBottom: "1px solid var(--havn-border)" },
   fileTab: { display: "flex", alignItems: "center", flexShrink: 0, borderRight: "1px solid var(--havn-border)", color: "var(--havn-text-secondary)" },
   fileTabActive: { background: "var(--havn-bg)", color: "var(--havn-text)" },
   fileTabName: { padding: "5px 2px 5px 10px", background: "none", border: "none", color: "inherit", cursor: "pointer", fontSize: "11.5px", whiteSpace: "nowrap", fontFamily: "var(--havn-font-mono)" },

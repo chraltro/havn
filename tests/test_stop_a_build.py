@@ -206,6 +206,7 @@ def test_a_planned_run_that_waits_says_for_what_and_runs_afterwards(project, sch
     try:
         assert _start(scheduler, project) == "queued"
         _until(lambda: _fires(project) == [("queued", "Waits for transform 'gold.sales'")])
+        _until(gate.waiting)
         [waiting] = gate.waiting()
         assert (waiting.label, waiting.origin.trigger, waiting.stoppable) == ("job 'night'", "scheduled", True)
         assert _start(scheduler, project) == "skipped"

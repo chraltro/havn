@@ -5,12 +5,13 @@ import Waiting from "../../Waiting";
 import { simple } from "../api";
 import { useCopy, useEngineerLink } from "../context";
 import { span, when } from "../format";
-import AnswerTile from "../parts/AnswerTile";
+import ActionBar from "../parts/ActionBar";
 import AskBox, { ReadyOnPhone } from "../parts/AskBox";
 import Button, { ButtonLink } from "../parts/Button";
 import Disclosure from "../parts/Disclosure";
 import FirstNumber from "../parts/FirstNumber";
-import FrontDashboard, { useFront } from "../parts/FrontDashboard";
+import FrontCards from "../parts/FrontCards";
+import FrontDashboard, { useFront, type Done } from "../parts/FrontDashboard";
 import Heading from "../parts/Heading";
 import Late from "../parts/Late";
 import Link from "../parts/Link";
@@ -21,11 +22,12 @@ import PageFoot from "../parts/PageFoot";
 import Recent from "../parts/Recent";
 import SourcesLine, { SourcesAmiss } from "../parts/SourcesLine";
 import Working from "../parts/Working";
+import { dashboards } from "../dashboards";
 import { readHome } from "../home";
 import { isWaiting, takeBack as takeItBack } from "../later";
 import { wasCancelled } from "../mine";
 import { navigate } from "../route";
-import type { Home as HomeData } from "../types";
+import type { AnswerCard, Home as HomeData } from "../types";
 import { answerKey, homeKey, seen } from "../seen";
 import { useYesterday } from "../useYesterday";
 import { useLoad } from "./useLoad";
@@ -47,6 +49,8 @@ const MOVED = 8;
 /** Answers that are read before anybody opens them, after the page itself is done. */
 const AHEAD = 4;
 const AHEAD_MS = 1500;
+/** How long what was done to the front page is said, with a way to take it back. */
+const SAID_MS = 9000;
 const ANSWERED = ["proposal", "result", "swap", "findings"];
 const WORKING = ["planning", "building", "telling"];
 type Deleted = { deleted: string; title: string; whole: boolean };
@@ -61,7 +65,7 @@ const onFront = (data: HomeData | null | undefined) => (data?.answers ?? []).fil
 export default function Home() {
   const { locale, t, why } = useCopy();
   const { data, setData, failure, reload } = useLoad<HomeData>(() => readHome(locale), [locale], () => homeKey(locale));
-  const { front, awaited, reload: reloadFront } = useFront();
+  const { front, awaited, reload: reloadFront, choose } = useFront();
   const engineer = useEngineerLink();
   const [allOpen, setAllOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -80,6 +84,13 @@ export default function Home() {
   const [checking, setChecking] = useState<string[]>([]);
   const { start, starting, problem, waiting, takeBack } = useStart(data, true);
   const checked = useRef(new Set<string>());
+  const [editing, setEditing] = useState(false);
+  const [done, setDone] = useState<Done | null>(null);
+  useEffect(() => {
+    if (!done || editing) return;
+    const timer = setTimeout(() => setDone(null), SAID_MS);
+    return () => clearTimeout(timer);
+  }, [done, editing]);
 
   const pending = !!data?.pending;
   useEffect(() => {
@@ -188,6 +199,46 @@ export default function Home() {
   // With nothing on it the front page is no wider than the question.
   const bare = !!front && !board && !chosen.length;
   const mayAdd = data.can_connect || data.can_upload;
+  const all = onFront(data).map((a) => a.slug);
+  /** Shows the answers in this order, with those left out taken off, and keeps it. */
+  const arrange = async (slugs: string[], said: string, undo: string[] | null, call: () => Promise<unknown>) => {
+    const at = (a: AnswerCard) => (slugs.includes(a.slug) ? String(slugs.indexOf(a.slug)).padStart(4, "0") : null);
+    setData((now) => now && { ...now, answers: now.answers.map((a) => (all.includes(a.slug) || slugs.includes(a.slug) ? { ...a, front: at(a) } : a)) });
+    setDone({ said });
+    try {
+      await call();
+      setDone({
+        said,
+        undo: undo
+          ? () =>
+              arrange(undo, t("dash.undone"), null, async () => {
+                await Promise.all(undo.filter((s) => !slugs.includes(s)).map((s) => simple.onFront(s, true)));
+                await simple.orderFront(undo);
+              })
+          : undefined,
+      });
+    } catch (e) {
+      setDone({ said: t("dash.not_saved", { why: why(e) }) });
+      reload();
+    }
+  };
+  const reorder = (slug: string, order: string[]) => {
+    // Those that are tiles on the dashboard keep their places among the others.
+    const next = [...order];
+    const slugs = all.map((s) => (order.includes(s) ? next.shift()! : s));
+    return arrange(slugs, t("hold.moved", { title: chosen.find((a) => a.slug === slug)?.title ?? "" }), all, () => simple.orderFront(slugs));
+  };
+  const takeOff = (a: AnswerCard) =>
+    arrange(all.filter((s) => s !== a.slug), t("tile.removed", { title: a.title }), all, () => simple.onFront(a.slug, false));
+  const putBoard = async (id: string, on: boolean) => {
+    try {
+      await dashboards.onFront(id, on);
+      setDone({ said: t(on ? "answer.on_front" : "answer.off_front"), undo: on ? undefined : () => putBoard(id, true) });
+    } catch (e) {
+      setDone({ said: why(e) });
+    }
+    choose();
+  };
   const alert = (problem || note) && (
     <p className="sv-line sv-error" role="alert">
       <Mark tone="fail" />
@@ -330,7 +381,30 @@ export default function Home() {
           ))}
         </ul>
       )}
-      {front?.dashboard && <FrontDashboard dashboard={front.dashboard} reload={reloadFront} />}
+      {front && (board || chosen.length > 0) && (
+        <div className="sv-front-edit sv-noprint">
+          {editing ? (
+            <>
+              <p className="sv-small">{t("home.edit_how")}</p>
+              {board?.can.change && (
+                <button type="button" className="sv-textlink" onClick={() => navigate(`/simple/d/${encodeURIComponent(board.id)}`, { top: true, state: { edit: true } })}>
+                  {t("home.edit_board", { title: board.title })}
+                </button>
+              )}
+              {board && (
+                <button type="button" className="sv-textlink" onClick={() => putBoard(board.id, false)}>
+                  {t("home.board_off", { title: board.title })}
+                </button>
+              )}
+            </>
+          ) : (
+            <Button kind="quiet" small onClick={() => setEditing(true)}>
+              {t("home.edit")}
+            </Button>
+          )}
+        </div>
+      )}
+      {front?.dashboard && <FrontDashboard dashboard={front.dashboard} reload={reloadFront} editing={editing} edit={() => setEditing(true)} tell={setDone} />}
       {front && !pending && moving.length > 0 && (
         <div className="sv-noprint sv-moved">
           <Moved brief answers={moving.slice(0, MOVED)} />
@@ -338,11 +412,21 @@ export default function Home() {
       )}
       {!front && (awaited || chosen.length > 0) && <Waiting label={t("state.loading")} lines={6} />}
       {chosen.length > 0 && front && (
-        <ul className="sv-cards">
-          {chosen.map((a) => (
-            <AnswerTile key={a.slug} answer={a} pending={pending} checking={checking.includes(a.slug)} />
-          ))}
-        </ul>
+        <FrontCards answers={chosen} pending={pending} checking={checking} editing={editing} edit={() => setEditing(true)} order={reorder} remove={takeOff} />
+      )}
+      {(editing || done) && (
+        <ActionBar left={<span role="status">{done?.said}</span>}>
+          {done?.undo && (
+            <Button key="undo" onClick={() => done.undo!()}>
+              {t("tile.undo")}
+            </Button>
+          )}
+          {editing && (
+            <Button key="done" kind="primary" onClick={() => (setEditing(false), setDone(null))}>
+              {t("dash.done")}
+            </Button>
+          )}
+        </ActionBar>
       )}
       {front && !board && !chosen.length && !data.first_number && data.answers.length > 0 && <p className="sv-small sv-empty-front">{t("home.none_front")}</p>}
       {open.length > 0 && (

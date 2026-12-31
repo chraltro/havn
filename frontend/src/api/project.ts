@@ -1,5 +1,5 @@
 import { request } from "./request";
-import type { BackupEntry, WentBack } from "./types/files";
+import type { BackupEntry, ModelChoice, WentBack } from "./types/files";
 import type { RunningItem } from "./types/runs";
 
 export const project = {
@@ -28,6 +28,10 @@ export const project = {
   getCurrency: () => request<{ set: string | null; used: string | null }>("/config/currency"),
   updateCurrency: (currency: string) =>
     request<{ set: string | null; used: string | null }>("/config/currency", { method: "PUT", body: JSON.stringify({ currency }) }),
+
+  // The language model that works out answers in the simple view.
+  getModel: () => request<ModelChoice>("/config/model"),
+  updateModel: (choice: { model: string; effort: string }) => request<ModelChoice>("/config/model", { method: "PUT", body: JSON.stringify(choice) }),
 
   getRunning: () => request<RunningItem[]>("/running"),
   stopRunning: (id: string) => request<{ status: string }>(`/running/${encodeURIComponent(id)}/stop`, { method: "POST" }),

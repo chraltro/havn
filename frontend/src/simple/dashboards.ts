@@ -21,7 +21,7 @@ export { WITH_THIS_MONTH, choosePeriod, chosenPeriod, forgetPeriod } from "../ch
 export type Form = "figure" | "line" | "column" | "combo" | "stacked" | "grouped" | "stacked100" | "lines" | "bars" | "pie" | "table";
 /** Everything numbers can be shown as: a form, or another chart of the same numbers. */
 export type Way = Form | NonNullable<Picture["kind"]>;
-const CHARTS: Way[] = ["area", "stacked_area", "heatmap", "bar", "waterfall", "treemap", "funnel", "donut"];
+const CHARTS: Way[] = ["area", "stacked_area", "heatmap", "bar", "waterfall", "treemap", "funnel", "map", "donut"];
 /** What a way is called in a list of `all` of them: columns can stand for the months or for the names. */
 export const wayName = (way: string, t: (id: StringId) => string, all: string[]) =>
   t(way === "bar" && all.includes("column") ? "form.columns_named" : ((CHARTS.includes(way as Way) ? `chart_type.${way}` : `form.${way}`) as StringId));
@@ -436,6 +436,15 @@ export const dashboards = {
   removeTile: (id: string, tile: string, locale: Locale) =>
     request<Changed>(`${tileAt(id, tile)}?locale=${locale}`, send("DELETE")),
 };
+
+/** The tiles with one of them as number `to` on its page, and which it was; null where there is no such place. */
+export function movedTo(tiles: Tile[], id: string, to: number): { tiles: Tile[]; moved: Tile; total: number } | null {
+  const moved = tiles.find((x) => x.id === id);
+  const rest = tiles.filter((x) => x.page === moved?.page && x.id !== id);
+  if (!moved || to < 0 || to > rest.length) return null;
+  const order = [...rest.slice(0, to), moved, ...rest.slice(to)];
+  return { tiles: tiles.map((x) => (x.page === moved.page ? order.shift()! : x)), moved, total: rest.length + 1 };
+}
 
 /** Nobody has chosen a period, and no tile follows the page's. */
 export const itsOwnPeriods = (d: Pick<Dashboard, "id" | "own_periods" | "tiles">, chosen: string | null): boolean =>

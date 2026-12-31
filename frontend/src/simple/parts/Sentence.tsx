@@ -15,8 +15,12 @@ export default function Sentence({ value, onChange, field, maxLength = 2000, ...
     // Where the browser does it by itself there is nothing to measure.
     if (!el || (typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content"))) return;
     el.style.height = "auto";
+    // An empty field is as tall as what it suggests, which not every browser counts.
+    const { placeholder } = el;
+    if (!el.value) el.value = placeholder;
     el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
-  }, [ref, value]);
+    if (!value) el.value = "";
+  }, [ref, value, rest.placeholder]);
   return (
     <textarea
       {...rest}

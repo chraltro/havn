@@ -17,6 +17,7 @@ import {
   allOf,
   isPicked,
   laidOut,
+  movedTo,
   partsSaid,
   NOTHING_PICKED,
   readAhead,
@@ -63,7 +64,7 @@ import { useAllChecked } from "../parts/Tile";
 import { withPlaced } from "../parts/placing";
 import { usePaper } from "../../print/Paper";
 import { simpleBoard } from "../../print/simpleBoard";
-import { tileName, type Edits } from "../parts/TileGrid";
+import { tileName, type Edits, type Holding } from "../parts/TileGrid";
 import { start } from "../start";
 import { hasBackground, themed, type Theme } from "../themes";
 import { period as named } from "../format";
@@ -155,7 +156,9 @@ export default function Dashboard({ id }: { id: string }) {
     () => dashboardKey(id, period.current, locale, picked.current),
   );
   const [list, setList] = useState<DashboardList | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(() => !!(window.history.state as { edit?: boolean } | null)?.edit);
+  /** Something was moved or taken off by holding it, which can be undone at once. */
+  const [held, setHeld] = useState(false);
   const [asking, setAsking] = useState(false);
   const wasAsking = useRef(false);
   useEffect(() => {
@@ -188,7 +191,7 @@ export default function Dashboard({ id }: { id: string }) {
   useEffect(() => sawDashboard(id, data?.steps), [id, data?.steps]);
   // What others do meanwhile comes on by itself, but not under the hands of somebody who is writing.
   useOthers(id, data?.steps?.rev, locale, (steps) => {
-    if (line.current.waiting || writing()) return;
+    if (line.current.waiting || writing() || document.documentElement.dataset.lifting !== undefined) return;
     setOthers(steps.others);
     return reload();
   });
@@ -411,21 +414,18 @@ export default function Dashboard({ id }: { id: string }) {
   };
   const edits: Edits = {
     move(tile, to, shown) {
-      const moved = data.tiles.find((x) => x.id === tile);
-      const on = data.tiles.filter((x) => x.page === moved?.page);
-      const rest = on.filter((x) => x.id !== tile);
-      if (!moved || to < 0 || to > rest.length) return;
-      const order = [...rest.slice(0, to), moved, ...rest.slice(to)];
-      setSaid(t("tile.moved", { title: tileName(moved, t), at: to + 1, total: order.length }));
-      const tiles = data.tiles.map((x) => (x.page === moved.page ? order.shift()! : x));
+      const there = movedTo(data.tiles, tile, to);
+      if (!there) return;
+      const { tiles } = there;
+      setSaid(t("tile.moved", { title: tileName(there.moved, t), at: to + 1, total: there.total }));
       // Where it lands among tiles that have places is worked out on the server, and the page goes along when the answer comes.
-      save(data.arranged ? null : (d) => ({ ...d, tiles }), () =>
+      return save(data.arranged ? null : (d) => ({ ...d, tiles }), () =>
         dashboards.change(id, data.arranged || shown ? { move: { tile, to }, shown } : { order: tiles.map((x) => x.id) }, locale),
       );
     },
     place(tile, to, now, shown) {
       setSaid(t("w" in to ? "tile.sized" : "tile.placed", { title: tileName(data.tiles.find((x) => x.id === tile)!, t) }));
-      save(placedNow(now), () => ("w" in to ? dashboards.changeTile(id, tile, { w: to.w, h: to.h, shown }, locale) : dashboards.change(id, { move: { tile, x: to.x, y: to.y }, shown }, locale)));
+      return save(placedNow(now), () => ("w" in to ? dashboards.changeTile(id, tile, { w: to.w, h: to.h, shown }, locale) : dashboards.change(id, { move: { tile, x: to.x, y: to.y }, shown }, locale)));
     },
     page: (tile, to) => save(null, () => dashboards.change(id, { move: { tile, page: to } }, locale)),
     form(tile, form) {
@@ -462,6 +462,13 @@ export default function Dashboard({ id }: { id: string }) {
       setSaid(t("tile.removed", { title: tileName(tile, t) }));
       save((d) => ({ ...d, tiles: d.tiles.filter((x) => x.id !== tile.id) }), () => dashboards.removeTile(id, tile.id, locale));
     },
+  };
+  const hold: Holding = {
+    move: (...to) => (setHeld(true), edits.move(...to)),
+    place: (...to) => (setHeld(true), edits.place(...to)),
+    remove: (tile) => (setHeld(true), edits.remove(tile)),
+    removing: t("hold.off_board"),
+    edit: () => setEditing(true),
   };
   const add = (tile: NewTile) => {
     save(
@@ -618,7 +625,7 @@ export default function Dashboard({ id }: { id: string }) {
           <TileRows.Provider value={edit ? null : openRows}>
           <TileMarks.Provider value={edit ? null : marks}>
           <Saving.Provider value={saving}>
-            <BoardPages board={data} page={page} onPage={setPage} edits={edit ? edits : null} links quiet editor={inEngineer ? tileEditor : null}>
+            <BoardPages board={data} page={page} onPage={setPage} edits={edit ? edits : null} hold={data.can.change ? hold : null} links quiet editor={inEngineer ? tileEditor : null}>
               {edit && <AddTile list={list} on={data.tiles.flatMap((x) => x.answer ?? [])} add={add} id={id} />}
             </BoardPages>
           </Saving.Provider>
@@ -685,12 +692,12 @@ export default function Dashboard({ id }: { id: string }) {
                     {t("answer.refresh")}
                   </button>
                 )}
-                <span role="status">{status}</span>
+                {held ? <span aria-hidden>{said}</span> : <span role="status">{status}</span>}
               </>
             )
           }
         >
-          {edit && !!data.steps?.undo && (
+          {(edit || held) && !!data.steps?.undo && (
             <Button key="undo" title={data.steps.undo_what} onClick={() => back("undo")}>
               {t("tile.undo")}
             </Button>

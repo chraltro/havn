@@ -1316,7 +1316,7 @@ const st = {
     borderBottom: "1px solid var(--havn-border)",
     flexShrink: 0,
     background: "var(--havn-bg)",
-    overflowX: "auto",
+    overflow: "auto hidden",
   },
   pageTab: {
     background: "none",

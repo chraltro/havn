@@ -376,7 +376,7 @@ def figure_of_tile(reader: Reader, form: str, history: list | None, period: Wind
         along = pictures.along_time(reader, form)
         out["picture"] = pictures.picture(reader, form, _span(out) if along else r, str(out["grain"]) if along else reader.grain, rows,
                                           together, **chosen)
-        if out["picture"] and pictures.below_zero(out["picture"], chosen.get("way")):
+        if out["picture"] and pictures.no_place_in(out["picture"], chosen.get("way")):
             out["picture"]["not_as"] = chosen["way"]
     # Year by year is every year, not the rows of the one the figure is for.
     yearly = form == "table" and out.get("grain") == "year"

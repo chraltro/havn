@@ -40,6 +40,9 @@ MOST_PARTS: int = _RULES["most_parts"]
 #: Columns there is room for in the width of a report.
 MOST_COLUMNS = 60
 
+#: How a column is called that holds places, the country they are in, or how far north and east they are.
+PLACES: dict[str, str] = _RULES["places"]
+
 WORDS: dict[str, dict[str, str]] = _RULES["words"]
 #: What is written behind a number cut to thousands, millions and so on: 12.3K.
 SIZES: dict[str, list[str]] = _RULES["sizes"]

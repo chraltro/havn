@@ -225,8 +225,11 @@ def _has_rest(drawn: dict) -> bool:
 
 
 def not_as_asked(got: dict, locale: str) -> str | None:
-    """Why the chart is another than the one somebody chose, where some of its numbers are below zero."""
+    """Why the chart is another than the one somebody chose, where some of its numbers are below zero or none of its
+    names is a place."""
     drawn = got.get("picture") or {}
+    if drawn.get("not_as") == "map":
+        return t("form.nowhere", locale)
     asked = drawn.get("not_as") or (got["form"] if got["form"] != drawn.get("form") else None)
     numbers = (v for row in drawn.get("rows") or [] for v in row[1:])
     if not asked or not any(isinstance(v, (int, float, Decimal)) and v < 0 for v in numbers):

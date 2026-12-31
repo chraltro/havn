@@ -101,6 +101,8 @@ class Ctx:
         self.user = on_page(user)
         #: While a job runs, what it reports progress to and hears of a cancel from.
         self.handle: jobs.JobHandle | None = None
+        #: What a job leaves to be done once its result is shown.
+        self.later: Callable[[], None] | None = None
 
     @property
     def data(self) -> dict:
@@ -263,6 +265,14 @@ def _work(ctx: Ctx, state_name: str) -> str:
     return waits.key(ctx.session.kind, state_name, ctx.data.get("plan_source"))
 
 
+def _done_on_the_way(s: Session, again: set[str]) -> list[dict]:
+    """What was done on the page somebody is already waiting at, when one job hands over to the next."""
+    if s.step.get("component") != "progress" or not s.job or s.job.get("status") != "done":
+        return []
+    return [{"id": x["id"], "label": x["label"], "status": "done"} for x in s.job.get("tasks") or []
+            if x["status"] in ("done", "running") and x["id"] not in again]
+
+
 def enter(ctx: Ctx, state_name: str, *, error: str | None = None) -> None:
     """Move the session into ``state_name``: build its step, start its job."""
     flow = flow_for(ctx.session.kind)
@@ -277,10 +287,11 @@ def enter(ctx: Ctx, state_name: str, *, error: str | None = None) -> None:
         if error:
             step["error"] = error
     else:
-        tasks = [
+        ahead = [
             {"id": tid, "label": ctx.t(key), "status": "waiting"}
             for tid, key in (state.tasks(ctx) if state.tasks else [])
         ]
+        tasks = _done_on_the_way(s, {x["id"] for x in ahead}) + ahead
         step = state.step(ctx)
         step["props"]["tasks"] = tasks
         step["props"]["usual_s"] = waits.usual(ctx.rt.project_dir, _work(ctx, state_name))
@@ -330,6 +341,8 @@ def _start_job(rt: Runtime, session_id: str, user: dict) -> None:
             if not stopped:
                 _end_job(ctx, fresh, next_state, problem, final)
         if not stopped:
+            if ctx.later:
+                jobs.later(session_id, ctx.later)
             _after_enter(rt, fresh, user)
         elif fresh.state == "cancelled":
             _abandon(ctx)

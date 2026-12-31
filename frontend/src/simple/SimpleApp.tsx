@@ -42,6 +42,7 @@ import { matchRoute, readBefore, useRoute } from "./route";
 import CompanyBrand from "../looks/CompanyBrand";
 import { useTextSizes } from "./textSize";
 import { keepTopInPlace } from "./topInPlace";
+import { keepWritingInView } from "../whileWriting";
 import { readPage } from "./early";
 import { pageKey, seen } from "./seen";
 import "./simple.css";
@@ -263,6 +264,7 @@ export default function SimpleApp() {
   useTextSizes();
   useEffect(followDevice, []);
   useEffect(keepTopInPlace, []);
+  useEffect(keepWritingInView, []);
 
   const NewPassword = brought().pages?.["new-password"];
   const chosen = chosenLanguage();

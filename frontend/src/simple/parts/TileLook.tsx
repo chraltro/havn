@@ -37,19 +37,57 @@ const MIX = "+";
 const OWN = "own";
 const named = <K extends string>(of: Record<K, number>, n: number): K | undefined => (Object.keys(of) as K[]).find((k) => of[k] === n);
 
+/** Names that have a colour to choose before the others are asked for. */
+const MANY = 8;
+
+/** Which piece of the world a map shows and what its places are drawn as. */
+function MapLook({ look, change }: { look: ReturnType<typeof lookOf>; change: (look: Record<string, unknown>) => void }) {
+  const { t } = useCopy();
+  const view = look?.mapView ?? "";
+  const pick = (word: "map_view" | "map_by", now: string, all: readonly string[]) => (
+    <label>
+      <span className="sv-tile-look-of">{t(`look.${word}`)}</span>
+      <Choose className="sv-btn sv-btn-row" value={now} onChange={(e) => change(e.target.value ? { [word]: e.target.value } : { auto: [word] })}>
+        <option value="">{t(`look.${word}_usual`)}</option>
+        {all.map((one) => (
+          <option key={one} value={one}>
+            {t(`look.${word}_${one}` as StringId)}
+          </option>
+        ))}
+        {now && !all.includes(now) && <option value={now}>{now}</option>}
+      </Choose>
+    </label>
+  );
+  return (
+    <>
+      {pick("map_view", view, ["nordics", "europe", "north_america", "south_america", "asia", "africa", "oceania", "world"])}
+      {pick("map_by", look?.mapBy ?? "", ["circles", "municipality", "region", "country", "continent"])}
+      <label className="sv-check">
+        <Tick checked={look?.mapNames !== false} onChange={(e) => change(e.target.checked ? { auto: ["map_names"] } : { map_names: false })} />
+        <span>{t("look.map_names")}</span>
+      </label>
+    </>
+  );
+}
+
 /** How large a tile is, what is in its chart, its colours and its numbers, set by hand. The engineer view has the rest, on the same widget. */
 export default function TileLook({ tile, colours = [], change, edits, editor, title, arranged, pages }: Props) {
   const { locale, t } = useCopy();
   const brand = useBrand();
-  const items = coloured(tile, locale);
+  const look = lookOf(tile);
+  // Drawn as areas, a map has the shades of one colour.
+  const items = coloured(tile, locale).filter((i) => i.whole || !look?.mapBy || look.mapBy === "circles");
   const [mixing, setMixing] = useState<string | null>(null);
+  const [every, setEvery] = useState(false);
   const count = counted(tile, locale);
   const place = arranged ? tile.place : undefined;
   const width = place ? (named(WIDTHS, place.w) ?? "") : tile.size;
   const height = place ? (named(HEIGHTS, place.h) ?? OWN) : (tile.height ?? null);
-  const look = lookOf(tile);
+  // The largest ones and those with a colour of their own come first; the rest are a press away.
+  const few = items.length > MANY + 3 ? items.filter((item, i) => i <= MANY || colourNow(look, item)) : items;
   // A chart with SQL of its own takes what its type has in the widget editor.
   const drawn = tile.source === "sql" && !tile.problem && tile.form === "chart" ? tile.chart_type : null;
+  const mapped = (drawn ?? tile.way) === "map";
   const always = drawn === "hbar";
   const values = drawn ? uses(drawn, "labels") : tile.source !== "sql" && !!tile.form && VALUES_ON.includes(tile.form);
   const single = !tile.also?.length && (!!tile.picture?.split || (tile.picture?.series.length ?? 1) < 2);
@@ -80,7 +118,8 @@ export default function TileLook({ tile, colours = [], change, edits, editor, ti
           </Choose>
         </label>
       )}
-      {!!tile.orders?.length && (
+      {mapped && <MapLook look={look} change={(to) => change(tile.id, to)} />}
+      {!mapped && !!tile.orders?.length && (
         <label>
           <span className="sv-tile-look-of">{t("tile.order")}</span>
           <Choose className="sv-btn sv-btn-row" value={tile.order ?? ""} onChange={(e) => edits.order(tile.id, e.target.value as Order | "")}>
@@ -93,7 +132,7 @@ export default function TileLook({ tile, colours = [], change, edits, editor, ti
           </Choose>
         </label>
       )}
-      {items.map((item) => {
+      {(every ? items : few).map((item) => {
         const now = colourNow(look, item);
         const key = `${item.whole ? "*" : ""}${item.of}`;
         const name = t("look.colour_of", { name: item.whole ? t("look.whole") : item.label });
@@ -152,6 +191,11 @@ export default function TileLook({ tile, colours = [], change, edits, editor, ti
           </label>
         );
       })}
+      {!every && few.length < items.length && (
+        <button type="button" className="sv-textlink sv-small" onClick={() => setEvery(true)}>
+          {t("table.more", { count: items.length - few.length })}
+        </button>
+      )}
       {keyed && (
         <label>
           <span className="sv-tile-look-of">{t("look.key")}</span>

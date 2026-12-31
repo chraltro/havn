@@ -1,10 +1,13 @@
 import { cleanup, render } from "@testing-library/react";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import { fakeMap } from "../test/places";
 import { analyzeColumns } from "./columns";
 import { coloured, rolesOf, uses, type Setting } from "./settings";
 import { CHART_TYPES, type Row } from "./types";
 import SavedChart, { type SavedConfig } from "./SavedChart";
 import WidgetChart from "./WidgetChart";
+
+vi.mock("./geo", async (whole) => ({ ...(await whole<typeof import("./geo")>()), useMapOf: fakeMap }));
 
 const months = Array.from({ length: 8 }, (_, i) => `2026-0${i + 1}-01`);
 const ANSWERS: [string[], Row[]][] = [
@@ -38,6 +41,7 @@ const TRIED: Record<Setting | "textSize" | "currency", [SavedConfig, SavedConfig
   legendPlace: [[{ legendPosition: "bottom" }]],
   labelSeries: [[{ ...labels, labelSeries: ["b"] }, labels]],
   dates: [[{ dateFormat: "YYYY-MM-DD" }]],
+  map: [[{ mapLevel: "town" }], [{ mapBy: "region" }], [{ mapView: "world" }], [{ mapCountry: "NO" }], [{ mapNames: false }]],
   // Lying bars have their numbers from the start.
   labels: [[labels, { showDataLabels: false }]],
   labelPlace: [[{ ...labels, dataLabelPosition: "center" }, labels]],

@@ -176,7 +176,7 @@ describe("a dashboard made for you", () => {
     show(<Dashboard id={ID} />);
     const user = userEvent.setup();
     const field = await screen.findByLabelText("Hva vil du endre eller legge til?");
-    await user.click(screen.getByRole("button", { name: "Vis hva som blir endret" }));
+    await user.click(screen.getByRole("button", { name: "Se forslag" }));
     expect(field).toHaveFocus();
     await user.type(field, "vis marginen som linje{Enter}");
     await waitFor(() => expect(window.location.pathname).toBe("/simple/new/s1"));

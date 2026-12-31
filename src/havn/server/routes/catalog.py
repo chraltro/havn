@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 import duckdb
 from fastapi import APIRouter, HTTPException, Request
@@ -27,6 +27,7 @@ from havn.engine.versioning import (
     restore_version,
     table_timeline,
 )
+from havn.engine.wizard.config import MODEL_NAME, WizardConfigError, model_choice, set_model_choice
 from havn.server.deps import (
     DETAILS_KEPT_BACK,
     DbConn,
@@ -307,6 +308,36 @@ def update_currency(request: Request, body: CurrencyUpdate) -> dict:
         raise HTTPException(400, str(e)) from e
     clear_config_cache()
     return get_currency(request)
+
+
+class ModelUpdate(BaseModel):
+    model: str = Field(pattern=MODEL_NAME)
+    effort: Literal["low", "medium", "high", "xhigh", "max"]
+
+
+@router.get("/api/config/model")
+def get_model(request: Request) -> dict:
+    """The language model that works out answers in the simple view, how much it thinks, and what there is to choose."""
+    require_permission(request, "read")
+    try:
+        return model_choice(get_config())
+    except WizardConfigError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@router.put("/api/config/model")
+def update_model(request: Request, body: ModelUpdate) -> dict:
+    """Write both under ``ai: wizard:`` in project.yml. The next question uses them."""
+    require_permission(request, "write")
+    path = get_project_dir() / "project.yml"
+    if not path.exists():
+        raise HTTPException(404, "project.yml not found")
+    try:
+        set_model_choice(get_project_dir(), body.model, body.effort)
+    except yamlio.YamlLoadError as e:
+        raise HTTPException(400, str(e)) from e
+    clear_config_cache()
+    return get_model(request)
 
 
 @router.get("/api/environment")

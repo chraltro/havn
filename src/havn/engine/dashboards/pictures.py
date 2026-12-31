@@ -31,6 +31,7 @@ from sqlglot import exp
 
 from havn.engine.ai.spec import OrderTerm, QuerySpec, spec_of
 from havn.engine.dashboards.chart_rows import (
+    EVERY,
     every_place,
     panels,
     series_of,
@@ -42,6 +43,7 @@ from havn.engine.dashboards.reader import to_day
 from havn.engine.dashboards.split import split
 from havn.engine.wizard.plans import parts
 from havn.engine.wizard.plans.plan import bounds
+from havn.geo.gazetteer import known_places
 
 #: Charts that show what the names come to together, and so have a piece for those that are not shown.
 OF_ALL = ("waterfall", "treemap")
@@ -120,8 +122,7 @@ def picture(reader, form: str, r=None, grain: str | None = None, rows: int | Non
     """
     dims = reader.spec.dimensions
     if form in ("bars", "pie"):
-        rest = rest or ("together" if way in OF_ALL else None)
-        return per_name(reader, form, r, rows, rest, steps=way == "waterfall")
+        return _each_name(reader, form, r, rows, rest, way)
     if form in SPLITS and dims and way == "heatmap":
         # What the others come to together would be the darkest row, and say nothing.
         return split(reader, form, r, grain, series or ROWS_OF_COLOUR, along, rest or "out")
@@ -132,16 +133,27 @@ def picture(reader, form: str, r=None, grain: str | None = None, rows: int | Non
     return None
 
 
+def _each_name(reader, form: str, r, rows: int | None, rest: str | None, way: str | None) -> dict | None:
+    if way == "map":
+        # There is room for every place, and the others together are nowhere.
+        return per_name(reader, form, r, rows or asked_rows(reader.answer) or EVERY, rest or "out")
+    rest = rest or ("together" if way in OF_ALL else None)
+    return per_name(reader, form, r, rows, rest, steps=way == "waterfall")
+
+
 def as_way(drawn: dict | None, way: str) -> dict | None:
     """``drawn`` with ``way`` as its ``kind``, the chart somebody chose for the answer, where its numbers were drawn in
     that form. One that they cannot be drawn as is in ``not_as``."""
     if not drawn or way == drawn["form"] or form_named(way) != drawn["form"]:
         return drawn
-    return {**drawn, "not_as" if below_zero(drawn, way) else "kind": way}
+    return {**drawn, "not_as" if no_place_in(drawn, way) else "kind": way}
 
 
-def below_zero(drawn: dict, way: str | None) -> bool:
-    """Whether ``way`` has no room for some of the numbers behind ``drawn``, as they are less than nothing."""
+def no_place_in(drawn: dict, way: str | None) -> bool:
+    """Whether ``way`` has no room for some of the numbers behind ``drawn``, as they are less than nothing, or for any
+    of its names, as none of them is on the map."""
+    if way == "map":
+        return not known_places([row[0] for row in drawn["rows"]], drawn["x"])[0]
     if way == "treemap" and not drawn["adds"]:
         return True
     return way in ABOVE_ZERO and any(v is not None and v < 0 for row in drawn["rows"] for v in row[1:])

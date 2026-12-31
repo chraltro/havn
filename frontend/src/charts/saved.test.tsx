@@ -24,8 +24,9 @@ const draw = (w: (typeof widgets)[number], result: Result, props = {}) => {
 const MARKS = ".hv-mark, .hv-line, .hv-area, .hv-piece, .hv-point, .hv-slice, .hv-cell, .hv-flow, .hv-box, .hv-shape";
 
 describe("charts saved before", () => {
-  it("covers every type there is", () => {
-    expect(new Set(widgets.map((w) => w.chart_type))).toEqual(new Set(CHART_TYPES.map((t) => t.id)));
+  it("covers every type there was", () => {
+    const later = ["map"];
+    expect(new Set(widgets.map((w) => w.chart_type))).toEqual(new Set(CHART_TYPES.map((t) => t.id).filter((id) => !later.includes(id))));
   });
 
   it.each(widgets.map((w) => [w.title, w] as const))("draws %s with numbers that hold", (_, w) => {

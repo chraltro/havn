@@ -501,8 +501,21 @@ change it". At the end you choose between replacing the answer, which
 dashboards and reports then follow, and keeping both. The name can be changed on
 the page itself, without a language model. So can the chart: "Show as" above it
 offers every form the numbers can take, such as bars, a donut, a treemap, a
-waterfall, areas or a table. A tile
+waterfall, areas, a map or a table. A tile
 that shows the answer in a form of its own keeps that form.
+
+### Numbers on a map
+
+A number per town, municipality, county, country or continent can be shown on a map. Choose
+"Map" under "Show as", or ask for it: "Revenue per city on a map". Towns are
+circles, where a larger circle is a larger number. Municipalities, counties,
+countries and continents are areas, where a darker colour is a larger number. Names that are not
+found on the map are listed under it with their numbers.
+
+"Customize" on a tile has the rest. "The map shows" is the piece of the world:
+the places in the answer, the Nordics, a continent or the whole world. "Drawn as" can
+add the places together to their municipality, county, country or continent. [Charts on a
+map](dashboards-sharing.md#charts-on-a-map) says which names havn knows.
 
 ### Put a number together yourself
 
@@ -798,6 +811,11 @@ of answers under it, in the order they were put there. An answer that is a tile 
 dashboard is not shown twice. The dashboard has the same period control and the same widths
 as on its own page. The choices are kept in `.havn/wizard/fronts.json`.
 
+"Edit front page" gives every answer and graph a grip to drag it by and a cross that takes it off. Without it, hold one for
+a moment and either drag it or choose from the menu that comes up. The others make room while it is moved, Escape puts it
+back, and "Undo" stands in the bar afterwards. A dashboard's own page works the same way for those who may change it. The
+order of the answers is each person's own. A graph moved on a dashboard is moved for everybody who opens it.
+
 Before 0.8.12 there was one front page for the whole workspace. What was on it is what everybody
 starts with, until they change their own.
 
@@ -863,8 +881,8 @@ the company's logo: a PNG or a JPEG of at most 1 MB. It is kept as `simple/logo.
 
 ### Language
 
-Pick Norwegian or English under Settings, or in the engineer view under **Settings > Colors
-and fonts**. It is one choice for both views, kept in the browser. Until somebody has chosen, the simple view uses
+Pick Norwegian or English under Settings, or in the engineer view under **Settings >
+Language**. It is one choice for both views, kept in the browser. Until somebody has chosen, the simple view uses
 `simple_view.locale` and the engineer view is in English. SQL, commands, names in the project, most messages from the
 server and these pages stay as they are.
 
@@ -1458,7 +1476,9 @@ view says so. It does not go on to another vendor's tool; name one with
 `builder_model`.
 
 `router_effort` and `builder_effort` say how long Claude Code lets the model think
-before it answers. Both are `low`: every plan is checked against the data
+before it answers. The model and the effort of the builder can also be chosen under
+Settings, in the simple view and in the engineer view under **Settings > Language model**;
+the next question uses them. Both efforts are `low` until then: every plan is checked against the data
 whatever the level is, and a higher one mostly makes people wait. A plan that has
 failed twice gets its last try at `medium` or more. The settings are only for
 Claude Code, and `havn ask` and the agent in the sidebar do not read them.

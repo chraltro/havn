@@ -1106,6 +1106,20 @@ class TestChange:
         assert "controls" in sent["previous_plan"]
 
 
+@pytest.mark.parametrize(("sentence", "may"), [
+    ("The data does not hold the wages.", True),
+    ("Lønn mangler i tallene.", True),
+    ("There's no column for tax, so it is left out.", True),
+    ("Employer's tax isn't in the books.", True),
+    ("Cancelled orders are not counted.", False),
+    ("Returnerte varer er ikke tatt med.", False),
+    ("Adds up the amounts per customer.", False),
+    ("Returned goods are not counted, and the wages are not in the data.", True),
+])
+def test_only_a_sentence_that_may_say_something_is_lacking_is_read_again(sentence, may):
+    assert text_check.may_say_lacking(sentence) is may
+
+
 def test_a_hidden_column_is_not_called_missing(monkeypatch):
     from contextlib import nullcontext
     from types import SimpleNamespace
@@ -1585,3 +1599,22 @@ def replace_files(plan: dict, old: str, new: str) -> dict:
     for f in plan["files"]:
         f["content"] = f["content"].replace(old, new)
     return plan
+
+
+@pytest.mark.parametrize(("mended", "title"), [
+    (lambda: built_plan(title="Revenue, said right"), "Revenue, said right"),
+    (lambda: with_silver(built_plan(title="Broken"), "SELECT nothing FROM bronze.not_there\n"), "Revenue per customer"),
+])
+def test_a_right_number_stands_while_what_is_said_of_it_is_put_right(project, provider, monkeypatch, mended, title):
+    from havn.engine.wizard.flows.question import building, planning
+
+    said = [planning.plans.failure(planning._HIDDEN_CHECK, "The wages are called missing, and are hidden.")]
+    monkeypatch.setattr(building, "second_look", lambda *a: lambda: said)
+    fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()], repair_plan=[mended()])
+    with client_for(project) as c:
+        connect_sample(c)
+        body = step_to(c, ask_typed(c), "build", expect="result")
+        assert body["step"]["props"]["answer"]["title"] == title and body["step"]["props"]["headline"]["value"]
+        assert fake.purposes().count("repair_plan") == 1, "one try, and the number was right all along"
+        last = fake.calls[-1]
+        assert last["purpose"] != "repair_plan" or "The wages are called missing" in json.dumps(last["payload"])

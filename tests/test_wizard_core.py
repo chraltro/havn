@@ -154,6 +154,32 @@ class TestEngine:
         on_disk = json.loads((sessions.store_dir(tmp_path) / f"{s.id}.json").read_text())
         assert on_disk["state"] == "done"
 
+    def test_what_is_done_stays_on_the_page_when_the_next_job_takes_over(self, tmp_path):
+        """One wait is one list, however many jobs it takes. What was never begun is not in it."""
+        toy = flows.FLOWS["toy"]
+        seen: list[list[dict]] = []
+
+        def first(ctx, handle):
+            handle.task("t0", "running")
+            return "work"
+
+        def second(ctx, handle):
+            seen.append(flows.get(ctx.rt, ctx.session.id, ADMIN).step["props"]["tasks"])
+            return "done" if len(seen) == 2 else "ask"
+
+        toy.states["ask"].handle = lambda ctx, answer: Go("before")
+        toy.states["before"] = State("before", _work_step, job=first,
+                                     tasks=lambda ctx: [("t0", "task.setup"), ("t9", "task.setup")])
+        toy.states["work"].job = second
+        rt = LocalRuntime(tmp_path)
+        s = flows.create(rt, "toy", ADMIN, "en")
+        for _ in range(2):
+            _answer(rt, flows.get(rt, s.id, ADMIN), name="Ann", mode="ok")
+            for _ in range(2):
+                jobs.wait(s.id)
+        # The second wait is a list of its own.
+        assert [[(x["id"], x["status"]) for x in tasks] for tasks in seen] == [[("t0", "done"), ("t1", "waiting")]] * 2
+
     def test_stale_step_id_is_a_conflict_with_the_current_step(self, tmp_path):
         rt = LocalRuntime(tmp_path)
         s = flows.create(rt, "toy", ADMIN, "en")

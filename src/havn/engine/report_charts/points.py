@@ -167,11 +167,15 @@ def draw_bubble(ax: Any, c: Input) -> None:
     _plane(ax, c, [(d[0], d[1]) for d in dots], c.columns[yi], xi)
     _left_out(c, len(c.rows) - len(dots))
     if label is not None and len(dots) <= 15:
-        _tag(ax, c, [(d[0], d[1], ((12 + 500 * d[2] / (most or 1)) / math.pi) ** 0.5, shorten(d[4], 18)) for d in dots])
+        tag(ax, c, [(d[0], d[1], ((12 + 500 * d[2] / (most or 1)) / math.pi) ** 0.5, shorten(d[4], 18)) for d in dots])
 
 
-def _tag(ax: Any, c: Input, dots: list[tuple[float, float, float, str]]) -> None:
-    """Names beside ``(x, y, radius in points, name)``, the first ones first. One with no free side goes without, as on the page."""
+def tag(ax: Any, c: Input, dots: list[tuple[float, float, float, str]], inside: bool = False) -> None:
+    """Names beside ``(x, y, radius in points, name)``, the first ones first. One with no free side goes without, as on
+    the page.
+    ``inside`` writes them in the middle of what they name, with a rim that keeps them apart from its colour."""
+    from matplotlib.patheffects import withStroke
+
     size = c.text - 1
     (left, right), (low, high) = ax.get_xlim(), ax.get_ylim()
     # In points, and somewhat less than now: the numbers along the axes take their part later.
@@ -181,7 +185,8 @@ def _tag(ax: Any, c: Input, dots: list[tuple[float, float, float, str]]) -> None
     for x, y, r, name in dots:
         px, py = wide * (x - left) / ((right - left) or 1), tall * (y - low) / ((high - low) or 1)
         long, half, away = 0.56 * size * len(name), 0.65 * size, r + 3
-        for dx, dy, ha in ((away, 0, "left"), (-away, 0, "right"), (0, r + 2 + half, "center"), (0, -r - 2 - half, "center")):
+        sides = ((away, 0, "left"), (-away, 0, "right"), (0, r + 2 + half, "center"), (0, -r - 2 - half, "center"))
+        for dx, dy, ha in ((0, 0, "center"),) if inside else sides:
             start = px + dx - {"left": 0, "right": long, "center": long / 2}[ha]
             box = (start, py + dy - half, start + long, py + dy + half)
             if box[0] < 0 or box[2] > wide or box[1] < 0 or box[3] > tall:
@@ -189,5 +194,6 @@ def _tag(ax: Any, c: Input, dots: list[tuple[float, float, float, str]]) -> None
             if any(box[0] < b[2] and box[2] > b[0] and box[1] < b[3] and box[3] > b[1] for b in taken):
                 continue
             taken.append(box)
-            ax.annotate(name, (x, y), xytext=(dx, dy), textcoords="offset points", ha=ha, va="center", fontsize=size, color=INK, zorder=5)
+            ax.annotate(name, (x, y), xytext=(dx, dy), textcoords="offset points", ha=ha, va="center", fontsize=size,
+                        color=INK, zorder=5, path_effects=[withStroke(linewidth=2, foreground=SURFACE)])
             break

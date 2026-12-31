@@ -86,6 +86,11 @@ def draft(payload: dict) -> dict:
     return {"summary": [said], "comments": [{"section": "s1", "sentences": [said]}]}
 
 
+def saying_what_is_not_there(plan: dict) -> dict:
+    """The plan with a sentence that has it read again for hidden columns."""
+    return {**plan, "assumptions": [*plan["assumptions"], "Invoices without a customer are left out."]}
+
+
 def connect_secret_source(c) -> None:
     body = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "en"}).json()
     body = answer(c, body, "continue", {"selected": ["more"]}).json()
@@ -130,8 +135,9 @@ def test_nothing_hidden_or_secret_leaves(project, provider, fake_source, caplog,
         return cs
 
     monkeypatch.setattr(ServerRuntime, "verify", keep_report)
-    fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[*LOOKUPS, LEAKY_FIRST_PLAN],
-                                    repair_plan=[LOOKUPS[1], built_plan()], explain_answer=[lambda sent: {"sentences": [largest(sent["figures"])]}],
+    first, repaired = map(saying_what_is_not_there, (LEAKY_FIRST_PLAN, built_plan()))
+    fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[*LOOKUPS, first],
+                                    repair_plan=[LOOKUPS[1], repaired], explain_answer=[lambda sent: {"sentences": [largest(sent["figures"])]}],
                                     plan_report=[REPORT], draft_report=[draft])
     with client_for(project) as c:
         connect_secret_source(c)

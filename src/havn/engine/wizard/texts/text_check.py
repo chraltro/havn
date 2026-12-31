@@ -15,6 +15,7 @@ is reached, :func:`settle` raises, and the page keeps its own sentence.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -124,6 +125,22 @@ def verdicts(ask: Ask, sentences: list[Sentence], every: list[Figure], *, limits
             s.wrong.append("it was not checked")
         elif not found["follows"]:
             s.wrong.append(f"a second reader says it does not follow from the figures: {found['why']}")
+
+
+#: Words a sentence needs to say that something is not there. One without them needs no second reader for it.
+_LACKING = re.compile(
+    r"\b(lack\w*|missing|absent|unavailable|unknown|unclear|nowhere|leaves? out|omit\w*|no|without|not|cannot|never"
+    r"|nothing|none|neither|\w+n't|mangler|uten|ukjent\w*|utela\w*|ikke|ingen|aldri|intet|hverken|verken|skjult\w*)\b",
+    re.IGNORECASE)
+#: What is said of rows that were not counted, which is no claim about the data.
+_NOT_COUNTED = re.compile(
+    r"\b(are|is|were|was|have|has|had|er|ble|blir|var|har) (not|ikke) (\w+ )?(counted|included|cancell?ed|returned"
+    r"|delivered|credited|telt|tatt|med|kansellert|returnert|levert|kreditert)\b", re.IGNORECASE)
+
+
+def may_say_lacking(sentence: str) -> bool:
+    """Whether ``sentence`` has any word for something that is not there."""
+    return bool(_LACKING.search(_NOT_COUNTED.sub("", sentence)))
 
 
 def called_missing(ask: Callable[[dict], dict], sentences: list[str], hidden: dict[str, list[str]]) -> list[tuple[str, str]]:

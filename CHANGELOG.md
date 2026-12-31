@@ -8,12 +8,27 @@ All notable changes to havn are documented in this file.
 - An answer in words can be asked a follow-up, such as "why is that?" or "show the first one as a chart". The new answer knows what was asked and told before it, and stands under it on the same page. If it cannot be answered, what stands is still there.
 - What an answer with a chart cannot say by itself can be looked for in the data, with that answer in mind.
 - An answer in words can be saved. It then stands among your answers, and only you see it.
+- Hold a graph, on the front page or on a dashboard, to move it, change it or take it off. It follows the finger, and the others make room while it is moved. What was done can be undone.
+- The front page has an "Edit front page" button. Every answer and graph then has a grip and a cross, and each person arranges their own page.
+- Numbers can be shown on a map, in answers, dashboards and reports. Areas are shaded by their number: continents and groups such as the Nordics, the EU and EMEA, countries, counties and states, and Norwegian municipalities. Circles show Norwegian postcodes, towns all over the world, and rows with a latitude and a longitude, and they can be added together to any of the areas. Ask for a map, or choose "Map" where you choose the chart. The maps are part of havn, so nothing is sent to a map service.
+- Under Settings, in both views, you choose the language model that works out answers and how much it thinks.
+
+### Changed
+- An answer is shown as soon as its number is ready. What Claude writes about it comes a few seconds later, on the same page.
+- A question that compares this year with the year before is not planned twice. That took 20 to 50 seconds.
+- Settings in the engineer view is a list of titles, and a press opens one. Language has a title of its own.
+- What has been done while an answer is worked out stays on the list, with its mark.
+- "Show what will change" is called "Preview".
 
 ### Fixed
+- The field you write in stays in view when the keyboard of a phone comes up. It could stand behind the bar at the bottom.
+- The row of tabs in the engineer view could be pulled up and down on a phone.
 - The top line of the simple view could stand behind the clock on an iPhone, after going from a long page to a short one or after the keyboard had closed.
 - A finished answer in words was listed on the front page as something you were working on.
 - The front page says that new data is being loaded while it is, also when you started it yourself. It said that the data was not loaded.
 - The row for unfinished work on the front page has its buttons beside each other on a phone.
+- The settings of a tile with many names have the colours of the eight largest first. A press shows the rest.
+- A long number was cut off among the answers you can add to a dashboard.
 - When a change is not the difference between the two numbers beside it, because one of them covers a longer time, the page says so.
 - A question about a customer by name, where names are hidden from Claude, is answered as a table or a chart. It was answered with sentences about other customers.
 - When a calculation finds nothing that fits the question, the page says that there may be none. It said that the numbers could not be confirmed.

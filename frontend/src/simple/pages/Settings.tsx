@@ -15,7 +15,9 @@ import LoadState from "../parts/LoadState";
 import LooksPanel from "../../looks/LooksPanel";
 import { forgetLogo, LogoPicture } from "../parts/Logo";
 import { MorningList } from "../parts/Morning";
+import type { StringId } from "../strings";
 import { chooseTextSize, TEXT_SIZES, useTextSize, type TextSize } from "../textSize";
+import type { ModelChoice } from "../../api/types/files";
 import type { Locale, Settings as Data } from "../types";
 import { pageKey } from "../seen";
 import { useLoad } from "./useLoad";
@@ -168,6 +170,48 @@ export function OwnLogo() {
   );
 }
 
+/** Which model works out answers, and how much it thinks. Another service's models are named in project.yml. */
+function WhichModel() {
+  const { t, why } = useCopy();
+  const { data } = useLoad(() => simple.modelChoice(), []);
+  const [kept, setKept] = useState<ModelChoice>();
+  const [error, setError] = useState<string>();
+  const now = kept ?? data;
+  if (!now?.models.length) return null;
+  const choose = async (model: string, effort: string) => {
+    setError(undefined);
+    setKept({ ...now, model, effort });
+    try {
+      setKept(await simple.saveModelChoice(model, effort));
+    } catch (e) {
+      setKept(now);
+      setError(why(e));
+    }
+  };
+  return (
+    <>
+      <Field
+        field={{ name: "model", label: t("settings.which"), type: "select", required: true, options: now.models.map((m) => ({ id: m.id, label: m.name })) }}
+        value={now.model}
+        onChange={(v) => void choose(v, now.effort)}
+      />
+      <Field
+        field={{
+          name: "effort",
+          label: t("settings.effort"),
+          help: t("settings.effort_help"),
+          type: "select",
+          required: true,
+          options: now.efforts.map((id) => ({ id, label: t(`effort.${id}` as StringId) })),
+        }}
+        value={now.effort}
+        error={error}
+        onChange={(v) => void choose(now.model, v)}
+      />
+    </>
+  );
+}
+
 function Model({ data }: { data: Data }) {
   const { locale, t } = useCopy();
   const { model, usage } = data;
@@ -181,6 +225,7 @@ function Model({ data }: { data: Data }) {
       <p>
         {usage.questions !== undefined && t("settings.questions", { count: usage.questions, month })} {t(model.own_sign_in ? "settings.no_bill" : "settings.bill")}
       </p>
+      <WhichModel />
       <Disclosure label={t("settings.tokens")}>
       <p>
         {usage.cap

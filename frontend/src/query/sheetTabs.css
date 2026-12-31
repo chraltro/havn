@@ -1,5 +1,5 @@
 .havn-sheets { display: flex; align-items: stretch; flex-shrink: 0; min-width: 0; background: var(--havn-bg-secondary); border-bottom: 1px solid var(--havn-border); }
-.havn-sheets-row { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.havn-sheets-row { display: flex; min-width: 0; overflow: auto hidden; scrollbar-width: none; }
 .havn-sheets-row::-webkit-scrollbar { display: none; }
 .havn-sheet { display: flex; align-items: center; flex-shrink: 0; border-right: 1px solid var(--havn-border); border-bottom: 2px solid transparent; }
 .havn-sheet.open { background: var(--havn-bg); border-bottom-color: var(--havn-accent); }

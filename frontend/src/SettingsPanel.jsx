@@ -22,7 +22,7 @@ import LooksPanel from "./looks/LooksPanel";
 /** One choice for both views. The page is loaded again, as its texts are read when it loads. */
 function LanguageSection() {
   return (
-    <div style={{ marginBottom: 24 }}>
+    <div style={sec.section}>
       <h3 style={sec.heading}>Language</h3>
       <p style={{ margin: "0 0 10px", fontSize: 12, color: "var(--havn-text-secondary)" }}>For you, on this device, here and in the simple view. SQL, commands and the names in your project stay as they are.</p>
       <div style={{ display: "flex", gap: 8 }}>
@@ -52,7 +52,7 @@ function ThemeSection() {
   return (
     <div style={sec.section}>
       <h3 style={sec.heading}>Colors</h3>
-      <p style={sec.desc}>Choose a color palette. Combine with any font below.</p>
+      <p className="havn-setting-about">Choose a color palette. Combine with any font below.</p>
       <div style={sec.themeGrid}>
         {getColorThemeIds().map((id) => {
           const theme = COLOR_THEMES[id];
@@ -98,7 +98,7 @@ function ThemeSection() {
       </div>
 
       <h3 style={{ ...sec.heading, marginTop: "24px" }}>Fonts</h3>
-      <p style={sec.desc}>Choose a font pairing. Works with any color theme above.</p>
+      <p className="havn-setting-about">Choose a font pairing. Works with any color theme above.</p>
       <div style={sec.fontGrid}>
         {getFontThemeIds().map((id) => {
           const font = FONT_THEMES[id];
@@ -141,7 +141,7 @@ function SchedulerSection() {
   return (
     <div style={sec.section}>
       <h3 style={sec.heading}>Scheduler</h3>
-      <p style={sec.desc}>Everything that starts by itself in this project. The same list is under Build, Orchestration.</p>
+      <p className="havn-setting-about">Everything that starts by itself in this project. The same list is under Build, Orchestration.</p>
       <StartsList />
     </div>
   );
@@ -188,7 +188,7 @@ function SecretsSection({ showConfirm }) {
   return (
     <div style={sec.section}>
       <h3 style={sec.heading}>Secrets (.env)</h3>
-      <p style={sec.desc}>Secrets are stored in .env and referenced as {"${VAR}"} in project.yml. Values are never exposed.</p>
+      <p className="havn-setting-about">Secrets are stored in .env and referenced as {"${VAR}"} in project.yml. Values are never exposed.</p>
       {error && <p style={{ color: "var(--havn-red)", fontSize: "12px", margin: "4px 0" }}>{error}</p>}
       {secrets.length > 0 && (
         <WideTable style={sec.table}>
@@ -314,7 +314,7 @@ function AlertsSection() {
     <div style={sec.section}>
       <h3 style={sec.heading}>Alerts</h3>
       {settings && (settings.told.length > 0
-        ? <p style={sec.desc}>When a run fails, a message goes to {channelNames(settings.told)}. A job can have its own choice, in its form.</p>
+        ? <p className="havn-setting-about">When a run fails, a message goes to {channelNames(settings.told)}. A job can have its own choice, in its form.</p>
         : <div style={{ marginBottom: 12 }}><NobodyIsTold>{settings.on_failure
             ? "No channel. Failures are not sent to anybody."
             : "Failures are not sent to anybody: it is turned off below."}</NobodyIsTold></div>)}
@@ -324,7 +324,7 @@ function AlertsSection() {
         <AlertChannel channel="webhook" label="Generic webhook URL" placeholder="https://example.com/webhook" saved={settings?.addresses?.webhook} {...channel} />
       </div>
       {settings && <EmailAlerts settings={settings} {...channel} />}
-      {!maySave && <p style={sec.desc}>An administrator saves the addresses and what is sent.</p>}
+      {!maySave && <p className="havn-setting-about">An administrator saves the addresses and what is sent.</p>}
 
       {settings && (
         <fieldset style={{ border: "none", padding: 0, margin: "0 0 12px", display: "flex", gap: 16, flexWrap: "wrap" }}>
@@ -448,7 +448,7 @@ function LintConfigSection({ showConfirm }) {
     <div style={sec.section}>
       <h3 style={sec.heading}>SQLFluff Config</h3>
       {error && <p style={{ color: "var(--havn-red)", fontSize: "12px", margin: "4px 0" }}>{error}</p>}
-      <p style={sec.desc}>
+      <p className="havn-setting-about">
         {exists
           ? <>Editing <code style={sec.code}>.sqlfluff</code> in your project root. The linter uses this file.</>
           : <>No <code style={sec.code}>.sqlfluff</code> file found. Save to create one with custom lint rules.</>}
@@ -484,7 +484,7 @@ function HintsSection() {
   return (
     <div style={sec.section}>
       <h3 style={sec.heading}>Tips</h3>
-      <p style={sec.desc}>
+      <p className="havn-setting-about">
         A line at the foot of the page now and then, about what you are doing. {dismissedCount} of {totalHints} dismissed.
       </p>
       <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--havn-text)", marginBottom: 10 }}>
@@ -502,7 +502,7 @@ function GuideSection({ onShowGuide }) {
   return (
     <div style={sec.section}>
       <h3 style={sec.heading}>Onboarding Tour</h3>
-      <p style={sec.desc}>Watch the introduction that explains the platform and its key concepts.</p>
+      <p className="havn-setting-about">Watch the introduction that explains the platform and its key concepts.</p>
       <button onClick={onShowGuide} style={sec.addBtn}>Show introduction</button>
     </div>
   );
@@ -542,7 +542,7 @@ function ResourcesSection() {
   return (
     <div style={sec.section}>
       <h3 style={sec.heading}>Resources</h3>
-      <p style={sec.desc}>
+      <p className="havn-setting-about">
         Limit how much memory and CPU DuckDB can use. Useful for shared machines or large pipelines.
         Accepts absolute values (<span style={sec.code}>4GB</span>, <span style={sec.code}>512MB</span>) or a
         percentage of system RAM (<span style={sec.code}>75%</span>).
@@ -607,7 +607,7 @@ function CurrencySection() {
   return (
     <div style={sec.section}>
       <h3 style={sec.heading}>Currency</h3>
-      <p style={sec.desc}>
+      <p className="havn-setting-about">
         Used for numbers shown as currency on dashboards, in reports and on the big screen, where the widget names no other.
         {" "}{used ? `Now ${used}${code ? "" : ", from the accounts"}.` : "The accounts do not say which, so amounts are shown without one."}
       </p>
@@ -632,6 +632,59 @@ function CurrencySection() {
   );
 }
 
+const EFFORTS = { low: "Low, fastest", medium: "Medium", high: "High", xhigh: "Very high", max: "Maximum, slowest" };
+
+function ModelSection() {
+  const [now, setNow] = useState(null);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    api.getModel().then(setNow).catch((e) => setError(e.message || "Could not load the language model"));
+  }, []);
+
+  const choose = (change) => {
+    const { model, effort } = { ...now, ...change };
+    setError(null);
+    api.updateModel({ model, effort })
+      .then((kept) => {
+        setNow(kept);
+        setSaved(true);
+        setTimeout(() => setSaved(false), 2000);
+      })
+      .catch((e) => setError(e.message || "Could not save the language model"));
+  };
+
+  return (
+    <div style={sec.section}>
+      <h3 style={sec.heading}>Language model</h3>
+      <p className="havn-setting-about">Works out the answers in the simple view. More thinking makes every answer slower and uses more. The next question uses what you choose here.</p>
+      {now && (
+        <div style={sec.fields}>
+          <label>
+            <span style={sec.label}>Model</span>
+            {now.models.length ? (
+              <select style={sec.roleSelect} value={now.model} onChange={(e) => choose({ model: e.target.value })}>
+                {now.models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            ) : (
+              <input style={sec.roleSelect} defaultValue={now.model} onBlur={(e) => e.target.value && e.target.value !== now.model && choose({ model: e.target.value.trim() })} />
+            )}
+          </label>
+          <label>
+            <span style={sec.label}>Thinking</span>
+            <select style={sec.roleSelect} value={now.effort} onChange={(e) => choose({ effort: e.target.value })}>
+              {now.efforts.map((id) => <option key={id} value={id}>{$t(EFFORTS[id])}</option>)}
+            </select>
+          </label>
+          <span role="status" style={sec.said}>{saved && "Saved"}</span>
+        </div>
+      )}
+      {error && <p role="alert" style={sec.warn}>{error}</p>}
+    </div>
+  );
+}
+
 const PARTS = {
   secrets: ({ showConfirm }) => <SecretsSection showConfirm={showConfirm} />,
   alerts: () => <AlertsSection />,
@@ -639,8 +692,10 @@ const PARTS = {
   backups: ({ showConfirm }) => <BackupsSection sec={sec} showConfirm={showConfirm} />,
   lint: ({ showConfirm }) => <LintConfigSection showConfirm={showConfirm} />,
   resources: () => <ResourcesSection />,
+  model: () => <ModelSection />,
   currency: () => <CurrencySection />,
-  look: () => <><LanguageSection /><ThemeSection /></>,
+  language: () => <LanguageSection />,
+  look: () => <ThemeSection />,
   tips: ({ onShowGuide }) => <>{onShowGuide && <GuideSection onShowGuide={onShowGuide} />}<HintsSection /></>,
 };
 
@@ -651,55 +706,54 @@ function Section({ id, ...given }) {
   return <Suspense fallback={<Waiting label="Loading" lines={3} />}><Brought sec={sec} {...given} /></Suspense>;
 }
 
+/** The titles of all sections. A press opens one under its title, and only the open ones are loaded. */
 export default function SettingsPanel({ onShowGuide, showConfirm }) {
   const can = useCan();
   const signInOn = useSignInOn();
   const shown = settingsFor({ can, signInOn });
   const page = useRef(null);
-  const [at, setAt] = useState(null);
-
-  const goTo = (id) => {
-    setAt(id);
-    const part = page.current?.querySelector(`[data-section="${id}"]`);
-    part?.scrollIntoView?.({ block: "start" });
-    part?.focus({ preventScroll: true });
-  };
+  const [open, setOpen] = useState([]);
+  const [sought, setSought] = useState(null);
 
   // From the search box, and from the name in the top bar.
   useEffect(() => {
-    const open = (e) => { if (e.detail?.tab === "Settings") goTo(e.detail.subTab); };
-    window.addEventListener("havn-subtab", open);
-    return () => window.removeEventListener("havn-subtab", open);
+    const go = (e) => {
+      if (e.detail?.tab !== "Settings") return;
+      setOpen((ids) => [...new Set([...ids, e.detail.subTab])]);
+      setSought({ id: e.detail.subTab });
+    };
+    window.addEventListener("havn-subtab", go);
+    return () => window.removeEventListener("havn-subtab", go);
   }, []);
+  useEffect(() => {
+    const title = sought && page.current?.querySelector(`[data-section="${sought.id}"] button`);
+    title?.scrollIntoView?.({ block: "start" });
+    title?.focus({ preventScroll: true });
+  }, [sought]);
 
+  const turn = (id) => setOpen((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
   const groups = [...new Set(shown.map((s) => s.group))];
   return (
-    <div style={sec.container}>
-      <nav className="havn-settings-menu" style={sec.menu} aria-label="Settings">
-        {groups.map((group) => (
-          <div key={group} style={{ marginBottom: 14 }}>
-            <div style={sec.menuGroup}>{group}</div>
-            {shown.filter((s) => s.group === group).map((s) => (
-              <button key={s.id} type="button" onClick={() => goTo(s.id)} aria-current={at === s.id ? "true" : undefined}
-                style={at === s.id ? { ...sec.menuItem, ...sec.menuItemOn } : sec.menuItem}>{s.name}</button>
-            ))}
-          </div>
-        ))}
-      </nav>
-      <div className="havn-page" style={sec.content} ref={page}>
-        {groups.map((group) => (
-          <div key={group} style={{ marginBottom: 8 }}>
-            <div style={sec.groupLabel}>{group}</div>
-            <div style={sec.groupContent}>
-              {shown.filter((s) => s.group === group).map((s) => (
-                <div key={s.id} data-section={s.id} tabIndex={-1} style={{ outline: "none", scrollMarginTop: 12 }}>
-                  <Section id={s.id} showConfirm={showConfirm} onShowGuide={onShowGuide} />
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
+    <div className="havn-page" style={sec.page} ref={page}>
+      {groups.map((group) => (
+        <section key={group} aria-label={group} style={sec.group}>
+          <div style={sec.groupLabel}>{group}</div>
+          {shown.filter((s) => s.group === group).map((s) => {
+            const on = open.includes(s.id);
+            return (
+              <div key={s.id} className="havn-setting" data-section={s.id} data-several={s.several}>
+                <h2 style={sec.title}>
+                  <button type="button" className="havn-setting-title" aria-expanded={on} onClick={() => turn(s.id)}>
+                    {s.name}
+                    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
+                  </button>
+                </h2>
+                {on && <div className="havn-setting-body"><Section id={s.id} showConfirm={showConfirm} onShowGuide={onShowGuide} /></div>}
+              </div>
+            );
+          })}
+        </section>
+      ))}
     </div>
   );
 }

@@ -71,3 +71,11 @@ export interface WentBack {
   backup: string | null;
   taken: string | null;
 }
+
+/** The language model that works out answers. `models` is empty where its names are not known, as with another service. */
+export interface ModelChoice {
+  model: string;
+  effort: string;
+  models: { id: string; name: string }[];
+  efforts: string[];
+}

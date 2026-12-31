@@ -11,7 +11,8 @@ from havn.engine.semantic import load_metrics
 from havn.engine.wizard import jobs
 from havn.engine.wizard.config import load_wizard_config
 from havn.engine.wizard.copy import COPY, pick
-from havn.engine.wizard.flows import Ctx, explain_answer
+from havn.engine.wizard.flows import Ctx
+from havn.engine.wizard.flows.question.afterwards import write_later
 from havn.engine.wizard.flows.question.asking import (
     ask_about_overlap,
     ask_about_twice,
@@ -35,6 +36,7 @@ from havn.engine.wizard.flows.question.planning import (
     free_names,
     last_of_several,
     plan_context,
+    second_look,
     that_stop_it,
 )
 from havn.engine.wizard.flows.question.result import checks_to_show, moves
@@ -42,13 +44,11 @@ from havn.engine.wizard.flows.question.shared import (
     BUILD_TASKS,
     CannotAnswer,
     PlanFailed,
-    as_answer,
     as_sentence,
     columns_by_relation,
     fail_message,
     files_lock,
     how_to_plan_again,
-    in_full,
     remember_names,
     scrub_for,
     sources_behind,
@@ -95,6 +95,7 @@ def building_job(ctx: Ctx, handle: jobs.JobHandle, *, confirmed: bool = True) ->
     """
     # One that a restart or a busy gate cut off. The answer the user has stands beside it and is not touched.
     undo_current(ctx)
+    ctx.data["writing"] = None
     wizard = load_wizard_config(ctx.rt.config())
     columns = columns_by_relation(ctx)
     plan = ctx.data["plan"]
@@ -105,20 +106,28 @@ def building_job(ctx: Ctx, handle: jobs.JobHandle, *, confirmed: bool = True) ->
     #: The last plan that built with a part of its number missing from the data: the sentence that says so, and
     #: the plan itself when that was all that was wrong with it.
     hollow: tuple[str, dict | None] | None = None
+    #: What the plan says of the data is read again while it is built.
+    by_model = ctx.data.get("plan_source") == "model"
+    look = second_look(ctx, plan, columns) if by_model and wizard.max_repair_rounds else None
+    stands: dict | None = None
     while True:
         if pending is None:
             outcome = attempt_plan(ctx, handle, plan)
             plan = ctx.data["plan"]
-            if outcome["ok"]:
+            if outcome["ok"] and look and (pending := look()):
+                # Its number is right. One try at what it says, and the plan is not lost if that fails.
+                stands = plan
+            elif outcome["ok"]:
                 there = table_there_before(ctx, plan)
                 if there and not confirmed and not there.get("another"):
                     ask_about_twice(ctx, plan, there)
                     undo_current(ctx)
                     return "clarify"
                 ctx.data.update(read_from=None, twice=there, checks=outcome["checks"], built=True)
-                _explain(ctx, handle, plan)
+                write_later(ctx, plan)
                 return "result"
-            pending = outcome["failures"]
+            look = None
+            pending = pending or outcome["failures"]
             missing = next((f for f in pending if f["check"] == EMPTY_CHECK), None)
             hollow = (str(missing["detail"]), plan if len(pending) == 1 else None) if missing else None
         if all(f["check"] == BOUNDS_CHECK for f in pending):
@@ -145,11 +154,12 @@ def building_job(ctx: Ctx, handle: jobs.JobHandle, *, confirmed: bool = True) ->
             return "clarify"
         handle.task("repair", "failed" if found else "done")
         earlier += pending
-        # What the page says about it afterwards, to somebody who saw the red line.
-        ctx.data.setdefault("put_right", []).append(
-            {"label": next((f["label"] for f in pending if f.get("label")), COPY["repair.not_run"]),
-             "detail": next((f["said"] for f in pending if f.get("said")), None),
-             **({"changed": {ctx.locale: as_sentence(done)}} if (done := ctx.data.pop("repaired", None)) else {})})
+        if stands is not None:
+            plan, found, stands = stands if found else plan, [], None
+        else:
+            _tell_what_was_put_right(ctx, pending)
+            # Read as the first one was, as long as there is a round left to put right what is found.
+            look = second_look(ctx, plan, columns) if not found and rounds < wizard.max_repair_rounds else None
         ctx.data["plan"] = plan
         remember_names(ctx, columns, plan)
         if not found and ask_about_overlap(ctx, plan, columns):
@@ -157,13 +167,13 @@ def building_job(ctx: Ctx, handle: jobs.JobHandle, *, confirmed: bool = True) ->
         pending = found or None
 
 
-def _explain(ctx: Ctx, handle: jobs.JobHandle, plan: dict) -> None:
-    """Have the language model write what the numbers say, for the result step. The step has a sentence without it."""
-    if ctx.session.kind != "new_question":
-        return  # a dashboard is five numbers side by side; each answer's own page offers to have it written
-    handle.task("explain", "running", label=ctx.t("task.explain"))
-    ctx.data["explanation"] = explain_answer.text(ctx, handle, as_answer(plan), in_full(ctx))
-    handle.task("explain", "done")
+def _tell_what_was_put_right(ctx: Ctx, failures: list[dict]) -> None:
+    """What the page says about a repair afterwards, to somebody who saw the red line."""
+    done = ctx.data.pop("repaired", None)
+    ctx.data.setdefault("put_right", []).append(
+        {"label": next((f["label"] for f in failures if f.get("label")), COPY["repair.not_run"]),
+         "detail": next((f["said"] for f in failures if f.get("said")), None),
+         **({"changed": {ctx.locale: as_sentence(done)}} if done else {})})
 
 
 def _instead_of_hollow(ctx: Ctx, hollow: tuple[str, dict | None], alternatives: list[str], failures: list[dict] = ()) -> str:

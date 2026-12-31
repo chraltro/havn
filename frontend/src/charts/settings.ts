@@ -27,7 +27,8 @@ export type Setting =
   | "log"
   | "axisFormat"
   | "totals"
-  | "angle";
+  | "angle"
+  | "map";
 
 const AXES: Setting[] = ["titles", "nulls", "palette", "limits", "hideX", "hideY", "grid"];
 const OVER_PLACES: Setting[] = [...AXES, "legend", "legendPlace", "labelSeries", "dates", "labels", "labelPlace", "labelFormat", "lines", "bands", "log", "axisFormat", "angle"];
@@ -51,6 +52,7 @@ const USED: Record<ChartType, Setting[]> = {
   pie: ["palette", "legend", "legendPlace", "dates", "labels", "labelFormat"],
   donut: ["palette", "legend", "legendPlace", "dates", "labels", "labelFormat"],
   treemap: ["palette", "dates"],
+  map: ["nulls", "palette", "labels", "map"],
   funnel: ["palette", "dates"],
   heatmap: ["nulls", "palette"],
   sankey: ["palette"],
@@ -68,7 +70,7 @@ export const uses = (type: string, setting: Setting): boolean => (USED[type as C
 export const boxSays = (type: string, what: "columns" | "share" | "total"): boolean =>
   ({
     columns: ["bar", "grouped", "hbar", "line", "area", "stacked", "stacked100", "stacked_area", "combo", "waterfall", "pie", "donut", "treemap", "funnel", "sparkline"],
-    share: ["bar", "hbar", "stacked", "stacked_area", "pie", "donut", "treemap", "funnel"],
+    share: ["bar", "hbar", "stacked", "stacked_area", "pie", "donut", "treemap", "funnel", "map"],
     total: ["stacked", "stacked_area"],
   })[what].includes(type);
 
@@ -77,7 +79,7 @@ export function rolesOf(type: string): string[] {
   if (type === "bubble") return ["x", "y", "size"];
   if (["bar", "grouped", "hbar", "line", "area", "stacked", "stacked100", "stacked_area"].includes(type)) return ["x", "y", "color"];
   if (type === "combo") return ["x"];
-  return ["scatter", "waterfall", "pie", "donut", "treemap", "funnel"].includes(type) ? ["x", "y"] : [];
+  return ["scatter", "waterfall", "pie", "donut", "treemap", "funnel", "map"].includes(type) ? ["x", "y"] : [];
 }
 
 /** The names along the axis of columns that have one number each: one colour for all of them, and another for the ones that stand out. */
@@ -94,7 +96,7 @@ export function standing(type: string, columns: string[], rows: Row[], encoding?
 /** Types with a colour per row, by the name in it. */
 const BY_NAME = ["pie", "donut", "treemap", "funnel", "waterfall", "boxplot", "bubble", "radar", "sankey"];
 /** Types that draw one of the numbers. */
-const OF_ONE = ["gauge", "progress", "bullet", "histogram", "sparkline", "scatter", "heatmap"];
+const OF_ONE = ["gauge", "progress", "bullet", "histogram", "sparkline", "scatter", "heatmap", "map"];
 
 /** What can have a colour of its own: the names in the rows, or the columns and the values of a colour column. */
 export function coloured(type: string, columns: string[], rows: Row[], encoding?: { x?: string; y?: string; color?: string } | null, readAs?: ReadAs): string[] {

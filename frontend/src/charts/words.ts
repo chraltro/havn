@@ -10,7 +10,6 @@ const WORDS = {
   },
   bars: { nb: "{name}. Størst er {first} med {max}.", en: "{name}. The largest is {first} with {max}." },
   several: { nb: "{name}: {series}.", en: "{name}: {series}." },
-  others: { nb: "{count} til", en: "{count} more" },
   in_shares: { nb: "{name}, andel i prosent", en: "{name}, share in per cent" },
   no_room: { nb: "Det er ikke plass til søylene her, så de er tegnet som linjer.", en: "There is no room for the columns here, so they are drawn as lines." },
   period: { nb: "Periode", en: "Period" },
@@ -38,6 +37,11 @@ const WORDS = {
   need_two: { nb: "to kolonner med tall", en: "two columns with numbers" },
   need_three: { nb: "tre kolonner med tall", en: "three columns with numbers" },
   need_flow: { nb: "tre kolonner: fra, til og verdi", en: "three columns: source, target and value" },
+  need_place: { nb: "en kolonne med steder, eller breddegrad og lengdegrad", en: "a column with places, or latitude and longitude" },
+  map_coming: { nb: "Henter kartet …", en: "Getting the map…" },
+  map_failed: { nb: "Kartet kunne ikke hentes. Last siden på nytt for å prøve igjen.", en: "The map could not be fetched. Load the page again to retry." },
+  map_none: { nb: "Fant ingen av disse på kartet: {names}.", en: "None of these was found on the map: {names}." },
+  map_apart: { nb: "{name} kan ikke legges sammen, og noen av stedene har flere tall. Velg ett tall per sted.", en: "{name} cannot be added up, and some of the places have several numbers. Choose one number for each place." },
   need_grid: { nb: "to kategorier og et tall", en: "two categories and a number" },
 } satisfies Record<string, Record<Locale, string>>;
 

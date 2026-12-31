@@ -29,6 +29,7 @@ from havn.engine.dashboards.forms import (
     steps_for,
     title_per,
     title_rows,
+    offered,
     way_of,
     ways_for,
 )
@@ -256,7 +257,8 @@ class AnswerTile:
         return {
             "title": title,
             "form": self.form,
-            "forms": ways_for(answer, run.metrics),
+            "forms": offered(ways_for(answer, run.metrics), answer, self._other_chart() or self.form,
+                             self.got.get("picture")),
             "rows": self.rows,
             "chosen": {"rows": chosen_rows(widget), "along": along_of(widget), "rest": rest_of(widget),
                        **({"amounts": own_amounts} if own_amounts else {})},

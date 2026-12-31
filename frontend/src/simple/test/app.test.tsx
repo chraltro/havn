@@ -347,11 +347,27 @@ describe("the first page", () => {
     expect(window.location.pathname).toBe("/simple/new/ws_new");
   });
 
-  it("offers nothing a reader may not do", async () => {
+  it("offers a reader nothing but to arrange their own page", async () => {
     await visit("/simple", home({ can_ask: false, can_connect: false }));
     await screen.findByRole("link", { name: /Omsetning/ });
-    expect(screen.queryAllByRole("button").map((b) => b.textContent)).toEqual(["Meny", "Mer i havn"]);
+    expect(screen.queryAllByRole("button").map((b) => b.textContent)).toEqual(["Meny", "Rediger forsiden", "Mer i havn"]);
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("takes an answer off the front page while it is being edited, and puts it back where it was", async () => {
+    const [first] = fixtures.home.answers;
+    const cards = ["a", "b", "c"].map((slug, i) => ({ ...first, slug, title: `Svar ${slug}`, front: `2026-12-0${i + 1}` }));
+    const { calls, user } = await visit("/simple", (at, init) => (at.startsWith("GET /simple/home") ? home({ answers: cards })(at, init) : { body: {} }));
+    const shown = () => [...document.querySelectorAll<HTMLElement>(".sv-cards [data-tile]")].map((x) => x.dataset.tile);
+    const sent = () => calls.filter((c) => !c.at.startsWith("GET")).map((c) => [c.at.split("?")[0], c.body]);
+    await user.click(await screen.findByRole("button", { name: "Rediger forsiden" }));
+    await user.click(screen.getByRole("button", { name: "Ta bort fra forsiden: Svar b" }));
+    expect(shown()).toEqual(["a", "c"]);
+    await user.click(await screen.findByRole("button", { name: "Angre" }));
+    await waitFor(() => expect(shown()).toEqual(["a", "b", "c"]));
+    await waitFor(() => expect(sent().slice(-1)).toEqual([["PUT /simple/front/answers", { answers: ["a", "b", "c"] }]]));
+    await user.click(screen.getByRole("button", { name: "Ferdig" }));
+    expect(document.querySelector(".sv-grip")).toBeNull();
   });
 
   it("says when the server cannot be reached, and loads on retry", async () => {

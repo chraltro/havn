@@ -55,6 +55,18 @@ def put_answer(project_dir: Path, user: dict, slug: str, on: bool) -> None:
         _keep(project_dir, user, "answers", {**there, **({slug: now_utc("auto")} if on else {})})
 
 
+def order_answers(project_dir: Path, user: dict, slugs: list[str]) -> list[str]:
+    """Put the answers on the front page of ``user`` in the order of ``slugs``, and those it leaves out after them."""
+    with _lock:
+        there = answers_of(project_dir, user)
+        order = [s for s in dict.fromkeys(slugs) if s in there]
+        order += sorted(there.keys() - set(order), key=lambda s: (there[s], s))
+        # What is put there later is dated later, and comes last.
+        now = now_utc("auto")
+        _keep(project_dir, user, "answers", {slug: f"{now} {at:04d}" for at, slug in enumerate(order)})
+    return order
+
+
 def dashboard_of(project_dir: Path, user: dict, dashboards: list[dict]) -> str | None:
     """The id of the one of ``dashboards``, those ``user`` may open, that is on their front page."""
     there = {d["id"]: d for d in dashboards if d["widgets"]}

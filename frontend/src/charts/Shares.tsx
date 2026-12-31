@@ -166,7 +166,7 @@ function squares(values: number[], box: Box): Box[] {
 }
 
 /** One step of a single colour, `share` of the way from the page. */
-const shade = (color: string, share: number) => `color-mix(in oklab, ${color} ${Math.round(12 + share * 88)}%, var(--hv-page))`;
+export const shade = (color: string, share: number) => `color-mix(in oklab, ${color} ${Math.round(12 + share * 88)}%, var(--hv-page))`;
 
 export function treemap(input: Input, width: number, height: number): Drawing | string {
   const { locale, num, text, config } = input;

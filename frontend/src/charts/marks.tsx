@@ -41,6 +41,8 @@ export function useHeld(open: () => void) {
       if (e.pointerType !== "touch") return;
       from.current = { x: e.clientX, y: e.clientY };
       timer.current = setTimeout(() => {
+        // The tile it stands in has been lifted by the same finger.
+        if (document.documentElement.dataset.lifting !== undefined) return;
         done.current = true;
         open();
       }, HELD_MS);

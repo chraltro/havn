@@ -553,6 +553,7 @@ from havn.server.routes.dashboards import router as dashboards_router  # noqa: E
 from havn.server.routes.deploy import router as deploy_router  # noqa: E402
 from havn.server.routes.export import router as export_router  # noqa: E402
 from havn.server.routes.files import router as files_router  # noqa: E402
+from havn.server.routes.geo import router as geo_router  # noqa: E402
 from havn.server.routes.git import router as git_router  # noqa: E402
 from havn.server.routes.home import router as home_router  # noqa: E402
 from havn.server.routes.jobs import router as jobs_router  # noqa: E402
@@ -633,6 +634,7 @@ app.include_router(changesets_router)
 app.include_router(wizard_router)
 app.include_router(simple_router)
 app.include_router(looks_router)
+app.include_router(geo_router)
 app.include_router(relations_router)
 app.include_router(secrets_router)
 app.include_router(who_router)

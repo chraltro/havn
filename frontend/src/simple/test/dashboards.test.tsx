@@ -180,23 +180,71 @@ describe("changing a dashboard", () => {
     expect(screen.queryByRole("region", { name: `Tilpass ${a.title}` })).toBeNull();
   });
 
-  it.each([
-    ["back", 2, 0, "before"],
-    ["on", 0, 2, "after"],
-  ])("moves a dragged tile %s to the place it is dropped on where they stand under each other, with a line where it lands", async (_, from, to, side) => {
+  /** The tiles under each other, 100 high each, in the order their styles give them. */
+  const underEachOther = () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("1000px"), addEventListener() {}, removeEventListener() {} }));
+    const place = (el: HTMLElement) => {
+      const all = [...(el.parentElement?.children ?? [])] as HTMLElement[];
+      return el.style.order ? Number(el.style.order) : all.indexOf(el);
+    };
+    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.tile ? place(this) * 100 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
+  };
+  const at = (id: string) => document.querySelector<HTMLElement>(`[data-tile="${id}"]`)!;
+
+  it.each([
+    ["back", 2, 0],
+    ["on", 0, 2],
+  ])("moves a dragged tile %s to the place it is over, and the others make room while it is held", async (_, from, to) => {
+    underEachOther();
     const { calls } = await editing();
-    const tiles = board().tiles;
-    const at = (id: string) => document.querySelector<HTMLElement>(`[data-tile="${id}"]`)!;
-    document.elementsFromPoint = () => [at(tiles[to].id)];
-    const handle = at(tiles[from].id).querySelector(".sv-grip")!;
-    fireEvent.pointerDown(handle, { button: 0, clientX: 10, clientY: 200 });
-    fireEvent.pointerMove(handle, { clientX: 390, clientY: 390 });
-    expect(at(tiles[to].id).className).toContain(`sv-drop-${side}`);
-    fireEvent.pointerUp(handle);
-    const order = tiles.map((x) => x.id).filter((id) => id !== tiles[from].id);
-    order.splice(to, 0, tiles[from].id);
+    const ids = board().tiles.map((x) => x.id);
+    const moved = ids[from];
+    const grip = at(moved).querySelector(".sv-grip")!;
+    fireEvent.pointerDown(grip, { button: 0, isPrimary: true, clientX: 10, clientY: from * 100 + 50 });
+    fireEvent.pointerMove(grip, { clientX: 10, clientY: to * 100 + 50 });
+    const order = ids.filter((id) => id !== moved);
+    order.splice(to, 0, moved);
+    await waitFor(() => expect([...ids].sort((a, b) => Number(at(a).style.order) - Number(at(b).style.order))).toEqual(order));
+    expect(sent(calls)).toEqual([]);
+    fireEvent.pointerUp(grip);
     await waitFor(() => expect(sent(calls)).toEqual([[`PATCH ${AT}`, { order }]]));
+  });
+
+  it("lets go of what is dragged with Escape, and nothing is saved", async () => {
+    underEachOther();
+    const { calls } = await editing();
+    const { id } = board().tiles[2];
+    const grip = at(id).querySelector(".sv-grip")!;
+    fireEvent.pointerDown(grip, { button: 0, isPrimary: true, clientX: 10, clientY: 250 });
+    fireEvent.pointerMove(grip, { clientX: 10, clientY: 50 });
+    await waitFor(() => expect(at(id).style.order).not.toBe(""));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.pointerUp(grip);
+    expect(at(id).style.order).toBe("");
+    expect(sent(calls)).toEqual([]);
+  });
+
+  it("offers to change or take off a tile that is held, and not one that is only pressed", async () => {
+    const calls = serve(answers(board()));
+    show(<Dashboard id={ID} />);
+    const { id, title } = board().tiles[0];
+    await waitFor(() => expect(at(id)).not.toBeNull());
+    fireEvent.pointerDown(at(id), { button: 0, isPrimary: true, clientX: 10, clientY: 50 });
+    fireEvent.pointerUp(at(id));
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.pointerDown(at(id), { button: 0, isPrimary: true, clientX: 10, clientY: 50 });
+    const menu = await screen.findByRole("menu", { name: title });
+    fireEvent.pointerUp(at(id));
+    expect(within(menu).getAllByRole("menuitem").map((x) => x.textContent)).toEqual(["Endre", "Fjern fra dashbordet"]);
+    // The press that held it is over a moment after the finger is gone.
+    await new Promise((over) => setTimeout(over, 120));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Fjern fra dashbordet" }));
+    await waitFor(() => expect(sent(calls)).toHaveLength(1));
+    expect(sent(calls)[0][0]).toBe(`DELETE ${AT}/tiles/${id}`);
   });
 
   it("offers the forms that suit the answer, and shows the new one at once", async () => {

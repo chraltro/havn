@@ -16,6 +16,7 @@ from havn.engine.ai.spec import spec_of
 from havn.engine.dashboards.widget import config_of
 from havn.engine.wizard.plans import parts
 from havn.engine.wizard.saved.answers import RESULT_ROW_CAP
+from havn.geo.gazetteer import level_of, looks_like_places
 
 #: Lengths of time a tile can show its numbers in, shortest first.
 STEPS = ("day", "week", "month", "quarter", "year")
@@ -42,12 +43,13 @@ _STORED = {"figure": ("kpi", None), "line": ("chart", "line"), "column": ("chart
            "lines": ("chart", "line"), "bars": ("chart", "hbar"), "pie": ("chart", "pie"), "table": ("table", None)}
 #: Other charts of the same numbers as a form, and whether they need parts that add up. They are chosen like a form is.
 CHARTS_OF = {"area": ("line", False), "stacked_area": ("stacked", True), "heatmap": ("grouped", False),
-             "bar": ("bars", False), "waterfall": ("bars", True), "treemap": ("bars", True), "funnel": ("bars", False), "donut": ("pie", True)}
+             "bar": ("bars", False), "waterfall": ("bars", True), "treemap": ("bars", True), "funnel": ("bars", False),
+             "map": ("bars", False), "donut": ("pie", True)}
 #: All that a person or the language model can ask for.
 WAYS = (*FORMS, *CHARTS_OF)
 _LINES = {"line", "area", "sparkline"}
 _COLUMNS = {"bar", "waterfall"}
-_BARS = {"hbar", "treemap", "funnel"}
+_BARS = {"hbar", "treemap", "funnel", "map"}
 _SAME = {"stacked": "stacked", "stacked_area": "stacked", "grouped": "grouped", "stacked100": "stacked100",
          "combo": "combo", "heatmap": "grouped", "pie": "pie", "donut": "pie"}
 #: What a chart of several series is with only one.
@@ -265,6 +267,18 @@ def own_ways(shape: dict, metrics: dict | None = None) -> list[str]:
     all the names together is a form a tile can have, not the answer."""
     return [w for w in ways_for(shape, metrics)
             if w != "figure" and own_way({**shape, "chart": chart_as(shape, w)}, metrics) == w]
+
+
+def offered(ways: list[str], shape: dict, now: str, drawn: dict | None = None) -> list[str]:
+    """The ones of ``ways`` a person is asked to choose between: a map is only there where the names are places.
+
+    ``now`` is how it is shown already, and ``drawn`` the picture of it, where the names can be read.
+    """
+    names = names_of(shape)
+    if "map" not in ways or now == "map" or names is None or level_of(names):
+        return ways if names or now == "map" else [w for w in ways if w != "map"]
+    along = [row[0] for row in drawn["rows"]] if drawn and drawn.get("x") == names else []
+    return ways if looks_like_places(along, names) else [w for w in ways if w != "map"]
 
 
 def default_size(form: str) -> str:

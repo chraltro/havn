@@ -4,11 +4,12 @@ import { useCopy } from "../context";
 import type { Dashboard, Tile } from "../dashboards";
 import { useMedia } from "../motion";
 import { STACKED } from "./placing";
-import TileGrid, { type Edits } from "./TileGrid";
+import TileGrid, { type Edits, type Holding } from "./TileGrid";
 
 interface Props {
   board: Pick<Dashboard, "tiles" | "pages" | "arranged" | "own_colours" | "theme">;
   edits?: Edits | null;
+  hold?: Holding | null;
   links?: boolean;
   plain?: boolean;
   quiet?: boolean;

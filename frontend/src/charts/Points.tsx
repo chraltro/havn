@@ -10,7 +10,7 @@ import { word } from "./words";
  * Rows as points between two number axes.
  */
 
-interface Dot {
+export interface Dot {
   x: number;
   y: number;
   size?: number;
@@ -147,16 +147,19 @@ const said = (input: Input, v: unknown) => {
 
 type Tag = { i: number; x: number; y: number; end: "start" | "end" | "middle" };
 
-/** A place beside each named point, the largest first. One whose name would stand over another's is named by its card alone. */
-function tagged(dots: Dot[], spots: { x: number; y: number }[], radius: (d: Dot) => number, box: Plane["box"], text: number): Tag[] {
+/**
+ * A place beside each named point, the largest first, and one whose name would stand over another's is named by its card
+ * alone. `how` is "over" for a name on the point itself, and "apart" for one that keeps off the other points.
+ */
+export function tagged(dots: Pick<Dot, "name">[], spots: { x: number; y: number }[], radius: (i: number) => number, box: Plane["box"], text: number, how?: "over" | "apart"): Tag[] {
   const taken: [number, number, number, number][] = [];
   const out: Tag[] = [];
   dots.forEach((d, i) => {
     if (!d.name) return;
     const { x, y } = spots[i];
-    const r = radius(d) + 5;
+    const r = radius(i) + 5;
     const long = wide(d.name, text);
-    const tries: (Omit<Tag, "i"> & { left: number })[] = [
+    const tries: (Omit<Tag, "i"> & { left: number })[] = how === "over" ? [{ x, y, end: "middle", left: x - long / 2 }] : [
       { x: x + r, y, end: "start", left: x + r },
       { x: x - r, y, end: "end", left: x - r - long },
       { x, y: y - r - text * 0.4, end: "middle", left: x - long / 2 },
@@ -165,6 +168,7 @@ function tagged(dots: Dot[], spots: { x: number; y: number }[], radius: (d: Dot)
     const free = tries.find(({ left, y: at }) => {
       const [top, bottom] = [at - text * 0.55, at + text * 0.55];
       if (left < box.left || left + long > box.left + box.w || top < box.top || bottom > box.top + box.h) return false;
+      if (how === "apart" && spots.some((s, n) => n !== i && Math.abs(s.y - at) < radius(n) + text * 0.4 && s.x + radius(n) > left && s.x - radius(n) < left + long)) return false;
       return !taken.some(([l, t, w, b]) => left < w && left + long > l && top < b && bottom > t);
     });
     if (!free) return;
@@ -188,7 +192,7 @@ function finish(input: Input, p: Plane, dots: Dot[], radius: (d: Dot) => number,
           <circle key={i} className={at !== null && order[at] === i ? "hv-point hv-on" : "hv-point"} style={{ "--hv-c": d.color } as object} cx={spots[i].x} cy={spots[i].y} r={radius(d)} />
         ))}
         {named &&
-          tagged(dots, spots, radius, p.box, text).map(({ i, x, y, end }) => (
+          tagged(dots, spots, (i) => radius(dots[i]), p.box, text).map(({ i, x, y, end }) => (
             <text key={i} x={x} y={y} dy="0.32em" textAnchor={end} className="hv-name hv-halo">
               {dots[i].name}
             </text>

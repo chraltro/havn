@@ -285,7 +285,7 @@ export interface Picture {
   /** What the names along the axis are names of. */
   x?: string | null;
   /** The chart somebody chose, where it has no room for these numbers. */
-  not_as?: "treemap" | "funnel" | "stacked_area";
+  not_as?: "treemap" | "funnel" | "stacked_area" | "map";
   split_grain?: string | null;
   split_order?: "asc" | "desc" | "last";
   /** The same count for the names along the axis, when the series are names too. */
@@ -301,7 +301,7 @@ export interface Picture {
   /** The same chart with every name, where this one shows only some of them. */
   all?: Picture | null;
   /** Another chart of the same numbers than the usual one for its form, such as a donut for a pie. */
-  kind?: "area" | "stacked_area" | "heatmap" | "bar" | "waterfall" | "treemap" | "funnel" | "donut";
+  kind?: "area" | "stacked_area" | "heatmap" | "bar" | "waterfall" | "treemap" | "funnel" | "map" | "donut";
   /** What else is known of a name in words, such as an address. */
   beside?: Record<string, string>;
 }

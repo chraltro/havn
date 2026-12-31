@@ -1,8 +1,8 @@
 /*
- * What is on the Settings page, in its order. The menu beside the page and the
- * search box (Ctrl+K) read the same list. `words` are other words a section is
- * looked for with; `for` says who has it. The ones marked
- * `brought` are there when a part brings them (parts.js).
+ * What is on the Settings page, in its order. The page and the search box
+ * (Ctrl+K) read the same list. `words` are other words a section is looked for
+ * with; `for` says who has it; `several` has more than one heading of its own.
+ * The ones marked `brought` are there when a part brings them (parts.js).
  */
 import { $t } from "./words";
 import { together } from "./parts";
@@ -20,10 +20,12 @@ export const SETTINGS = [
   { group: $t("Project"), id: "backups", name: $t("Backups"), words: "backup restore copy", for: may("write") },
   { group: $t("Project"), id: "lint", name: $t("SQLFluff Config"), words: "lint style format", for: may("write") },
   { group: $t("Project"), id: "resources", name: $t("Resources"), words: "memory threads", for: may("write") },
+  { group: $t("Project"), id: "model", name: $t("Language model"), words: "claude ai llm opus sonnet effort thinking speed", for: may("write") },
   { group: $t("Project"), id: "currency", name: $t("Currency"), words: "NOK euro money", for: may("write") },
   { group: $t("Project"), id: "bi", brought: true, name: $t("Power BI and Tableau"), words: "excel odata bi", for: may("manage_users") },
-  { group: $t("Look and help"), id: "look", name: $t("Colors and fonts"), words: "theme dark light palette", for: () => true },
-  { group: $t("Look and help"), id: "tips", name: $t("Tips and guide"), words: "hints tour help", for: () => true },
+  { group: $t("Look and help"), id: "language", name: $t("Language"), words: "norwegian english norsk", for: () => true },
+  { group: $t("Look and help"), id: "look", name: $t("Colors and fonts"), words: "theme dark light palette", several: true, for: () => true },
+  { group: $t("Look and help"), id: "tips", name: $t("Tips and guide"), words: "hints tour help", several: true, for: () => true },
 ];
 
 /** The sections somebody with ``can`` has. */

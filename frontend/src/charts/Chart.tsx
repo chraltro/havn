@@ -10,6 +10,8 @@ import Frame, { type Drawing } from "./Frame";
 import { bullet, gauge, progress, radar, sparkline } from "./Meters";
 import { useScale } from "./onPage";
 import type { Input } from "./plot";
+import { askOf, useMapOf } from "./geo";
+import { placesOnMap } from "./Map";
 import { bubble, scatter } from "./Points";
 import { funnel, heatmap, pie, sankey, treemap } from "./Shares";
 import { measureOf } from "./measure";
@@ -40,6 +42,7 @@ const DRAW: Record<ChartType, Draw> = {
   pie: (i, w, h) => pie(i, w, h, false),
   donut: (i, w, h) => pie(i, w, h, true),
   treemap,
+  map: placesOnMap,
   heatmap,
   funnel,
   sankey,
@@ -90,6 +93,7 @@ export interface ChartProps {
 }
 
 const NOTHING: ChartConfig = {};
+const MAP_HEIGHT = 380;
 
 /** What a chart of one number is of, for a kind that has no axis to say it at. Of several, the legend says it. */
 function ownMeasure(kind: ChartType, { columns, rows, cols, x, y, config }: Input, name: string, unit?: string | null, unitSaid?: boolean): string | undefined {
@@ -123,7 +127,7 @@ export default function Chart({ type, columns, rows, x, y, config: given, rest, 
   const scale = useScale(look.textSize);
   const text = usual * scale;
   const kind = (type in DRAW ? type : "bar") as ChartType;
-  const input = useMemo<Input>(() => {
+  const settled = useMemo<Input>(() => {
     const cols = analyzeColumns(columns, rows, look.readAs);
     const found = plotted(cols);
     const over = y?.filter((i) => i < columns.length);
@@ -152,6 +156,9 @@ export default function Chart({ type, columns, rows, x, y, config: given, rest, 
       text,
       rest,
       left,
+      chosen: x !== undefined,
+      hint: named ?? source[x ?? -1],
+      unit,
       paint: (shown) => {
         const names = shown.map((n) => whole.get(n) ?? n);
         // A name that is alone because of a filter keeps the colour it has among the others.
@@ -160,7 +167,10 @@ export default function Chart({ type, columns, rows, x, y, config: given, rest, 
         return (n) => colors.get(whole.get(n) ?? n) ?? "var(--hv-rest)";
       },
     };
-  }, [columns, rows, x, y, kind, look, locale, name, text, rest, left, named, unit]);
+  }, [columns, rows, x, y, kind, look, locale, name, text, rest, left, named, unit, source]);
+  const asked = useMemo(() => (kind === "map" ? askOf(settled) : null), [kind, settled]);
+  const map = useMapOf(asked);
+  const input = useMemo<Input>(() => (kind === "map" ? { ...settled, x: asked && asked.column >= 0 ? asked.column : settled.x, y: asked && asked.value >= 0 ? [asked.value] : settled.y, places: { asked, map } } : settled), [kind, settled, asked, map]);
   const lies = kind === "hbar";
   const [off, setOff] = useState<string[]>([]);
   const names = input.y.map((i) => columns[i]);
@@ -191,7 +201,8 @@ export default function Chart({ type, columns, rows, x, y, config: given, rest, 
         legendAt={look.legendPosition}
         height={height}
         fill={fill}
-        need={lies ? lyingHeight(input) : 0}
+        // A map in a list of tiles has no height of its own, and says little in the one a line needs.
+        need={lies ? lyingHeight(input) : kind === "map" ? MAP_HEIGHT : 0}
         close={lies && how !== lyingStill ? lyingHeight(input, true) : 0}
         text={text}
         scale={scale}

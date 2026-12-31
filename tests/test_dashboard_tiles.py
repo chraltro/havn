@@ -272,9 +272,9 @@ def test_the_number_of_rows_the_question_named(shape, want):
 
 def test_every_chart_that_fits_the_numbers_can_be_chosen():
     per_name = {"spec": {"metrics": ["m"], "dimensions": ["d"]}}
-    assert forms.ways_for(per_name) == ["figure", "bars", "bar", "waterfall", "treemap", "funnel", "pie", "donut", "table"]
+    assert forms.ways_for(per_name) == ["figure", "bars", "bar", "waterfall", "treemap", "funnel", "map", "pie", "donut", "table"]
     # Parts of an average say nothing together.
-    assert forms.ways_for({**per_name, "unit": "%"}) == ["figure", "bars", "bar", "funnel", "table"]
+    assert forms.ways_for({**per_name, "unit": "%"}) == ["figure", "bars", "bar", "funnel", "map", "table"]
     assert forms.ways_for({"spec": {"metrics": ["m"], "grain": "month"}}) == ["figure", "column", "line", "area", "table"]
     split = {"spec": {"metrics": ["m"], "dimensions": ["d"], "grain": "month"}}
     for way in forms.ways_for(split):
@@ -912,9 +912,11 @@ def test_an_answer_is_given_another_form_on_its_own_page(c, shop):
     assert own["revenue"] == ["column", "line", "area", "table"] and own["both"] == ["column", "line", "area", "combo", "table"]
     # One line for all the names together is a form of a tile: a line in the answer's own chart is one per name.
     names = ["bars", "bar", "waterfall", "treemap", "funnel", "pie", "donut"]
+    # A map can be asked for of any names, and is offered where they are places.
+    any_names = [*names[:5], "map", *names[5:]]
     piled = ["stacked", "stacked_area", "grouped", "heatmap", "stacked100"]
-    assert own["per-customer"] == ["column", *piled, "lines", *names, "table"]
-    assert own["owed"] == own["by-customer"] == [*names, "table"]
+    assert own["per-customer"] == ["column", *piled, "lines", *any_names, "table"]
+    assert own["owed"] == own["by-customer"] == [*any_names, "table"]
 
     before = answers.load_answer(shop["project"], "by-customer").get("chart")
     page = ok(c.get("/api/simple/answers/by-customer?locale=en"))

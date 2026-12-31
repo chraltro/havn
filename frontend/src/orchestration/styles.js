@@ -308,7 +308,7 @@ export const s = {
     padding: "0 16px",
     borderBottom: "1px solid var(--havn-border)",
     flexShrink: 0,
-    overflowX: "auto",
+    overflow: "auto hidden",
   },
   cronTab: {
     padding: "8px 14px",

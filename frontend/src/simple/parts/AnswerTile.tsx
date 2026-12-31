@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { textOf } from "../../charts/columns";
 import { measureOf } from "../../charts/measure";
 import Waiting from "../../Waiting";
@@ -87,14 +88,15 @@ function SmallList({ answer }: { answer: AnswerCard }) {
 }
 
 /** A saved answer on the front page: the number, one sentence, its chart in small, and whether it is checked. */
-export default function AnswerTile({ answer, pending, checking }: { answer: AnswerCard; pending?: boolean; checking: boolean }) {
+export default function AnswerTile({ answer, pending, checking, tools }: { answer: AnswerCard; pending?: boolean; checking: boolean; tools?: ReactNode }) {
   const { locale, t } = useCopy();
   const { headline, preview } = answer;
   const opening = openedWith(locale, headline);
   const line = checksLine(locale, answer.checks, answer.status, checking);
   const href = `/simple/a/${encodeURIComponent(answer.slug)}`;
   return (
-    <li>
+    <li data-tile={answer.slug}>
+      {tools}
       <article className="sv-tile sv-tile-open" onClick={openTile(href)}>
         <h2>
           <Link href={href}>{over(answer.title, answer.time)}</Link>

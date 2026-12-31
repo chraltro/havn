@@ -9,6 +9,7 @@ from typing import Any
 from havn.engine.report_charts.axes import currency_of, shorten
 from havn.engine.report_charts.cards import draw_bullet, draw_gauge, draw_progress, draw_radar, draw_sparkline
 from havn.engine.report_charts.columns import draw_combo, draw_lying, draw_plain, draw_stacks, draw_waterfall
+from havn.engine.report_charts.places import columns_of_places, draw_places
 from havn.engine.report_charts.points import draw_boxes, draw_bubble, draw_histogram, draw_scatter
 from havn.engine.report_charts.rows import Input, read
 from havn.engine.report_charts.rules import INK_SECONDARY, OLDER, TITLED, CannotDraw
@@ -47,6 +48,11 @@ def draw(fig: Any, w: dict, room: tuple[float, float, float, float], locale: str
     found = read(w, locale)
     if found is None:
         return False
+    if found.kind == "map":
+        try:
+            found.y = [columns_of_places(found)[1]]
+        except CannotDraw:
+            return False
     from matplotlib.backends.backend_agg import FigureCanvasAgg
 
     measure = FigureCanvasAgg(fig).get_renderer()
@@ -116,5 +122,5 @@ DRAW: dict[str, Callable[[Any, Input], None]] = {
     "hbar": draw_lying, "combo": draw_combo, "waterfall": draw_waterfall, "histogram": draw_histogram, "boxplot": draw_boxes,
     "scatter": draw_scatter, "bubble": draw_bubble, "pie": draw_pie(False), "donut": draw_pie(True), "treemap": draw_treemap,
     "heatmap": draw_heatmap, "funnel": draw_funnel, "sankey": draw_sankey, "gauge": draw_gauge, "progress": draw_progress,
-    "bullet": draw_bullet, "sparkline": draw_sparkline, "radar": draw_radar,
+    "bullet": draw_bullet, "sparkline": draw_sparkline, "radar": draw_radar, "map": draw_places,
 }

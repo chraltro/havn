@@ -53,11 +53,15 @@ MAX_COLOURS, MAX_LINES, MAX_TEXT = 200, 5, 80
 SETTINGS = {"colors": "seriesColors", "palette": "palette", "values": "showDataLabels", "grid": "showGridlines",
             "legend": "showLegend", "legend_at": "legendPosition", "lines": "referenceLines", "x_title": "xAxisLabel", "y_title": "yAxisLabel",
             "min": "yMin", "max": "yMax", "one_chart": "oneChart", "text": "textSize",
-            "amounts": "amounts", "figure": "showFigure", "subtotals": "subtotalBy"}
+            "amounts": "amounts", "figure": "showFigure", "subtotals": "subtotalBy",
+            "map_view": "mapView", "map_by": "mapBy", "map_names": "mapNames"}
 #: The sizes the text of a chart can have besides its usual one.
 TEXT_SIZES = ("small", "large", "huge")
 #: Where the key to the colours can stand.
 PLACES = ("top", "right", "bottom", "left")
+#: What a map can be divided into, and the pieces of the world that have a name of their own.
+MAP_AREAS = ("circles", "continent", "country", "region", "municipality")
+MAP_VIEWS = ("world", "europe", "nordics", "north_america", "south_america", "asia", "africa", "oceania")
 #: What only the engineer view has a field for, as a model may name it.
 ELSEWHERE = ("format", "dates", "axis", "labels", "tooltip", "stack_totals", "grid_style", "bands", "rules", "columns", "totals",
              "clicks", "filters", "links", "places", "sql")
@@ -92,6 +96,8 @@ SCHEMA = {
         "min": _NUMBER, "max": _NUMBER, "one_chart": _CHOICE,
         "text": {"type": ["string", "null"], "enum": [*TEXT_SIZES, None]},
         "amounts": {"type": ["string", "null"], "enum": [*AMOUNTS, None]}, "subtotals": {**_TEXT, "maxLength": 200},
+        "map_view": {**_TEXT, "maxLength": 80}, "map_names": _CHOICE,
+        "map_by": {"type": ["string", "null"], "enum": [*MAP_AREAS, None]},
         "auto": {"type": ["array", "null"], "items": {"type": "string", "enum": list(SETTINGS)}},
     },
 }
@@ -288,10 +294,15 @@ def read(raw: Any, shape: dict) -> tuple[dict, list[str]]:
         out["seriesColors"] = {ALL: None, **colours} if "seriesColors" in out else colours
     if palette := [p for p in map(colour_of, (raw.get("palette") or [])[:MAX_COLOURS]) if p]:
         out["palette"] = palette
-    out.update({SETTINGS[k]: raw[k] for k in ("values", "grid", "legend", "one_chart", "figure") if isinstance(raw.get(k), bool)})
+    ticked = ("values", "grid", "legend", "one_chart", "figure", "map_names")
+    out.update({SETTINGS[k]: raw[k] for k in ticked if isinstance(raw.get(k), bool)})
     if raw.get("legend_at") in PLACES:
         # To move it is to show it.
         out.update({"showLegend": None, "legendPosition": raw["legend_at"]})
+    if raw.get("map_by") in MAP_AREAS:
+        out["mapBy"] = raw["map_by"]
+    if view := _line(raw.get("map_view")):
+        out["mapView"] = view.lower() if view.lower() in MAP_VIEWS else view
     if raw.get("text") in TEXT_SIZES:
         out["textSize"] = raw["text"]
     if raw.get("amounts") in AMOUNTS:
@@ -327,7 +338,7 @@ def merged(config: dict, settings: dict) -> dict:
 
 
 #: What the simple view can set on a chart or a table with a query of its own.
-_BY_HAND = ("colors", "values", "legend", "legend_at", "text", "auto")
+_BY_HAND = ("colors", "values", "legend", "legend_at", "text", "map_view", "map_by", "map_names", "auto")
 
 
 def by_hand(config: dict, raw: dict) -> tuple[dict, list[str]]:
@@ -369,7 +380,7 @@ _DETAILS = {
               "gridlineStyle", "gridlineColor", "hideXLabels", "hideYLabels", "referenceBands", "nullHandling",
               "comboBarColumns", "rightColumns", "min", "max", "target", "color", "totalBars", "stepColors", "displayUnits",
               "labelSeries", "colorNames", "tipColumns", "tipShare", "tipTotal",
-              "axisFormat", "logScale", "labelAngle", "stackTotals"),
+              "axisFormat", "logScale", "labelAngle", "stackTotals", "mapLevel", "mapCountry"),
     "kpi": ("value_column", "comparison_column", "noComparison", "prefix", "suffix", "currency", "kpiValueFormat", "kpiDecimals",
             "kpiSubtitle", "kpiConditionalRules", "displayUnits", "kpiColor", "kpiAlign", "lowIsGood", "kpiChange"),
     "table": ("conditionalRules", "showSummary", "nullHandling", "columnFormats", "tableHead", "tableStripes"),
@@ -518,7 +529,8 @@ def told(config: dict | None, metrics: list[str] | None = None) -> dict | None:
         elif word == "lines":
             value = [{"value": line.get("value"), "label": line.get("label"),
                       "color": _given(line["color"]) if line.get("color") else None} for line in value]
-        elif (word == "text" and value not in TEXT_SIZES) or (word == "amounts" and value not in AMOUNTS):
+        elif (word == "text" and value not in TEXT_SIZES) or (word == "amounts" and value not in AMOUNTS) or (
+                word == "map_by" and value not in MAP_AREAS):
             value = None
         if value is not None:
             out[word] = value
@@ -537,7 +549,8 @@ def misplaced(settings: dict, form: str | None, shape: dict) -> list[str]:
         # The number itself can be written larger.
         return [w for w in asked if w not in (("amounts", "text") if form == "figure" else ("amounts", "figure", "subtotals"))]
     several = len(metrics_of(shape)) > 1
-    out = [w for w in asked if w == "subtotals" or w in _NOT_IN.get(str(form), ()) and not (w == "palette" and several)]
+    away = ("subtotals", *_NOT_IN.get(str(form), ()), *(() if form == "bars" else ("map_view", "map_by", "map_names")))
+    out = [w for w in asked if w in away and not (w == "palette" and several)]
     if settings.get("amounts") in ("thousand", "million") and several:
         # One of them may be a count.
         out.append("amounts")
@@ -610,9 +623,9 @@ def said(settings: dict, shape: dict, locale: str) -> list[str]:
             out.append(t("look.shades", locale, color=_colour_word(value[0], locale)))
         elif word == "palette":
             out.append(t("look.palette", locale, colors=", ".join(_colour_word(c, locale) for c in value), count=len(value)))
-        elif word in ("values", "grid", "legend", "one_chart", "figure"):
+        elif word in ("values", "grid", "legend", "one_chart", "figure", "map_names"):
             out.append(t(f"look.{word}_{'on' if value else 'off'}", locale))
-        elif word in ("text", "amounts", "legend_at"):
+        elif word in ("text", "amounts", "legend_at", "map_by") or (word == "map_view" and value in MAP_VIEWS):
             out.append(t(f"look.{word}_{value}", locale))
         elif word == "lines":
             out += [t("look.line_named" if line["label"] else "look.line", locale, value=_amount(line["value"], locale),

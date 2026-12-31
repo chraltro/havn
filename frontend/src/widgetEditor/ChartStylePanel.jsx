@@ -10,6 +10,7 @@ import { dressed, useBrand } from "../charts/brand";
 import ColorField from "../looks/ColorField";
 import { useTr } from "../widgetEditorCopy";
 import { DateFormat, NumberFormat, Pattern } from "../NumberFormat";
+import { MapFields } from "./MapFields";
 import { st } from "./styles";
 import { CurrencyField, named, PlainColor, REST_GREY } from "./fields";
 
@@ -93,6 +94,9 @@ export function ChartStylePanel({ chartType, widgetConfig, setWidgetConfig, prev
           <PlainColor label={tr("Background")} value={widgetConfig.bgColor} usual="#1e1e2e" of={["[data-preview-card]", "backgroundColor"]} onChange={(bgColor) => upd({ bgColor })} />
         </div>
       )}
+
+      {has("map") && sectionHeader("map", "Map")}
+      {has("map") && openSections.map && <MapFields config={widgetConfig} upd={upd} />}
 
       {/* Palette */}
       {has("palette") && sectionHeader("palette", "Palette")}

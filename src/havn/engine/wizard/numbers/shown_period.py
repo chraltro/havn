@@ -100,7 +100,7 @@ def problems(plan: dict) -> list[str]:
         return []
     steps = _by_step(answer, drill)
     out = [f"{name} picks its own dates, and answer.window puts the dates on when the answer is read: let it hold every date there is"
-           for name, sql in _own_sql(plan).items() if fixed_dates.years_in(sql) or fixed_dates.follows_the_newest(sql)]
+           for name, sql in _own_sql(plan).items() if fixed_dates.years_in(sql) or fixed_dates.picks_the_newest(sql)]
     out += [f"the metric {e.get('name')} has no time_dimension, and answer.window needs one: a DATE column of its model"
             for e in _metrics_of(plan) if not e.get("time_dimension") and str(e.get("name")) in map(str, spec.metrics)]
     times = _time_columns(plan)

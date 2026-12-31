@@ -24,6 +24,8 @@ GATE_RETRY_S = 2.0
 _cancel_events: dict[str, threading.Event] = {}
 _threads: dict[str, threading.Thread] = {}
 _guard = threading.Lock()
+#: What goes on after a job without holding up the next one.
+_later: dict[str, threading.Thread] = {}
 
 
 class JobCancelled(Exception):
@@ -136,6 +138,21 @@ def start(session_id: str, target: Callable[[], None], *, after: bool = False) -
     return thread
 
 
+def later(session_id: str, target: Callable[[], None]) -> None:
+    """Run ``target`` beside the session's jobs: nothing waits for it, and it moves the session to no state."""
+    def run() -> None:
+        current_reads.set(None)
+        target()
+
+    here = contextvars.copy_context()
+    thread = threading.Thread(target=here.run, args=(run,), daemon=True, name=f"havn-later-{session_id}")
+    with _guard:
+        _later[session_id] = thread
+        for done in [k for k, t in _later.items() if t is not thread and t.ident and not t.is_alive()]:
+            del _later[done]
+    thread.start()
+
+
 def thread_for(session_id: str) -> threading.Thread | None:
     with _guard:
         return _threads.get(session_id)
@@ -147,7 +164,9 @@ def running(session_id: str) -> bool:
 
 
 def wait(session_id: str, timeout: float = 120.0) -> None:
-    """Tests: block until the session's job thread ends."""
-    t = thread_for(session_id)
-    if t is not None:
-        t.join(timeout)
+    """Tests: block until the session's job thread ends, and what it left for later."""
+    for threads in (_threads, _later):
+        with _guard:
+            t = threads.get(session_id)
+        if t is not None:
+            t.join(timeout)

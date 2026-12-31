@@ -13,6 +13,7 @@ export const CHART_TYPES = [
   { id: "stacked100", label: "100% Stacked", group: "Basic", desc: "Each column is 100 percent. Compares shares across categories." },
   { id: "treemap", label: "Treemap", group: "Advanced", desc: "Rectangles sized by value. Takes more categories than a pie." },
   { id: "heatmap", label: "Heatmap", group: "Advanced", desc: "Two categories as a grid, coloured by value." },
+  { id: "map", label: "Map", group: "Advanced", desc: "Countries, counties, municipalities, towns or postcodes on a map, or points by latitude and longitude." },
   { id: "funnel", label: "Funnel", group: "Advanced", desc: "What is left after each step." },
   { id: "waterfall", label: "Waterfall", group: "Advanced", desc: "Additions and deductions on the way to a total, which is the last row." },
   { id: "sankey", label: "Sankey", group: "Advanced", desc: "Flow from source to target. Needs source, target and value." },
@@ -114,6 +115,15 @@ export interface ChartConfig {
   whole?: number | null;
   /** The first of the series is the sum of the others. Bars that lie down draw them after one another, with the sum past the end. */
   summed?: boolean;
+  /** How the places of a map are drawn: "circles", or counted in areas: "continent", "country", "region" or "municipality". Left out, an area is coloured and a town is a circle. */
+  mapBy?: string | null;
+  /** The piece of the world a map shows: "world", or the name of a place such as "europe", "nordics" or "Oslo". As much as it takes when left out. */
+  mapView?: string | null;
+  /** What the names are ("continent", "country", "region", "municipality", "town", "postcode"), and the country they are in, where havn guesses wrong. */
+  mapLevel?: string | null;
+  mapCountry?: string | null;
+  /** False leaves the names off the map. */
+  mapNames?: boolean | null;
   [key: string]: unknown;
 }
 

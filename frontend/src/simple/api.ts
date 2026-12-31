@@ -1,5 +1,6 @@
 import { request as asked, signedFetch, StatusError } from "../api";
 import type { Brand } from "../charts/brand";
+import type { ModelChoice } from "../api/types/files";
 import type { Looks, SavedLook } from "../looks/CompanyBrand";
 import type {
   MailAccount,
@@ -137,6 +138,8 @@ export const simple = {
     request<{ title: string }>(`${answerAt(slug)}?${lang(locale)}`, { ...body({ title, was: { title: was } }), method: "PATCH" }),
   /** On the reader's own front page, or off it. */
   onFront: (slug: string, on: boolean) => request(`${answerAt(slug)}/front`, { ...body({ on }), method: "PUT" }),
+  /** The order of the answers that are there. */
+  orderFront: (answers: string[]) => request("/simple/front/answers", { ...body({ answers }), method: "PUT" }),
   /** What stands under the answer's number, in a person's words. Empty is the page's own sentence. */
   rewrite: (slug: string, text: string, was: string, locale: Locale) =>
     request(`${answerAt(slug)}?${lang(locale)}`, { ...body({ text, was: { text: was } }), method: "PATCH" }),
@@ -191,6 +194,8 @@ export const simple = {
   forgetMailAccount: () => request<MailAccount>("/simple/settings/mail", { method: "DELETE", accept: [403] }),
   saveHouse: (house: Partial<House>, was: House, locale: Locale) =>
     request<House>(`/simple/settings/house?${lang(locale)}`, { ...body({ ...house, was: Object.fromEntries(Object.keys(house).map((k) => [k, was[k as keyof House]])) }), method: "PUT", accept: [400] }),
+  modelChoice: () => request<ModelChoice>("/config/model"),
+  saveModelChoice: (model: string, effort: string) => request<ModelChoice>("/config/model", { ...body({ model, effort }), method: "PUT" }),
   saveCurrency: (currency: string) => request<Rules["currency"]>("/simple/settings/currency", { ...body({ currency }), method: "PUT" }),
   rules: (locale: Locale) => request<Rules>(`/simple/rules?${lang(locale)}`),
   saveRules: (rules: Pick<Rules, "words" | "groups">, was: Pick<Rules, "words" | "groups">, locale: Locale) =>

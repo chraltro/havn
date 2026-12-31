@@ -20,6 +20,7 @@ const { api } = await import("./api");
 const { default: DashboardContext } = await import("./DashboardContext");
 const { default: WidgetEditor } = await import("./WidgetEditor");
 const { AGG_OPTIONS, FILTER_OPS, DATE_GROUPING_OPTIONS } = await import("./widgetEditor/query");
+const { MAP_LISTS } = await import("./widgetEditor/MapFields");
 const { HOWS } = await import("./ColumnTotals");
 const { CHART_TYPES } = await import("./charts/types");
 const { LANGUAGE_KEY, chooseLanguage } = await import("./simple/language");
@@ -159,6 +160,9 @@ function used() {
     ...DATE_GROUPING_OPTIONS.map((option) => option.value).filter(Boolean),
     ...["Chart", "KPI Card", "Table", "Text", "Color", "Size", "Solid", "Dashed", "Dotted", "Above", "Center", "Below", "answer", "metric"],
     ...["Plain", "Compact (K/M/B)", "Percentage", "Currency", "Thousands", "Millions", "Billions", "Share of the whole", "Total of a stack"],
+    ...MAP_LISTS.flatMap(([, called, all]) => [called, ...all.map(([, name]) => name)]),
+    ...written(/\btext\("\w+", "((?:[^"\\]|\\.)*)", "/g),
+    ...written(/\btext\("\w+", "(?:[^"\\]|\\.)*", "((?:[^"\\]|\\.)*)"/g),
     ...HOWS.map(([, name]) => name),
   ]);
 }

@@ -6,6 +6,11 @@ const setSecret = vi.fn();
 const runStream = vi.fn();
 const getAlertSettings = vi.fn();
 const saveAlertSettings = vi.fn();
+const MODEL = {
+  model: "claude-opus-5-5", effort: "low", efforts: ["low", "medium", "high", "xhigh", "max"],
+  models: [{ id: "claude-opus-5-5", name: "Opus 5.5" }, { id: "claude-haiku-5-5", name: "Haiku 5.5" }],
+};
+const updateModel = vi.fn((choice) => Promise.resolve({ ...MODEL, ...choice }));
 
 vi.mock("./api", () => ({
   api: {
@@ -27,6 +32,8 @@ vi.mock("./api", () => ({
     getLintConfig: () => Promise.resolve({ exists: false }),
     listBackups: () => Promise.resolve([]),
     getCurrency: () => Promise.resolve({ set: null, used: "NOK" }),
+    getModel: () => Promise.resolve(MODEL),
+    updateModel: (choice) => updateModel(choice),
     getDatabaseConfig: () => Promise.resolve({}),
   },
 }));
@@ -51,6 +58,12 @@ beforeEach(() => {
     told: [], addresses: { slack: null, webhook: null }, on_success: true, on_failure: true, on_assertion_failure: true });
 });
 
+/** The page with some of its sections open. */
+function show(names, showConfirm = vi.fn()) {
+  render(<SettingsPanel showConfirm={showConfirm} />);
+  for (const name of names) fireEvent.click(screen.getByRole("button", { name }));
+}
+
 function addSecret(key) {
   fireEvent.change(screen.getByLabelText("Secret key"), { target: { value: key } });
   fireEvent.change(screen.getByLabelText("Secret value"), { target: { value: "hunter2" } });
@@ -59,7 +72,7 @@ function addSecret(key) {
 
 describe("SettingsPanel", () => {
   it("lists everything that starts by itself, with its time zone", async () => {
-    render(<SettingsPanel showConfirm={vi.fn()} />);
+    show(["Scheduler"]);
     const nightly = (await screen.findByText("nightly")).closest("tr");
     expect(nightly.textContent).toContain("Every night");
     expect(nightly.textContent).toMatch(/06:00/);
@@ -72,7 +85,7 @@ describe("SettingsPanel", () => {
   });
 
   it("shows when the schedule last ran a stream and how it went", async () => {
-    render(<SettingsPanel showConfirm={vi.fn()} />);
+    show(["Scheduler"]);
     const nightly = (await screen.findByText("nightly")).closest("tr");
     expect(nightly.textContent).toContain(clockText("2026-03-03T06:00:01Z"));
     expect(nightly.textContent).toContain("failed");
@@ -81,7 +94,7 @@ describe("SettingsPanel", () => {
 
   it("asks before overwriting a secret that already exists", async () => {
     const showConfirm = vi.fn().mockResolvedValue(false);
-    render(<SettingsPanel showConfirm={showConfirm} />);
+    show(["Secrets"], showConfirm);
     await screen.findByText("DB_PASSWORD");
 
     addSecret("DB_PASSWORD");
@@ -93,7 +106,7 @@ describe("SettingsPanel", () => {
 
   it("adds a new secret without asking", async () => {
     const showConfirm = vi.fn();
-    render(<SettingsPanel showConfirm={showConfirm} />);
+    show(["Secrets"], showConfirm);
     await screen.findByText("DB_PASSWORD");
 
     addSecret("API_TOKEN");
@@ -104,7 +117,7 @@ describe("SettingsPanel", () => {
 
   it("shows why a scheduler Run now failed", async () => {
     runStream.mockRejectedValue(new Error("a pipeline is already running"));
-    render(<SettingsPanel showConfirm={vi.fn()} />);
+    show(["Scheduler"]);
 
     fireEvent.click((await screen.findAllByRole("button", { name: "Run now" }))[0]);
 
@@ -115,15 +128,38 @@ describe("SettingsPanel", () => {
 });
 
 describe("The Settings page", () => {
-  it("offers nothing about people where there is one", () => {
-    render(<SettingsPanel showConfirm={vi.fn()} />);
-    const names = [...screen.getByRole("navigation", { name: "Settings" }).querySelectorAll("button")].map((b) => b.textContent);
-    expect(names).toContain("Backups");
-    for (const name of ["Users", "Your password", "Tokens", "Power BI and Tableau"]) expect(names).not.toContain(name);
+  it("is a list of titles, with nothing about people where there is one", () => {
+    show([]);
+    const names = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(names).toEqual(["Secrets", "Alerts", "Scheduler", "Backups", "SQLFluff Config", "Resources", "Language model", "Currency", "Language", "Colors and fonts", "Tips and guide"]);
+    expect(document.querySelector(".havn-setting-body")).toBeNull();
+  });
+
+  it("opens a section under its title and closes it again, and leaves the others as they are", async () => {
+    show(["Secrets", "Currency"]);
+    expect(await screen.findByText("DB_PASSWORD")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Currency" }));
+    expect(screen.queryByLabelText("Currency code")).toBeNull();
+    expect(screen.getByText("DB_PASSWORD")).toBeInTheDocument();
+  });
+
+  it("opens the section the search box leads to", async () => {
+    show([]);
+    fireEvent(window, new CustomEvent("havn-subtab", { detail: { tab: "Settings", subTab: "secrets" } }));
+    expect(await screen.findByText("DB_PASSWORD")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Secrets" })).toHaveFocus();
+  });
+
+  it("saves the model and how much it thinks as soon as one is chosen", async () => {
+    show(["Language model"]);
+    fireEvent.change(await screen.findByLabelText("Thinking"), { target: { value: "high" } });
+    await waitFor(() => expect(updateModel).toHaveBeenCalledWith({ model: "claude-opus-5-5", effort: "high" }));
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect([...screen.getByLabelText("Model").options].map((o) => o.textContent)).toEqual(["Opus 5.5", "Haiku 5.5"]);
   });
 
   it("says that a secret is set, by whom and when, and nothing about its value", async () => {
-    render(<SettingsPanel showConfirm={vi.fn()} />);
+    show(["Secrets"]);
     const row = (await screen.findByText("DB_PASSWORD")).closest("tr");
     expect(row.textContent).toMatch(/^DB_PASSWORDset2026-12-28 \d\d:\d\d by kariDelete$/);
   });
@@ -133,7 +169,7 @@ describe("Alerts", () => {
   it("says that failures reach nobody, until an address is saved", async () => {
     saveAlertSettings.mockResolvedValue({
       told: ["slack"], addresses: { slack: "hooks.slack.com", webhook: null }, on_success: true, on_failure: true, on_assertion_failure: true });
-    render(<SettingsPanel />);
+    show(["Alerts"]);
     expect(await screen.findByText("No channel. Failures are not sent to anybody.")).toBeInTheDocument();
     const box = screen.getByLabelText("Slack webhook URL");
     fireEvent.change(box, { target: { value: "https://hooks.slack.com/services/T/B/x" } });
@@ -146,7 +182,7 @@ describe("Alerts", () => {
 
   it("chooses what is sent", async () => {
     saveAlertSettings.mockResolvedValue({ told: [], addresses: {}, on_success: false, on_failure: true, on_assertion_failure: true });
-    render(<SettingsPanel />);
+    show(["Alerts"]);
     fireEvent.click(await screen.findByLabelText("A run succeeds"));
     await waitFor(() => expect(saveAlertSettings).toHaveBeenCalledWith({ on_success: false }));
     await waitFor(() => expect(screen.getByLabelText("A run succeeds")).not.toBeChecked());

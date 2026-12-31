@@ -1,0 +1,7 @@
+The files here are made from public data by tools/map_data.py. The shapes are simplified and only some columns are kept.
+
+countries.json.gz, regions.json.gz      Natural Earth, public domain, https://www.naturalearthdata.com
+counties.json.gz, municipalities.json.gz  Kartverket, CC BY 4.0, https://www.kartverket.no
+places.tsv.gz, postcodes.tsv.gz         GeoNames, CC BY 4.0, https://www.geonames.org
+
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/

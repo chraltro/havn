@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { BarContext, useCopy } from "../context";
 import { madeSize, type Grain, type Height, type Order, type Size, type Tile as TileData, type Way, wayName, type Width } from "../dashboards";
@@ -12,15 +12,17 @@ import { surface } from "../../charts/style";
 import Button from "./Button";
 import Cross from "./Cross";
 import GrowingName from "./GrowingName";
-import { placesNow, STACKED, usePlacing, type Places } from "./placing";
+import HoldMenu, { HoldTools } from "./HoldMenu";
+import { inOrder, useLift, type Arrangement } from "./lift";
+import { byPlace, placesNow, STACKED, stylesAt, useResizing, type Places } from "./placing";
 import Tile, { PeriodNote, TileBody, TileNotes, TrustLine } from "./Tile";
 import TileLook from "./TileLook";
 
 export interface Edits {
   /** To another number in the reading order of its page. `shown` is where the screen has everything, on a page nobody has arranged. */
-  move: (id: string, to: number, shown?: Places) => void;
+  move: (id: string, to: number, shown?: Places) => unknown;
   /** To another place or size in the grid; `now` is where everything stands then. */
-  place: (id: string, to: Partial<Place>, now: Places, shown?: Places) => void;
+  place: (id: string, to: Partial<Place>, now: Places, shown?: Places) => unknown;
   form: (id: string, way: Way) => void;
   step: (id: string, step: Grain) => void;
   size: (id: string, size: Width, shown?: Places) => void;
@@ -39,14 +41,25 @@ export interface Edits {
   remove: (tile: TileData) => void;
 }
 
+interface Spot {
+  left: number;
+  top: number;
+}
+
+/** Where it is seen in the page, however far down the page is scrolled. */
+function spotOf(el: HTMLElement): Spot {
+  const { left, top } = el.getBoundingClientRect();
+  return { left, top: top + window.scrollY };
+}
+
 /** Tiles slide from their old places to their new ones when the order changes. */
 function useTravel(order: string) {
   const box = useRef<HTMLUListElement>(null);
-  const before = useRef(new Map<string, DOMRect>());
+  const before = useRef(new Map<string, Spot>());
   useLayoutEffect(() => {
-    const now = new Map<string, DOMRect>();
+    const now = new Map<string, Spot>();
     box.current?.querySelectorAll<HTMLElement>("[data-tile]").forEach((el) => {
-      const at = el.getBoundingClientRect();
+      const at = spotOf(el);
       now.set(el.dataset.tile!, at);
       const was = before.current.get(el.dataset.tile!);
       if (!was || reducedMotion()) return;
@@ -58,53 +71,20 @@ function useTravel(order: string) {
   /** Where the tiles stand right now; to be called just before the order changes. */
   const remember = () => {
     before.current = new Map(
-      [...(box.current?.querySelectorAll<HTMLElement>("[data-tile]") ?? [])].map((el) => [el.dataset.tile!, el.getBoundingClientRect()]),
+      [...(box.current?.querySelectorAll<HTMLElement>("[data-tile]") ?? [])].map((el) => [el.dataset.tile!, spotOf(el)]),
     );
   };
   return { box, remember };
 }
 
-interface Drag {
-  id: string;
-  x: number;
-  y: number;
-  dx: number;
-  dy: number;
-  /** The tile under the pointer, and on which side of it the dragged one lands. */
-  over: string | null;
-  after: boolean;
-}
-
-const EDGE = 80;
-
-/** Dragging by the handle, with a finger or a mouse. The buttons do the same without either. */
-function useDrag(tiles: TileData[], move: (id: string, to: number) => void) {
-  const [drag, setDrag] = useState<Drag | null>(null);
-  const start = (e: PointerEvent<HTMLElement>, id: string) => {
-    if (e.button !== 0) return;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    setDrag({ id, x: e.clientX, y: e.clientY + window.scrollY, dx: 0, dy: 0, over: null, after: false });
-  };
-  const go = (e: PointerEvent<HTMLElement>) => {
-    if (!drag) return;
-    if (e.clientY < EDGE) window.scrollBy(0, -14);
-    else if (e.clientY > window.innerHeight - EDGE - 60) window.scrollBy(0, 14);
-    const under = document
-      .elementsFromPoint(e.clientX, e.clientY)
-      .map((el) => el.closest<HTMLElement>("[data-tile]"))
-      .find((el) => el && el.dataset.tile !== drag.id);
-    // It takes the place of the tile under the pointer: one it comes from in front of moves back, and one it comes from behind moves on.
-    const [from, to] = [drag.id, under?.dataset.tile].map((id) => tiles.findIndex((x) => x.id === id));
-    setDrag({ ...drag, dx: e.clientX - drag.x, dy: e.clientY + window.scrollY - drag.y, over: under?.dataset.tile ?? null, after: to > from });
-  };
-  const end = () => {
-    if (!drag) return;
-    setDrag(null);
-    if (!drag.over) return;
-    const to = tiles.findIndex((x) => x.id === drag.over);
-    if (to >= 0) move(drag.id, to);
-  };
-  return { drag, start, go, end, stop: () => setDrag(null) };
+/** What can be done with a tile by holding it, on a page that is not being changed otherwise. */
+export interface Holding extends Pick<Edits, "move" | "place" | "remove"> {
+  /** What the menu calls taking it away. */
+  removing: string;
+  /** Opens the rest of what can be changed. */
+  edit?: () => void;
+  /** Each tile shows a grip and a way to take it off. */
+  shown?: boolean;
 }
 
 /** What a tile is called in a sentence about it; a note or a picture may have no name of its own. */
@@ -324,6 +304,8 @@ interface Props {
   tiles: TileData[];
   /** Given while the dashboard is being changed. */
   edits?: Edits | null;
+  /** Given to whoever may move and take away tiles where they stand. */
+  hold?: Holding | null;
   /** Colours somebody has mixed for a tile of the page. */
   colours?: string[];
   /** Less in each tile: the front page has more than the dashboard to show. */
@@ -342,9 +324,10 @@ interface Props {
   children?: ReactNode;
 }
 
-export default function TileGrid({ tiles, edits, colours, plain, quiet = plain, links, editor, arranged = false, pages, children }: Props) {
+export default function TileGrid({ tiles, edits, hold, colours, plain, quiet = plain, links, editor, arranged = false, pages, children }: Props) {
   const { t } = useCopy();
-  const { box, remember } = useTravel(tiles.map((x) => `${x.id}${x.size}${arranged && x.place ? Object.values(x.place).join() : ""}`).join(";"));
+  const laid = tiles.map((x) => `${x.id}${x.size}${arranged && x.place ? Object.values(x.place).join() : ""}`).join(";");
+  const { box, remember } = useTravel(laid);
   const pressed = useRef<{ id: string; way: string; top: number } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const stacked = useMedia(STACKED);
@@ -354,13 +337,40 @@ export default function TileGrid({ tiles, edits, colours, plain, quiet = plain, 
     remember();
     edits?.move(id, to, shown());
   };
-  const { drag, start, go, end, stop } = useDrag(tiles, move);
-  const placing = usePlacing(box, tiles, arranged, (kind, id, to, was, now) => {
-    edits?.place(id, kind === "move" ? { x: to.x, y: to.y } : { w: to.w, h: to.h }, now, arranged ? undefined : was);
-  });
-  const { gesture } = placing;
-  // On a wide screen each stands where it was put. While one is dragged, where it would be put.
+  const by = edits ?? hold;
+  const resizing = useResizing(box, tiles, arranged, (id, to, was, now) => edits?.place(id, { w: to.w, h: to.h }, now, arranged ? undefined : was));
+  const { gesture } = resizing;
+  // On a wide screen each stands where it was put. While one is given another size, where it would be then.
   const fixed: Places | null = stacked ? null : (gesture?.now ?? (arranged && tiles.every((x) => x.place) ? Object.fromEntries(tiles.map((x) => [x.id, x.place!])) : null));
+  const [menu, setMenu] = useState<{ tile: TileData; x: number; y: number } | null>(null);
+  const flowOf = (order: TileData[]) => {
+    const sizes = order.map(madeSize);
+    const all: Size[] = children && !edits ? [...sizes, "small"] : sizes;
+    const [six, two, four, broad] = [sixths(sizes), spans(sizes, 2), twelfths(all, 4), twelfths(all, 6)];
+    return all.map((_, i) => ({ "--six": String(six[i]), "--two": String(two[i]), "--four": String(four[i]), "--broad": String(broad[i]) }));
+  };
+  const byOrder = inOrder(
+    stacked,
+    tiles.map((x) => x.id),
+    (order) => {
+      const flow = flowOf(order.map((id) => tiles.find((x) => x.id === id)!));
+      return Object.fromEntries(order.map((id, i) => [id, flow[i]]));
+    },
+    (id, order) => by?.move(id, order.indexOf(id)),
+  );
+  const flow = flowOf(tiles);
+  useLift<unknown>({
+    list: box,
+    on: !!by,
+    // A page nobody has arranged stays so when a tile is held and moved in it: the others flow round it.
+    arrangement: (stacked || !(arranged || edits) ? byOrder : byPlace(tiles, arranged, (id, to, was, now) => by?.place(id, { x: to.x, y: to.y }, now, arranged ? undefined : was))) as Arrangement<unknown>,
+    drawn: laid,
+    resting: () => Object.fromEntries(tiles.map((x, i) => [x.id, fixed ? stylesAt(fixed[x.id]) : flow[i]])),
+    classed: !!fixed,
+    settle: remember,
+    locked: (id) => !stacked && !!tiles.find((x) => x.id === id)?.locked,
+    onHold: hold && !edits ? (id, x, y) => setMenu(id === null ? null : { tile: tiles.find((it) => it.id === id)!, x, y }) : undefined,
+  });
 
   // Moving a tile in the page takes the keyboard off the button that moved it.
   useEffect(() => {
@@ -376,28 +386,21 @@ export default function TileGrid({ tiles, edits, colours, plain, quiet = plain, 
   });
 
   const sizes = tiles.map(madeSize);
-  const [six, two] = [sixths(sizes), spans(sizes, 2)];
-  const all: Size[] = children && !edits ? [...sizes, "small"] : sizes;
-  const [four, broad] = [twelfths(all, 4), twelfths(all, 6)];
   const styleOf = (tile: TileData, i: number): CSSProperties => {
-    // Small enough to see where it is about to land.
-    if (drag?.id === tile.id) return { transform: `translate(${drag.dx}px, ${drag.dy}px) scale(0.5)` };
-    if (!fixed) return { "--six": six[i], "--two": two[i], "--four": four[i], "--broad": broad[i] } as CSSProperties;
-    const { x, y, w, h } = fixed[tile.id];
-    return { gridColumn: `${x} / span ${w}`, gridRow: `${y} / span ${h}` };
+    if (!fixed) return flow[i] as CSSProperties;
+    const at = stylesAt(fixed[tile.id]);
+    return { gridColumn: at["grid-column"], gridRow: at["grid-row"] };
   };
-  const last = children && <li className={edits ? "sv-cell-full sv-cell-add" : "sv-cell-small"} style={edits || fixed ? undefined : ({ "--four": four[tiles.length], "--broad": broad[tiles.length] } as CSSProperties)}>{children}</li>;
+  const last = children && <li className={edits ? "sv-cell-full sv-cell-add" : "sv-cell-small"} style={edits || fixed ? undefined : (flow[tiles.length] as CSSProperties)}>{children}</li>;
   return (
     <>
-      <ul className={`sv-grid-tiles${edits ? " sv-editing" : ""}${fixed ? " sv-placed" : ""}`} ref={box}>
+      <ul data-holds={by ? "" : undefined} data-arranging={hold?.shown && !edits ? "" : undefined} className={`sv-grid-tiles${edits ? " sv-editing" : ""}${fixed ? " sv-placed" : ""}`} ref={box}>
         {tiles.map((tile, i) => {
-          const dragged = drag?.id === tile.id;
-          const mark = drag?.over === tile.id ? (drag.after ? " sv-drop-after" : " sv-drop-before") : "";
           return (
             <li
               key={tile.id}
               data-tile={tile.id}
-              className={`${fixed ? "" : `sv-cell-${sizes[i]}`}${dragged ? " sv-dragged" : ""}${gesture?.id === tile.id ? " sv-placing" : ""}${mark}`}
+              className={`${fixed ? "" : `sv-cell-${sizes[i]}`}${gesture?.id === tile.id ? " sv-placing" : ""}`}
               style={styleOf(tile, i)}
               onClickCapture={(e) => {
                 const button = (e.target as HTMLElement).closest<HTMLElement>("[data-move]");
@@ -418,16 +421,7 @@ export default function TileGrid({ tiles, edits, colours, plain, quiet = plain, 
                   open={open === tile.id}
                   toggle={() => setOpen(open === tile.id ? null : tile.id)}
                   handle={
-                    tile.locked && !stacked ? null : (
-                      <span
-                        className="sv-grip"
-                        title={t("tile.drag")}
-                        onPointerDown={(e) => (stacked ? start(e, tile.id) : placing.start("move", e, tile.id))}
-                        onPointerMove={stacked ? go : placing.go}
-                        onPointerUp={stacked ? end : placing.end}
-                        onPointerCancel={stacked ? stop : placing.stop}
-                      />
-                    )
+                    tile.locked && !stacked ? null : <span className="sv-grip" title={t("tile.drag")} />
                   }
                 />
               ) : (
@@ -439,14 +433,17 @@ export default function TileGrid({ tiles, edits, colours, plain, quiet = plain, 
                   href={links && tile.answer && tile.problem !== "deleted" ? `/simple/a/${encodeURIComponent(tile.answer)}` : null}
                 />
               )}
+              {hold?.shown && !edits && (
+                <HoldTools name={tileName(tile, t)} label={hold.removing} still={!stacked && tile.locked} remove={() => hold.remove(tile)} />
+              )}
               {edits && !stacked && !tile.locked && (
                 <span
                   className="sv-corner"
                   title={t("tile.drag_size")}
-                  onPointerDown={(e) => placing.start("resize", e, tile.id)}
-                  onPointerMove={placing.go}
-                  onPointerUp={placing.end}
-                  onPointerCancel={placing.stop}
+                  onPointerDown={(e) => resizing.start(e, tile.id)}
+                  onPointerMove={resizing.go}
+                  onPointerUp={resizing.end}
+                  onPointerCancel={resizing.stop}
                 />
               )}
             </li>
@@ -455,6 +452,15 @@ export default function TileGrid({ tiles, edits, colours, plain, quiet = plain, 
         {!fixed && last}
       </ul>
       {/* Under what has places, and in the way of none of it. */}
+      {hold && menu && (
+        <HoldMenu
+          x={menu.x}
+          y={menu.y}
+          label={tileName(menu.tile, t)}
+          close={() => setMenu(null)}
+          items={[hold.edit && !hold.shown && { label: t("hold.edit"), run: hold.edit }, { label: hold.removing, run: () => hold.remove(menu.tile), danger: true }]}
+        />
+      )}
       {fixed && last && <ul className={`sv-grid-tiles sv-grid-last${edits ? " sv-editing" : ""}`}>{last}</ul>}
     </>
   );

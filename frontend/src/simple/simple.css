@@ -222,6 +222,9 @@ h1 + .sv-lead, h1 + .sv-rows, h1 + form > .sv-lead, .sv-account { margin-top: va
   border-top: 1px solid var(--havn-border);
 }
 .sv-bar:empty { display: none; }
+/* While somebody writes on a phone, what is left above the keyboard is for the field (whileWriting.ts). */
+.sv-root[data-writing] .sv > .sv-bar { visibility: hidden; }
+.sv-root[data-writing] .sv-page { margin-bottom: var(--keyboard, 0); }
 /* Someone who may do nothing on the page has no bar: an empty strip looks like something was taken out. */
 .sv-bar:not(:has(.sv-bar-actions > *, .sv-bar-note, .sv-bar-left > :not([role="status"]:empty))) { display: none; }
 .sv:has(> .sv-bar:not(:has(.sv-bar-actions > *, .sv-bar-note, .sv-bar-left > :not([role="status"]:empty)))) .sv-page { padding-bottom: 64px; }
@@ -287,7 +290,7 @@ h1 + .sv-lead, h1 + .sv-rows, h1 + form > .sv-lead, .sv-account { margin-top: va
 .sv-ask-ready { display: flex; flex-wrap: wrap; gap: var(--sv-2) var(--sv-6); margin-top: var(--sv-4); color: var(--sv-soft); }
 
 .sv-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sv-6); }
-.sv-cards > li { display: flex; }
+.sv-cards > li { position: relative; display: flex; }
 .sv-cards > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .sv-figure { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.2em; font-size: var(--sv-figure); line-height: 1.05; font-weight: 500; letter-spacing: -0.02em; }
 .sv-figure small { line-height: 1.4; font-size: 1.125rem; font-weight: 400; letter-spacing: 0; color: var(--sv-soft); }
@@ -890,20 +893,47 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-tile-look { display: grid; align-content: start; gap: var(--sv-2); }
 .sv-tile-look > label { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sv-2); align-items: center; font-size: 0.875rem; }
 .sv-tile-look > label > select { max-width: 200px; }
+.sv-tile-look > .sv-textlink { justify-self: start; }
 .sv-tile-look > label.sv-tile-look-colour { grid-template-columns: 14px minmax(0, 1fr) auto; }
 .sv-tile-look > label.sv-check { grid-template-columns: auto 1fr; }
 .sv-tile-look-of { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sv-swatch { width: 14px; height: 14px; border-radius: 3px; }
-.sv-dragged { z-index: 5; opacity: 0.9; pointer-events: none; transform-origin: 24px 24px; }
-.sv-dragged .sv-tile { border-color: var(--havn-accent); }
-.sv-drop-before::before, .sv-drop-after::before { content: ""; position: absolute; z-index: 4; top: 0; bottom: 0; width: 3px; background: var(--havn-accent); left: -10px; }
-.sv-drop-after::before { left: auto; right: -10px; }
+/* A tile that is held, and the others that make room for it (parts/lift.ts). */
+[data-holds] > li { -webkit-touch-callout: none; }
+.sv-lifted { z-index: 7; will-change: transform; pointer-events: none; }
+.sv-lifted > .sv-tile { scale: 1.02; box-shadow: 0 14px 34px color-mix(in srgb, #000 26%, transparent); transition: scale 160ms var(--sv-ease), box-shadow 160ms var(--sv-ease); }
+/* 240 pixels is FOLDED in parts/lift.ts. */
+[data-cut] > .sv-tile { max-height: 240px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.sv-hold-menu .sv-menu-list > button:focus-visible { outline: none; }
+.sv-lifted :is(.hv-tip, .hv-card) { display: none; }
+[data-lifting] body { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.sv-hold-menu .sv-menu-list { position: fixed; right: auto; bottom: auto; min-width: 200px; width: max-content; box-shadow: 0 10px 28px color-mix(in srgb, #000 22%, transparent); }
+.sv-hold-tools { position: absolute; top: var(--sv-1); right: var(--sv-1); z-index: 3; display: flex; align-items: center; border-radius: var(--havn-radius); background: var(--sv-surface); }
+.sv-hold-tools .sv-close, .sv-hold-tools .sv-grip { width: 40px; height: 40px; margin: 0; }
+.sv-hold-tools .sv-grip { padding: 11px 9px; }
+[data-arranging] > li { cursor: grab; }
+[data-arranging] > li > .sv-tile :is(h2, h3, .sv-tile-head) { padding-right: 72px; }
+[data-arranging] > li > .sv-tile > * { pointer-events: none; }
+.sv-front-edit { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sv-1) var(--sv-4); }
+.sv-front-edit > p { margin-right: auto; }
+@media (max-width: 720px) {
+  .sv-front-edit:has(> p) { justify-content: flex-start; margin-bottom: var(--sv-3); }
+  .sv-front-edit > p { flex-basis: 100%; }
+}
+@media (pointer: coarse) {
+  [data-holds] > li { user-select: none; -webkit-user-select: none; }
+  [data-holds] :is(input, textarea) { user-select: text; -webkit-user-select: text; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sv-lifted > .sv-tile { scale: none; transition: none; }
+}
 .sv-previews { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: var(--sv-3); margin-top: var(--sv-3); }
 .sv-previews > li { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sv-2); padding: var(--sv-3); border: 1px solid var(--havn-border); border-radius: var(--havn-radius); }
 .sv .sv-previews h3 { margin: 0; font-size: 0.9375rem; font-weight: 500; line-height: 1.35; }
 /* As high with the picture as before it has come, so that no button moves. */
 .sv-preview-of { align-self: stretch; height: 150px; overflow: hidden; pointer-events: none; mask-image: linear-gradient(#000 85%, transparent); }
 .sv-preview-of .hv-chart { margin: 0; }
+.sv-preview-of .sv-figure { font-size: 2.25rem; }
 .sv-previews .sv-btn { margin-top: auto; }
 .sv-tries { align-items: baseline; margin-top: var(--sv-4); }
 
@@ -950,8 +980,6 @@ label.sv-option .sv-option-text { grid-column: 2; }
   .sv-themed { margin-inline: calc(-1 * var(--sv-side)); padding: var(--sv-3) var(--sv-side); border-radius: 0; }
   /* One column: every tile is as wide as the page. */
   .sv-tile-look > .sv-tile-size { display: none; }
-  .sv-drop-before::before, .sv-drop-after::before { left: 0; right: 0; bottom: auto; top: -10px; width: auto; height: 3px; }
-  .sv-drop-after::before { top: auto; bottom: -10px; }
 }
 
 /* Each tile where somebody has put it, in the grid of the engineer view: 24 columns, rows of 64 pixels, 12 between them (gridLayout.js). */

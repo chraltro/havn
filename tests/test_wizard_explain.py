@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from dataclasses import replace
 from datetime import date
 
 import pytest
 
 from havn.engine.ai.providers import ProviderError
+from havn.engine.wizard import jobs
 from havn.engine.wizard.numbers.figures import Figure
 from havn.engine.wizard.texts import explain, facts
 from havn.engine.wizard.texts.text_check import Sentence
@@ -618,6 +621,52 @@ def test_a_text_that_could_not_be_checked_is_not_shown(client, provider):  # noq
     page = client.get(f"/api/simple/answers/{save(client, body)}?locale=en").json()
     assert page["explanation"] is None and page["can"]["explain"] is True, "it can be asked for again"
     assert query("SELECT ok, columns_sent LIKE '%amount%' FROM _havn.ai_calls WHERE purpose = 'check_text'") == [(False, True)]
+
+
+def shown_while_the_text_waits(client, provider) -> tuple[dict, threading.Event]:  # noqa: F811
+    """The first page with a number, and what lets the text about it be written."""
+    go = threading.Event()
+
+    def slow(sent):
+        assert go.wait(30)
+        return LARGEST
+
+    provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()], explain_answer=[slow])
+    body = ask_typed(client, "revenue per customer")
+    at = f"/api/wizard/sessions/{body['session']['id']}"
+    client.post(f"{at}/answer", json={"step_id": body["step"]["id"], "action": "build", "values": {}})
+    for _ in range(600):
+        body = client.get(at).json()
+        if body["step"]["state"] == "result":
+            break
+        time.sleep(0.05)
+    return body, go
+
+
+def test_the_number_is_shown_before_the_text_and_the_text_comes_by_itself(client, provider):  # noqa: F811
+    body, go = shown_while_the_text_waits(client, provider)
+    props = body["step"]["props"]
+    assert props["headline"]["value"] and props["writing"] and props["explanation"] is None
+    go.set()
+    jobs.wait(body["session"]["id"])
+    after = client.get(f"/api/wizard/sessions/{body['session']['id']}").json()
+    assert after["step"]["id"] == body["step"]["id"] and after["session"]["revision"] > body["session"]["revision"]
+    assert after["step"]["props"]["explanation"]["text"] and not after["step"]["props"]["writing"]
+
+
+def test_the_text_follows_an_answer_that_was_saved_meanwhile(client, provider):  # noqa: F811
+    body, go = shown_while_the_text_waits(client, provider)
+    at = f"/api/wizard/sessions/{body['session']['id']}"
+    client.post(f"{at}/answer", json={"step_id": body["step"]["id"], "action": "confirm", "values": {}})
+    jobs.thread_for(body["session"]["id"]).join(60)
+    assert client.get(at).json()["step"]["state"] == "question_done"
+    (saved,) = (client.root / "simple" / "answers").glob("*.yml")
+    page = f"/api/simple/answers/{saved.stem}?locale=en"
+    assert client.get(page).json()["explanation"] is None
+    go.set()
+    jobs.wait(body["session"]["id"])
+    assert client.get(page).json()["explanation"]["text"]
+    assert client.get(at).json()["step"]["state"] == "question_done"
 
 
 @pytest.mark.parametrize("setting", ["share_results: false", "monthly_token_cap: 200"])

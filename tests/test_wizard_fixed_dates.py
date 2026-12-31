@@ -250,3 +250,19 @@ def test_the_plan_tells_of_a_time_without_a_date():
     assert fixed_dates.problems({**plan, "answer": {**plan["answer"], "fixed_time": True}}, {}, ["salg i jula"], TODAY) == []
     saved = {"goal": "salg i jula", "spec": {"metrics": ["sales"]}, "period": "2026-12-01"}
     assert "period" not in fixed_dates.with_the_data(saved) and fixed_dates.with_the_data({**saved, "fixed_time": True})["period"] == "2026-12-01"
+
+
+NEWEST_ORDER = "(SELECT MAX(x.order_date) FROM gold.orders AS x)"
+
+
+@pytest.mark.parametrize("where, picks", [
+    (f"o.order_date + INTERVAL 1 YEAR <= {NEWEST_ORDER}", False),
+    (f"date_trunc('month', {NEWEST_ORDER}) >= date_trunc('month', o.order_date) + INTERVAL 1 YEAR", False),
+    (f"o.order_date = {NEWEST_ORDER}", True),
+    (f"o.order_date > {NEWEST_ORDER} - INTERVAL 1 YEAR", True),
+    (f"o.order_date <= {NEWEST_ORDER} AND year(o.order_date) = year({NEWEST_ORDER})", True),
+    ("o.order_date <= CURRENT_DATE", True),
+])
+def test_the_year_before_stops_at_the_newest_day_and_picks_no_dates_by_it(where, picks):
+    sql = f"SELECT o.order_date, o.amount FROM gold.orders AS o WHERE {where} AND o.customer IS NOT DISTINCT FROM $customer"
+    assert fixed_dates.picks_the_newest(sql) is picks

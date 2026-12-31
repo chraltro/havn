@@ -121,11 +121,12 @@ def test_the_chart_someone_picks_is_the_one_that_is_drawn(pairs):
     assert {drawn[name, "revenue"] for name in ("bar", "stacked", "grouped", "combo")} == {"bar"}
     assert drawn["stacked_area", "split"] == "stacked_area"
     # Only these say no to the chart that was picked: there is one series and nothing to stack, no name
-    # to split by, or a number below zero.
+    # to split by, or a number below zero. None of
+    # the customers is on a map.
     others = {k: v for k, v in drawn.items() if v != k[0]}
     assert {k: v for k, v in others.items() if k[0] in ("pie", "donut")} == {("pie", "owed"): "hbar", ("donut", "owed"): "hbar"}
     assert {k for k in others if k[0] in ("treemap", "funnel")} <= {("treemap", "owed"), ("funnel", "owed")}
-    assert {k[0] for k in others} <= {"pie", "donut", "treemap", "funnel", "grouped", "heatmap",
+    assert {k[0] for k in others} <= {"pie", "donut", "treemap", "funnel", "map", "grouped", "heatmap",
                                       "stacked", "stacked_area", "stacked100", "combo"}
 
 

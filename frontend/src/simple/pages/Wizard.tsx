@@ -105,10 +105,12 @@ export default function Wizard({ id }: { id: string }) {
     <span>{w.refused}</span>
   ) : undefined;
 
+  // One job after another is one wait: the list of what is done grows where it stands.
+  const page = step.component === "progress" ? `working-${session.id}` : step.id;
   return (
-    <StepFrame id={step.id}>
+    <StepFrame id={page}>
       <Step
-        key={step.id}
+        key={page}
         step={step}
         session={session}
         sending={w.sending || waiting}

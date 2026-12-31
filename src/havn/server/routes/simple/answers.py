@@ -193,7 +193,7 @@ def answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None)
         "table": table,
         "chart": a.get("chart"),
         "form": forms.own_way(a, metrics),
-        "forms": forms.own_ways(a, metrics),
+        "forms": forms.offered(forms.own_ways(a, metrics), a, forms.own_way(a, metrics), (head or {}).get("picture")),
         "drill_params": list((a.get("drill") or {}).get("params") or []) if (a.get("drill") or {}).get("sql") else None,
         "opens": answers.opens(a),
         "checks": checks,
@@ -360,6 +360,19 @@ def put_on_front(slug: str, body: OnFront, request: Request) -> dict:
     answer_or_404(slug)
     front_page.put_answer(get_project_dir(), user, slug, body.on)
     return {"front": body.on}
+
+
+class FrontOrder(BaseModel):
+    answers: list[str] = Field(max_length=500)
+
+
+@router.put("/api/simple/front/answers")
+def put_front_order(body: FrontOrder, request: Request) -> dict:
+    """The order of the answers on the caller's own front page."""
+    require_enabled()
+    user = _require_permission(request, "read")
+
+    return {"answers": front_page.order_answers(get_project_dir(), user, body.answers)}
 
 
 def _own_text(conn, a: dict, text: str, user: dict, locale: str) -> None:

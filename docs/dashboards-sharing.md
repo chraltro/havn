@@ -79,6 +79,42 @@ card comes up in the simple view when a mark is pressed.
 **The colours of a rule** in a table are the ones you pick, one behind the number
 and one for the number itself.
 
+### Charts on a map
+
+The type "Map" takes one column that says where, and one number for each place. The
+column can hold continents, groups of countries such as the Nordics, the EU, the
+Middle East or EMEA, countries (names in English or Norwegian, or ISO codes), counties,
+states and provinces, Norwegian municipalities (names or numbers), Norwegian
+postcodes, or towns with more than 5,000 inhabitants anywhere in the world. In
+Norway smaller towns are known too. Columns named `lat` and `lon`, or `latitude`
+and `longitude`, place the rows directly, and the names can then be anything.
+
+Areas are shaded: a darker colour is a larger number. Towns, postcodes and points are
+circles, where a larger circle is a larger number, unless they are added together to
+areas with "Drawn as".
+
+havn finds out from the values and the name of the column what they are. A column
+called `kommunenummer` or `postcode` says what a number such as 0301 means. With a
+column of countries beside the towns, Paris can be in Texas. What it cannot place is
+listed under the map with its number.
+
+The section "Map" in the widget editor has these settings:
+
+| Setting | Key | What it does |
+|---|---|---|
+| Shows | `mapView` | `world`, or the name of a place: `Europe`, `Nordics`, `Norway`, `Oslo`. Without it, the map shows the places in the data |
+| Drawn as | `mapBy` | `circles`, `municipality`, `region`, `country` or `continent`. Places in the same area are added together. An average or a share cannot be, so those are shown as one circle per place |
+| The names are | `mapLevel` | `continent` (groups of countries too), `country`, `region`, `municipality`, `town` or `postcode`, where havn guesses wrong |
+| Country they are in | `mapCountry` | A country for all of the names |
+| Names on the map | `mapNames` | `false` leaves them out |
+
+The maps are part of the package. Nothing is fetched from a map service, and no
+service is told which places you look at. The shapes and names are from [Natural
+Earth](https://www.naturalearthdata.com) (public domain),
+[Kartverket](https://www.kartverket.no) and [GeoNames](https://www.geonames.org)
+(both [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), made smaller for
+havn. Each map names the ones it uses, in its corner.
+
 ## Filters
 
 **Filters** in the **⋯** menu holds the filters of the dashboard. Each stands in the

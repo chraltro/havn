@@ -139,7 +139,9 @@ of blue"), "values": true to write the numbers at the marks, false to take them 
 away, "legend": false to take the key to the colors away, "legend_at": "top", "right", "bottom" or "left" of the chart, where that key is to stand, "figure": false to take away the large number over the chart, "subtotals": the column of a table, by its heading, to have a sum for each value of, "lines": [{"value", "label", "color"}] a line across the chart at a
 number the user gives, such as a goal, "x_title" and "y_title": text at the axes, "min" and "max": where the axis of numbers
 starts and ends, "one_chart": true when the text asks for numbers of different kinds, such as an amount and a count, "in the
-same chart": the second then gets an axis of its own on the right; without it they are drawn in a chart each, "text": "small", "large" or "huge" when the text asks for smaller, larger or very large text in the chart or a larger number, "amounts": "ore" when the text asks for amounts with øre or decimals, "thousand" when it asks for them in 1000 kroner, "auto": [names of these fields] that are to go back to how charts usually are}.
+same chart": the second then gets an axis of its own on the right; without it they are drawn in a chart each, "text": "small", "large" or "huge" when the text asks for smaller, larger or very large text in the chart or a larger number, "map_view": the piece of the world a map is to show ("world", "europe", "nordics", "north_america", "south_america", "asia", "africa", "oceania" or the name of a country,
+county or town), "map_by": "circles" to draw each place as a circle, or "continent", "country", "region" (a county or a state) or
+"municipality" to count the places in such areas and colour them, "map_names": false to take the names off a map, "amounts": "ore" when the text asks for amounts with øre or decimals, "thousand" when it asks for them in 1000 kroner, "auto": [names of these fields] that are to go back to how charts usually are}.
 A color is one of "teal", "orange", "blue", "yellow", "pink", "green", "purple", "red", "grey", "black", or a hex value such
 as "#8b5a2b" for any other, and always when the user gives one. Any wish for a color can be met this way."""
 
@@ -294,7 +296,10 @@ series the dimension each line or color stands for, else null. type is one of:
   show the share, unless the percentage itself is what is wanted.
   kind only when the question asks for that chart, else null: area (type line), stacked_area (type stacked), donut (type pie),
   heatmap (type grouped, a name and the time or two names),
-  and bar (standing columns), waterfall, treemap or funnel for a bar per name (type bar).
+  and bar (standing columns), waterfall, treemap, funnel or map for a bar per name (type bar).
+  map draws continents and groups such as the Nordics or EMEA, countries, regions, counties, municipalities, towns or
+  postcodes, each area shaded by its number and each town a circle: only when the user asks for a map or a shaded map,
+  with the place as the one dimension, as it is written in the data. havn knows where the places are.
   top is how many the question names ("the 20 largest": 20, "top 5": 5), else null. bottom is how many it names from the
   other end in the same list, else null: "top 3 and bottom 3" is top 3 and bottom 3, "which products do we earn the most
   and the least on" is top 5 and bottom 5, both ordered "<metric> desc" and with no column that says which end a row is of.
@@ -458,6 +463,9 @@ Rules the plan must follow:
     An answer with several metrics has one entry in drill.also for every metric after the first: its name and how its
     number comes out of the rows, with the same fields as the drill. It reads drill.sql, which then selects the
     columns of every metric, or a sql of its own with the same parameters when its rows are others.
+    The rows behind the year before are its own rows with the date they are counted under, in the column the metric
+    has as its time_dimension: CAST(order_date + INTERVAL 1 YEAR AS DATE) AS order_month, not past the newest period
+    there is.
 11. One to <MAX_CONTROLS> controls. Each control is one read-only SELECT returning one row with one numeric column named
     value, read from exactly one bronze or landing table with no join (subqueries on that table are fine, and
     so is picking its rows by another such table with column IN (SELECT ...)). Only when
@@ -789,7 +797,8 @@ number to keep an eye on), "line" or "column" (a development over time), "stacke
 over time with a colour or a line per product group, customer or the like), "stacked100" (how shares change over time),
 "combo" (columns with a line over them, such as actual and budget), "bars" (comparing customers, products or
 accounts), "pie" (shares of one whole) and "table" (exact numbers per row), or when the text asks for that kind of chart
-"area", "stacked_area", "heatmap", "bar" (standing columns per name), "waterfall", "treemap", "funnel" or "donut"; for an item, one of its own forms. "step" is the length of time, null for a number with no time in it. "size" is "small", "wide" or "full" (as wide as the page) when the text says how large it is to be, else null.
+"area", "stacked_area", "heatmap", "bar" (standing columns per name), "waterfall", "treemap", "funnel", "map" (places on a
+map) or "donut"; for an item, one of its own forms. "step" is the length of time, null for a number with no time in it. "size" is "small", "wide" or "full" (as wide as the page) when the text says how large it is to be, else null.
 "rows" is how many bars, slices or rows, only when the text names a number, else null.
 "or" is the id of another item that answers the same question in another way and gives another result (what is earned
 per product before and after the fixed costs), when the text does not say which of the two is meant: the owner is then

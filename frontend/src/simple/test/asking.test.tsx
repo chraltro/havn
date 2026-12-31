@@ -58,6 +58,22 @@ describe("a question asked without network", () => {
     return { net, calls, user };
   };
 
+  it("shows the number at once, and the text about it when it has been written", async () => {
+    let written = false;
+    const at = "/simple/new/" + payload("result").session.id;
+    await visit(at, (path) => {
+      if (!path.startsWith("GET /wizard/sessions/")) return { status: 404, body: {} };
+      const body = payload("result");
+      Object.assign(body.step.props, { writing: !written, explanation: written ? { text: "Oslo er størst.", written_at: "2026-12-31T08:00:00Z", by: "Claude" } : null });
+      body.session.revision += written ? 1 : 0;
+      return { body };
+    });
+    expect(await screen.findByText(/skriver om tallene/)).toBeInTheDocument();
+    written = true;
+    expect(await screen.findByText("Oslo er størst.", undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.queryByText(/skriver om tallene/)).toBeNull();
+  });
+
   it("is kept, said without alarm, and sent once when the network is back", async () => {
     const { net, calls } = await asks();
     expect(screen.queryByRole("alert")).toBeNull();

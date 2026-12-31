@@ -30,6 +30,7 @@ const PICTURES = {
   pie: [ring(3.6, 7.2, 100, true), ring(3.6, 7.2, 35)],
   donut: [ring(5.5, 3, 100, true), ring(5.5, 3, 35)],
   treemap: [bar(3, 2, 14, false, 9), bar(13, 2, 7, true, 8), bar(13, 10, 6, true, 4.5), bar(18.5, 10, 6, true, 2.5)],
+  map: [area("M3 4 L9 2 L15 4 L21 2 V14 L15 16 L9 14 L3 16 Z", true), line("M9 2 V14 M15 4 V16"), dot(12, 8, 2.2)],
   heatmap: [bar(3, 2, 6, true, 5.4), bar(9.3, 2, 6, false, 5.4), bar(15.6, 2, 6, true, 5.4), bar(3, 9, 6, false, 5.4), bar(9.3, 9, 6, true, 5.4), bar(15.6, 9, 6, false, 5.4)],
   funnel: [bar(3, 2, 3.6, false, 18), bar(6, 7, 3.6, false, 12), bar(9, 12, 3.6, false, 6)],
   sankey: [area("M3 2 C12 2 12 4 21 4 V9 C12 9 12 8 3 8 Z"), area("M3 10 C12 10 12 11 21 11 V16 C12 16 12 13 3 13 Z", true)],

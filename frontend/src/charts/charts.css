@@ -101,6 +101,13 @@ p.hv-note { margin: 6px 0 0; font-size: 0.78125rem; color: var(--hv-ink); }
 .hv-target { stroke: var(--havn-text); stroke-width: 2; }
 .hv-none { fill: none; stroke: var(--havn-border); }
 .hv-read { stroke: var(--havn-text); stroke-width: 2; }
+.hv-chart svg.hv-cut { overflow: hidden; }
+/* The land under a map, the borders inside it, and an area with a number. */
+.hv-land { fill: color-mix(in srgb, var(--havn-text) 9%, var(--hv-page)); stroke: var(--hv-page); stroke-width: 0.75; vector-effect: non-scaling-stroke; }
+.hv-borders { fill: none; stroke: var(--hv-page); stroke-width: 0.75; vector-effect: non-scaling-stroke; }
+.hv-place { stroke: var(--hv-page); stroke-width: 0.75; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.hv-place.hv-read { stroke: var(--havn-text); stroke-width: 1.5; }
+.hv-chart text.hv-credit { font-size: 0.72em; }
 .hv-between { fill: color-mix(in srgb, var(--havn-text) 7%, var(--hv-page)); }
 .hv-flow { fill: var(--hv-c); opacity: 0.32; transition: opacity 120ms; }
 .hv-flow.hv-on { opacity: 0.7; }

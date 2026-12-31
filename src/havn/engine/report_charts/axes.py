@@ -34,6 +34,24 @@ def style_axes(ax: Any, c: Input, lying: bool = False) -> None:
     ax.set_axisbelow(True)
 
 
+def outline(ax: Any, corners: list[tuple[float, float]], steps: str, **style: Any) -> None:
+    """A shape through ``corners``. ``steps`` has a letter for each: M to begin, L for a line, C for a curve, Z to close."""
+    from matplotlib import patches, path
+
+    kinds = {"M": path.Path.MOVETO, "L": path.Path.LINETO, "C": path.Path.CURVE4, "Z": path.Path.CLOSEPOLY}
+    if corners:
+        ax.add_patch(patches.PathPatch(path.Path(corners, [kinds[s] for s in steps]), **style))
+
+
+def scale_key(ax: Any, c: Input, values: list[float], shade: Callable[[float], str], at: tuple[float, float]) -> None:
+    """What the ends of a scale of colours stand for, and its middle where it goes both ways from zero."""
+    low, high = min(values), max(values)
+    ends = dict.fromkeys([low, 0.0, high] if low < 0 < high else [low, high])
+    marks = [ax.bar([0], [0], color=shade(v), label=c.tick(v)) for v in ends]
+    ax.legend(handles=marks, frameon=False, fontsize=c.text, labelcolor=INK_SECONDARY, loc="upper left",
+              bbox_to_anchor=at, ncol=len(marks), handlelength=1.1, handleheight=0.9, columnspacing=1.2, borderaxespad=0.1)
+
+
 def blank_axes(ax: Any) -> None:
     ax.set_axis_off()
 

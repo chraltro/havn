@@ -34,7 +34,7 @@ const CHARTS = {
   stacked: ["stacked", "stacked_area"],
   grouped: ["grouped", "heatmap"],
   stacked100: ["stacked100"],
-  bars: ["hbar", "bar", "line", "area", "waterfall", "treemap", "funnel"],
+  bars: ["hbar", "bar", "line", "area", "waterfall", "treemap", "funnel", "map"],
   pie: ["pie", "donut"],
 };
 

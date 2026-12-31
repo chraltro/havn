@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { along, type Along, type Column } from "./columns";
 import type { Left } from "./fold";
+import type { Asked, GeoMap } from "./geo";
 import { number, type Locale } from "./format";
 import type { Inside } from "./Frame";
 import type { Scale } from "./scale";
@@ -26,6 +27,12 @@ export interface Input {
   /** The word for the piece that holds the names not shown, and what it is made of. */
   rest?: string | null;
   left?: Left | null;
+  /** Somebody chose the column along the axis, what the names in it are called elsewhere, and what the numbers are counted in. */
+  chosen?: boolean;
+  hint?: string | null;
+  unit?: string | null;
+  /** What a map asks of its places, and the map that came. */
+  places?: { asked: Asked | null; map: GeoMap | null | "failed" | undefined };
 }
 
 /** What the piece called Other holds at place `at`, with how much of `whole` each name is. `places` when they are names along the axis. */

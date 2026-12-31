@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import contextvars
 import re
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+from typing import Callable
 
 from havn.clock import now_utc
 from havn.engine.ai.gate import table_context
@@ -242,14 +245,13 @@ def _dates_that_stop(ctx: Ctx, plan: dict, pctx: plans.PlanContext) -> list[dict
             *(plans.failure(_DUE_CHECK, p) for p in due_dates.problems(plan, queries)),
             *(plans.failure(_NOUGHT_CHECK, p) for p in missing_budget.problems(plan, queries)),
             *(plans.failure(_NAMES_CHECK, p) for p in _names_left_out(ctx, plan, pctx)),
-            *(plans.failure(_HIDDEN_CHECK, p) for p in _hidden_called_missing(ctx, plan, pctx)),
             *(plans.failure(_STRICT_CHECK, p) for p in plans.nothing_strict(plan))]
 
 
 def _hidden_called_missing(ctx: Ctx, plan: dict, pctx: plans.PlanContext) -> list[str]:
     from havn.engine.ai.gate import hidden_columns
 
-    if not pctx.sources or not (said := plans.sentences(plan)):
+    if not pctx.sources or not (said := [s for s in plans.sentences(plan) if text_check.may_say_lacking(s)]):
         return []
     with ctx.rt.read_cursor() as cur, pinned():
         hidden = {t: hidden_columns(cur, *t.split(".", 1), ctx.rt.project_dir) for t in pctx.sources.columns if t.startswith(("bronze.", "silver.", "gold."))} \
@@ -263,6 +265,16 @@ def _hidden_called_missing(ctx: Ctx, plan: dict, pctx: plans.PlanContext) -> lis
         return []
     return [f'"{s}" says that something is not in the data, and it is there with its values hidden from you: {why} '
             "Say that it is hidden and what was used instead." for s, why in found[:1]]
+
+
+def second_look(ctx: Ctx, plan: dict, columns: dict[str, set[str]]) -> Callable[[], list[dict]]:
+    """Have what ``plan`` says is not in the data read again while it is built. Called, it waits for the failures."""
+    pctx = plan_context(ctx, columns, playbook=False)
+    pool = ThreadPoolExecutor(1, "havn-second-look")
+    here = contextvars.copy_context()
+    reading = pool.submit(here.run, _hidden_called_missing, ctx, plans.plain(plan, ctx.locale), pctx)
+    pool.shutdown(wait=False)
+    return lambda: [plans.failure(_HIDDEN_CHECK, p) for p in reading.result()]
 
 
 def _names_left_out(ctx: Ctx, plan: dict, pctx: plans.PlanContext) -> list[str]:

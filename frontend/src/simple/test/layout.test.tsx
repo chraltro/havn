@@ -73,9 +73,9 @@ describe("one layout for both views", () => {
     const { calls, user } = await open();
     await user.click(screen.getByRole("button", { name: "Endre" }));
     const grip = cell(C)!.querySelector(".sv-grip")!;
-    fireEvent.pointerDown(grip, { button: 0, clientX: 100, clientY: 500 });
+    fireEvent.pointerDown(grip, { button: 0, isPrimary: true, clientX: 100, clientY: 500 });
     fireEvent.pointerMove(grip, { clientX: 100, clientY: 500 - 6 * 76 });
-    expect([at(C)[1], at(A)[1], at(B)[1]]).toEqual(["1 / span 6", "7 / span 6", "7 / span 6"]);
+    await waitFor(() => expect([at(C)[1], at(A)[1], at(B)[1]]).toEqual(["1 / span 6", "7 / span 6", "7 / span 6"]));
     fireEvent.pointerUp(grip);
     await waitFor(() => expect(last(calls)?.body).toEqual({ move: { tile: C, x: 1, y: 1 } }));
 

@@ -2,7 +2,7 @@
 
 writing → written. The answer's page starts it and reads the answer when it
 has ended; nobody is shown its steps. :func:`text` also writes the first one,
-in the job that builds a question.
+once the number of a new question is shown (:mod:`.question.afterwards`).
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from havn.engine.ai.config import AIConfigError
 from havn.engine.semantic import load_metrics
 from havn.engine.utils import error_place
 from havn.engine.wizard import jobs
+from havn.engine.wizard.config import load_wizard_config, model_name
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.flows import Ctx, Flow, State, WizardProblem, register_flow
 from havn.engine.wizard.plans.plan import caveat, scope
@@ -23,18 +24,23 @@ from havn.engine.wizard.texts import explain
 logger = logging.getLogger("havn.wizard.explain")
 
 
-def text(ctx: Ctx, handle: jobs.JobHandle, answer: dict, question: str) -> dict | None:
-    """The language model's text about ``answer``, or None. A number stands without one, so nothing here is a failure."""
-    from havn.engine.dashboards.windows import workspace_today
-    from havn.engine.wizard.config import load_wizard_config, model_name
-
-    wizard = load_wizard_config(ctx.rt.config())
-    if not wizard.share_results:
-        return None
+def possible(ctx: Ctx) -> bool:
+    """Whether a language model may write about results here. Without one nothing is read, and no call is recorded."""
+    if not load_wizard_config(ctx.rt.config()).share_results:
+        return False
     try:
         ctx.rt.provider(explain.TIER)
     except (AIConfigError, ValueError):
-        return None  # no language model: nothing is read for one, and no call is recorded
+        return False
+    return True
+
+
+def text(ctx: Ctx, handle: jobs.JobHandle, answer: dict, question: str) -> dict | None:
+    """The language model's text about ``answer``, or None. A number stands without one, so nothing here is a failure."""
+    from havn.engine.dashboards.windows import workspace_today
+    if not possible(ctx):
+        return None
+    wizard = load_wizard_config(ctx.rt.config())
     try:
         metrics, _ = load_metrics(ctx.rt.project_dir)
         about = {"title": pick(answer.get("title"), ctx.locale), "summary": pick(answer.get("summary"), ctx.locale),

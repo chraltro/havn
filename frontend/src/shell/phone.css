@@ -6,9 +6,27 @@
 .havn-phone-only { display: none; }
 
 /* Tab rows scroll sideways when they do not fit. */
-.havn-subtabs, .havn-tabs { overflow-x: auto; scrollbar-width: none; flex-shrink: 0; min-width: 0; }
+.havn-subtabs, .havn-tabs {
+  overflow: auto hidden; overscroll-behavior: contain; touch-action: pan-x; scrollbar-width: none; flex-shrink: 0; min-width: 0;
+}
 .havn-subtabs::-webkit-scrollbar, .havn-tabs::-webkit-scrollbar { display: none; }
 .havn-subtabs > button, .havn-tabs > * { flex-shrink: 0; }
+
+/* Settings: titles that open. */
+.havn-setting { border-bottom: 1px solid var(--havn-border); }
+.havn-setting-title {
+  display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 0 4px;
+  background: none; border: none; color: var(--havn-text); font: inherit; font-weight: 500; text-align: left; cursor: pointer;
+}
+.havn-setting-title:hover { color: var(--havn-accent); }
+.havn-setting-title svg { flex-shrink: 0; color: var(--havn-text-secondary); transition: transform 0.15s; }
+.havn-setting-title[aria-expanded="true"] svg { transform: rotate(180deg); }
+.havn-setting-body { padding: 4px 4px 8px; }
+.havn-setting-about { margin: 0 0 12px; max-width: 820px; font-size: 12px; line-height: 1.6; color: var(--havn-text-secondary); }
+/* The title says it already. */
+.havn-setting:not([data-several]) .havn-setting-body h3 { display: none; }
+@media (prefers-reduced-motion: reduce) { .havn-setting-title svg { transition: none; } }
+
 .havn-own-ship { height: 100%; overflow: auto; padding: 20px; }
 
 /* Clear of the phone's clock and of the line along its bottom edge. */
@@ -20,6 +38,9 @@
      would sit under the fold until the page is scrolled. */
   .havn-frame { --phone-nav: calc(58px + var(--phone-under)); height: 100vh !important; height: 100dvh !important; padding-bottom: 0; }
   .havn-shell { padding-bottom: var(--phone-nav); }
+  /* What is left above the keyboard is for the field somebody writes in (whileWriting.ts). */
+  :root[data-writing] .havn-rail { visibility: hidden; }
+  :root[data-writing] .havn-shell { padding-bottom: 0; }
 
   /* Safari zooms the page when a field with smaller text gets focus. */
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
@@ -36,7 +57,7 @@
   [role="dialog"] button:not(.havn-tight) { min-width: 40px; }
 
   .havn-icon-btn { min-width: 40px !important; }
-  .havn-wide-only, .havn-settings-menu { display: none !important; }
+  .havn-wide-only { display: none !important; }
   .havn-phone-only { display: inline !important; }
 
   /* Header */
@@ -174,7 +195,7 @@
   /* DAG */
   .havn-dag-head { padding: 8px !important; }
   .havn-dag-controls { width: 100%; gap: 8px !important; justify-content: space-between !important; }
-  .havn-dag-legend { flex: 1 0 100%; order: 3; flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; }
+  .havn-dag-legend { flex: 1 0 100%; order: 3; flex-wrap: nowrap !important; overflow: auto hidden; scrollbar-width: none; }
   .havn-dag-search { flex: 1 1 0; min-width: 0; }
   .havn-dag-selector { flex: 1 0 100%; order: 2; flex-wrap: wrap; }
   .havn-dag-search input, .havn-dag-selector input { flex: 1; min-width: 0; width: 100% !important; min-height: 40px; }
@@ -211,6 +232,7 @@
   /* Everything above the buttons scrolls as one, so there is room for the preview. */
   .havn-widget-config > :not(:last-child) { flex: none !important; overflow: visible !important; }
   .havn-widget-config > :last-child { position: sticky; bottom: 0; z-index: 2; margin-top: auto; background: var(--havn-bg); }
+  :root[data-writing] .havn-widget-config > :last-child { position: static; }
   .havn-widget-preview { flex: 1 1 50% !important; min-height: 0; order: -1; border-bottom: 1px solid var(--havn-border); }
   .havn-widget-seen { padding: 8px !important; }
   .havn-widget-seen-head:not(:has(button)) { display: none !important; }
