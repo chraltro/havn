@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-31
+
 ### Added
 - An answer in words can be asked a follow-up, such as "why is that?" or "show the first one as a chart". The new answer knows what was asked and told before it, and stands under it on the same page. If it cannot be answered, what stands is still there.
 - What an answer with a chart cannot say by itself can be looked for in the data, with that answer in mind.
