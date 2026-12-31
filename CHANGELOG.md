@@ -34,6 +34,7 @@ All notable changes to havn are documented in this file.
 - The field you write in stays in view when the keyboard of a phone comes up. It could stand behind the bar at the bottom.
 - The row of tabs in the engineer view could be pulled up and down on a phone.
 - The top line of the simple view could stand behind the clock on an iPhone, after going from a long page to a short one or after the keyboard had closed.
+- The top line could also go out of reach on an iPhone after the page was pulled down to load it again. Pages now always leave room to scroll back to it, and it is put back by itself once the browser's spinner is gone.
 - A finished answer in words was listed on the front page as something you were working on.
 - The front page says that new data is being loaded while it is, also when you started it yourself. It said that the data was not loaded.
 - The row for unfinished work on the front page has its buttons beside each other on a phone.

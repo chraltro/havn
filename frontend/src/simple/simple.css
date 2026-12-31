@@ -54,6 +54,11 @@
 @media (pointer: coarse) {
   .sv-root.sv-zoom { touch-action: pan-x pan-y pinch-zoom; }
 }
+/* A page that fits the screen cannot be scrolled back when the browser leaves it too high, as it can after the page
+   is pulled down to load it again (topInPlace.ts). With this much to scroll, the top line is always there. */
+@media (pointer: coarse) {
+  .sv:has(> .sv-top) { min-height: calc(100vh + 80px); min-height: calc(100dvh + 80px); }
+}
 .sv-locked { overflow: hidden; }
 
 .sv-sr {

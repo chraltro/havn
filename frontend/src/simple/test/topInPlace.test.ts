@@ -51,4 +51,48 @@ describe("the top of the page on a phone", () => {
     expect(scrolled).toHaveBeenCalledWith(0, 1);
     stop();
   });
+
+  /** The phone moves the page up when its spinner goes away, and the page hears nothing of it. */
+  const phone = (spinnerGone: number, room: number) => {
+    let up = 0;
+    scrolled.mockImplementation(((_x: number, y: number) => {
+      up = y;
+      at(Math.min(y, room));
+    }) as never);
+    setTimeout(() => {
+      up += 60;
+      at(Math.min(up, room));
+    }, spinnerGone);
+    return () => up;
+  };
+
+  it.each([100, 700, 2000, 3900])("is put back after a pull to refresh whose spinner leaves after %i ms", (gone) => {
+    for (const room of [0, 80]) {
+      vi.useFakeTimers();
+      at(0);
+      const up = phone(gone, room);
+      // No load event comes: the page had loaded before this started.
+      const stop = keepTopInPlace();
+      vi.advanceTimersByTime(gone + 1);
+      expect(up()).toBe(60);
+      vi.advanceTimersByTime(7000);
+      expect(up()).toBe(0);
+      stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("is left where a finger has moved it after loading, and where a long page was", () => {
+    vi.useFakeTimers();
+    let stop = keepTopInPlace();
+    document.dispatchEvent(new Event("touchmove"));
+    at(60);
+    vi.advanceTimersByTime(7000);
+    stop();
+    stop = keepTopInPlace();
+    at(300);
+    vi.advanceTimersByTime(7000);
+    stop();
+    expect(scrolled).not.toHaveBeenCalled();
+  });
 });
