@@ -17,7 +17,7 @@ function refusals() {
     for (const m of read(f).matchAll(/raise (?:DashboardError|ValueError)\(\s*(f?)"((?:[^"\\]|\\.)*)"/g)) found.push(m[2]);
   return found.map((s) => s.replace(/\{[^{}]*\}/g, "7"));
 }
-// Only the engineer's editor and the project's own files can cause these.
+// Only the engineer's editor, the project's own files and calls made by hand can cause these.
 const NEVER = /^(source must be|source_ref must|Invalid widget_type|unknown widget fields|unknown dashboard field|Not found$|7$|; $)/;
 
 describe("what went wrong", () => {

@@ -4,16 +4,25 @@
  * the clock's strip is high: the top line stands behind the strip, and there is nothing to scroll back. The
  * page reads 0 all the while, so asking for 0 changes nothing. A scroll there and back does.
  *
- * The same happens when the page is pulled down to load it again. The browser makes room for its spinner, the
- * new page is put at its top without that room, and when the room is taken away the page is moved up by as much.
- * That is after the page has loaded, and nothing tells the page. So it is put back several times, until the
- * spinner is sure to be gone. simple.css gives every page that much to scroll, so the top line is never out of reach.
+ * When the page is pulled down to load it again, the browser makes room for its spinner. The new page is put at its
+ * top without that room, and when the room is taken away the page is moved up by as much, some time after it has
+ * loaded. simple.css gives every page more than that to scroll, so the top line stays in reach and the page is told of
+ * the move. A page that has come to rest exactly that far down, with no finger in it, is put back.
  */
 const touch = () => !!window.matchMedia?.("(pointer: coarse)").matches;
 
-/** The spinner's room, also in a browser set to show pages smaller. The same number is in simple.css. */
-const SPINNER = 80;
+/** The spinner's room in the phone's own measure, and how long the page is left alone after a finger. */
+const SPINNER = 60;
+const AFTER_A_FINGER = 300;
+const FINGER = ["touchstart", "touchmove", "touchend", "touchcancel"] as const;
 const AFTER_LOADING = [350, 800, 1500, 2500, 4000, 6000];
+
+/** The spinner's room in the page's measure: a browser set to show pages smaller has more of the page in it. */
+function room(): number {
+  const { width, height } = window.screen;
+  const across = window.innerWidth > window.innerHeight ? Math.max(width, height) : Math.min(width, height);
+  return across > 0 ? (SPINNER * window.innerWidth) / across : SPINNER;
+}
 
 let under = false;
 
@@ -41,23 +50,46 @@ const writing = () => {
 
 /** After a page has loaded, the keyboard and another app, and when the phone itself says that the page stands too high. */
 export function keepTopInPlace(): () => void {
+  if (!touch()) return () => {};
   let timer: ReturnType<typeof setTimeout>;
+  let resting: ReturnType<typeof setTimeout>;
   let loading: ReturnType<typeof setTimeout>[] = [];
-  const settled = () => {
-    loading.forEach(clearTimeout);
-    loading = [];
+  let down = false;
+  let dragged = false;
+  let lifted = -Infinity;
+  // Whether it was a finger that took the page away from its top.
+  let byHand = false;
+
+  const putBack = () => {
+    // Below its top the page is still held down by the spinner, or by somebody who pulls it again.
+    if (window.scrollY < -1 || down || byHand || writing() || (window.visualViewport?.scale ?? 1) > 1.01) return;
+    if (window.scrollY <= 1) return topInPlace();
+    if (Math.min(Math.abs(window.scrollY - room()), Math.abs(window.scrollY - SPINNER)) > 4) return;
+    window.scrollTo(0, 0);
+    // The browser may still be moving the page, and then it wins.
+    rest(400);
+  };
+  const rest = (ms: number) => {
+    clearTimeout(resting);
+    resting = setTimeout(() => window.scrollY > 1 && putBack(), ms);
+  };
+  const scrolled = () => {
+    if (window.scrollY <= 1) byHand = false;
+    else if (dragged && (down || performance.now() - lifted < AFTER_A_FINGER)) byHand = true;
+    else if (!byHand) rest(120);
+  };
+  const finger = (e: TouchEvent) => {
+    if (e.type === "touchstart") dragged = false;
+    if (e.type === "touchmove") dragged = true;
+    down = e.touches.length > 0;
+    if (down) return;
+    lifted = performance.now();
+    if (!byHand && window.scrollY > 1) rest(120);
   };
   const loaded = () => {
-    settled();
-    if (!touch()) return;
-    const page = window.location.href;
-    loading = AFTER_LOADING.map((ms) =>
-      setTimeout(() => {
-        if (window.location.href !== page) return settled();
-        if (window.scrollY > 1 && window.scrollY <= SPINNER && !writing()) window.scrollTo(0, 0);
-        else topInPlace();
-      }, ms),
-    );
+    loading.forEach(clearTimeout);
+    document.documentElement.style.setProperty("--spinner", `${Math.ceil(Math.max(SPINNER, room())) + 8}px`);
+    loading = AFTER_LOADING.map((ms) => setTimeout(putBack, ms));
   };
   // The keyboard takes a moment to leave, and moves the page while it does.
   const later = () => {
@@ -73,19 +105,21 @@ export function keepTopInPlace(): () => void {
   document.addEventListener("focusout", later);
   document.addEventListener("visibilitychange", seen);
   window.addEventListener("pageshow", loaded);
-  // From here on the page stands where somebody moved it.
-  document.addEventListener("touchmove", settled, { passive: true });
+  window.addEventListener("scroll", scrolled, { passive: true });
+  for (const what of FINGER) document.addEventListener(what, finger, { passive: true });
   window.visualViewport?.addEventListener("resize", moved);
   window.visualViewport?.addEventListener("scroll", moved);
   // The page has often finished loading before this part of it is there to hear so.
   loaded();
   return () => {
     clearTimeout(timer);
-    settled();
+    clearTimeout(resting);
+    loading.forEach(clearTimeout);
     document.removeEventListener("focusout", later);
     document.removeEventListener("visibilitychange", seen);
     window.removeEventListener("pageshow", loaded);
-    document.removeEventListener("touchmove", settled);
+    window.removeEventListener("scroll", scrolled);
+    for (const what of FINGER) document.removeEventListener(what, finger);
     window.visualViewport?.removeEventListener("resize", moved);
     window.visualViewport?.removeEventListener("scroll", moved);
   };

@@ -52,47 +52,102 @@ describe("the top of the page on a phone", () => {
     stop();
   });
 
-  /** The phone moves the page up when its spinner goes away, and the page hears nothing of it. */
-  const phone = (spinnerGone: number, room: number) => {
-    let up = 0;
+  /** The phone moves the page up when its spinner goes away. `deaf` is how many scrolls it does not carry out. */
+  const phone = (by: number, deaf = 0) => {
+    const go = (y: number) => {
+      at(y);
+      window.dispatchEvent(new Event("scroll"));
+    };
     scrolled.mockImplementation(((_x: number, y: number) => {
-      up = y;
-      at(Math.min(y, room));
+      if (window.scrollY > 1 && deaf-- > 0) return;
+      go(y);
     }) as never);
-    setTimeout(() => {
-      up += 60;
-      at(Math.min(up, room));
-    }, spinnerGone);
-    return () => up;
+    return { go, slips: () => [0.2, 0.6, 1].forEach((part) => go(by * part)) };
+  };
+  const finger = (what: string, touches: number) =>
+    document.dispatchEvent(Object.assign(new Event(what), { touches: Array(touches).fill({}) }));
+  const wide = (inner: number, screen: number) => {
+    vi.stubGlobal("innerWidth", inner);
+    vi.stubGlobal("innerHeight", inner * 1.8);
+    vi.stubGlobal("screen", { width: screen, height: screen * 2.17 });
+  };
+  const started = () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance", "requestAnimationFrame"] });
+    return keepTopInPlace();
   };
 
-  it.each([100, 700, 2000, 3900])("is put back after a pull to refresh whose spinner leaves after %i ms", (gone) => {
-    for (const room of [0, 80]) {
-      vi.useFakeTimers();
-      at(0);
-      const up = phone(gone, room);
-      // No load event comes: the page had loaded before this started.
-      const stop = keepTopInPlace();
-      vi.advanceTimersByTime(gone + 1);
-      expect(up()).toBe(60);
-      vi.advanceTimersByTime(7000);
-      expect(up()).toBe(0);
-      stop();
-      vi.useRealTimers();
-    }
+  it.each([
+    [100, 402, 402],
+    [2000, 473, 402],
+    [30000, 473, 402],
+  ])("is put back after a pull to refresh whose spinner leaves after %i ms, %i wide on a screen of %i", (after, inner, screen) => {
+    wide(inner, screen);
+    const stop = started();
+    const { slips } = phone((60 * inner) / screen);
+    // The finger that pulled is often still there, and touches the new page.
+    finger("touchstart", 1);
+    finger("touchend", 0);
+    vi.advanceTimersByTime(after + 400);
+    slips();
+    expect(window.scrollY).toBeGreaterThan(50);
+    vi.advanceTimersByTime(200);
+    expect(window.scrollY).toBe(0);
+    stop();
   });
 
-  it("is left where a finger has moved it after loading, and where a long page was", () => {
-    vi.useFakeTimers();
-    let stop = keepTopInPlace();
-    document.dispatchEvent(new Event("touchmove"));
-    at(60);
-    vi.advanceTimersByTime(7000);
+  it("is put back when the browser does not listen the first times", () => {
+    wide(473, 402);
+    const stop = started();
+    phone((60 * 473) / 402, 3).slips();
+    vi.advanceTimersByTime(2000);
+    expect(window.scrollY).toBe(0);
     stop();
-    stop = keepTopInPlace();
-    at(300);
-    vi.advanceTimersByTime(7000);
+  });
+
+  it("leaves a page where a finger took it, and one that stands anywhere else", () => {
+    wide(402, 402);
+    const stop = started();
+    const { go } = phone(60);
+    finger("touchstart", 1);
+    finger("touchmove", 1);
+    go(20);
+    finger("touchend", 0);
+    go(60);
+    vi.advanceTimersByTime(8000);
+    expect(window.scrollY).toBe(60);
+    go(0);
+    vi.advanceTimersByTime(1000);
+    go(40);
+    vi.advanceTimersByTime(8000);
+    expect(window.scrollY).toBe(40);
     stop();
+  });
+
+  it("is put back when somebody taps the page as it moves", () => {
+    wide(473, 402);
+    const stop = started();
+    const { slips } = phone((60 * 473) / 402);
+    finger("touchstart", 1);
+    slips();
+    vi.advanceTimersByTime(1000);
+    finger("touchend", 0);
+    vi.advanceTimersByTime(200);
+    expect(window.scrollY).toBe(0);
+    stop();
+  });
+
+  it("lets the spinner hold the page down", () => {
+    const stop = started();
+    at(-71);
+    vi.advanceTimersByTime(8000);
     expect(scrolled).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it("gives the page as much to scroll as the spinner takes", () => {
+    wide(473, 402);
+    const stop = started();
+    expect(document.documentElement.style.getPropertyValue("--spinner")).toBe("79px");
+    stop();
   });
 });
