@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { asChosen, filtersInAddress, openedWith, withFilters } from "../filterAddress";
 import { BrandContext } from "../charts/brand";
@@ -85,12 +85,24 @@ describe("a filter on the page", () => {
     expect(set).toHaveBeenLastCalledWith({ from: "2026-03-01", to: "2026-10-31" });
   });
 
+  afterEach(() => { vi.useRealTimers(); });
+
   it("has the periods that move with the days as buttons", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 20) });
     const { set } = await draw({ ...REGION, type: "date_range", shown: "buttons" }, relativeDates("this_year"));
     expect(screen.getByRole("button", { name: "This year", pressed: true })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "This quarter" }));
     expect(set).toHaveBeenLastCalledWith(relativeDates("this_quarter"));
     expect(relativeDates("this_quarter", new Date(2026, 10, 20))).toEqual({ from: "2026-10-01", to: "2026-11-20" });
+  });
+
+  it("marks the period that was pressed in January, when three of them are the same days", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 0, 14) });
+    await draw({ ...REGION, type: "date_range", shown: "buttons" }, relativeDates("this_year"));
+    for (const name of ["This year", "This quarter", "This month"]) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(screen.getAllByRole("button", { pressed: true }).map((b) => b.textContent)).toEqual([name]);
+    }
   });
 
   it("says what is chosen where nothing can be pressed, and not a name the reader may not see", async () => {

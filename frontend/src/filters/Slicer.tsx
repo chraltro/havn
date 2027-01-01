@@ -153,11 +153,14 @@ function Open({ options, chosen, toggle, clear, several, locale }: { options: st
 function Dates({ value, set, locale }: { value: unknown; set: (v: unknown) => void; locale: Locale }) {
   const now = (value ?? null) as { from?: string; to?: string } | null;
   const known = RELATIVE.map((r) => [r, relativeDates(r)] as const);
-  const on = known.find(([, d]) => now?.from === d.from && now?.to === d.to)?.[0];
+  // In January this month, this quarter and this year are the same days. Then it is the one that was pressed.
+  const [pressed, setPressed] = useState("");
+  const same = known.filter(([, d]) => now?.from === d.from && now?.to === d.to).map(([r]) => r);
+  const on = same.find((r) => r === pressed) ?? same[0];
   return (
     <span className="hv-slicer-buttons">
       <button type="button" aria-pressed={!now} onClick={() => set(null)}>{say(locale, "everything")}</button>
-      {known.map(([r, d]) => <button key={r} type="button" aria-pressed={on === r} onClick={() => set(d)}>{say(locale, r)}</button>)}
+      {known.map(([r, d]) => <button key={r} type="button" aria-pressed={on === r} onClick={() => { setPressed(r); set(d); }}>{say(locale, r)}</button>)}
       {now && !on && <button type="button" aria-pressed onClick={() => set(null)}>{valueText(locale, now)}</button>}
     </span>
   );
