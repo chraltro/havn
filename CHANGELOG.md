@@ -6,12 +6,19 @@ All notable changes to havn are documented in this file.
 
 ### Added
 - When a figure in a meeting report has moved, the report lists the vouchers that moved it, each with its amount in the report, its amount now and the difference. A press opens the voucher. This works for figures that are a sum of vouchers, invoices or orders, and for reports prepared from this version on.
+- The list of odd postings in Tripletex looks for more: customers invoiced twice, the same voucher twice, the same cost
+  from a bill and from the bank, bills paid with too much or too little, payments on the wrong customer, VAT, account or
+  amount unlike the supplier's other bills, a date in the wrong year, small things booked as assets and large ones as
+  costs, money set aside and forgotten, and one supplier's bill or one customer's invoice that is missing.
 
 ### Changed
 - A meeting report cannot be prepared while the last load of a source behind it has failed. The draft says which source, when it failed and which day the figures are from.
+- Bills entered twice are found by supplier and invoice number, also when the text differs. A shop's daily takings, what is
+  done with the year's result, and costs that vary a lot are no longer listed as odd.
 
 ### Fixed
 - A visit opens the view the project is set to. Going to the engineer view once made it open there ever after in that browser. Now that lasts as long as the tab.
+
 ## [0.9.5.1] - 2027-01-01
 
 ### Fixed

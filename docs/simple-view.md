@@ -181,24 +181,44 @@ is built after every load and has one row for each thing worth a look:
 
 | `kind` | What it means |
 |---|---|
-| `same_bill` | A bill to a supplier with the same text and amount as one up to 60 days before. A bill that comes every month is left out, unless it comes much too early |
-| `cost_missing` | A month without a cost that comes nearly every month |
+| `same_bill` | Two bills from a supplier with the same number, give or take letters, something added or two digits that changed places, or with the same amount where a number is lacking. Also the same text and amount |
+| `same_voucher` | Two vouchers in a month with the same amounts on the same accounts |
+| `invoiced_twice` | Two invoices to a customer for the same amount within 60 days, where both have not been paid |
+| `cost_twice` | The same cost within 30 days from a bill, or an expense claim, and straight from the bank |
+| `paid_too_much` | More has been paid on a bill than it was for |
+| `paid_otherwise` | A bill paid once, with less than it was for, and the rest left for 60 days |
+| `customer_credit` | A customer has paid more than the invoices, and still has it to their credit |
+| `wrong_customer` | A payment that is exactly what another customer owes, and nothing this one was invoiced |
+| `payment_as_sale` | Money into the bank posted straight to sales, with no invoice in between. Not where sales usually come in that way, as in a shop |
+| `unusual_vat` | Another VAT code than the supplier or the customer otherwise has, or more VAT deducted than on everything else on the account |
+| `unusual_account` | The only bill from a supplier that is not on their usual account |
+| `unusual_bill` | A bill far outside what the supplier's bills vary between, or another amount once where it is always the same |
+| `unusual_date` | A voucher dated more than 150 days before all those entered around it |
+| `asset_or_cost` | 30,000 or more on an account for small equipment, or less than that on one for assets |
+| `left_standing` | Money set aside for a cost, or paid ahead, that nobody has touched for 120 days |
+| `cost_missing` | A month without a cost that was there in all but one of the months before, and is much the same each time |
+| `bill_missing` | The same for one supplier, on an account where others bill as well |
+| `not_invoiced` | A customer invoiced every month for half a year and not this month, but again the next |
 | `far_above_normal` | A month where a cost account is far above the highest of the twelve months before |
-| `payment_as_sale` | Money into the bank posted straight to sales, with no invoice in between |
 
 When there are any, the front page says how many, and so does Home in the engineer
 view under "Needs attention". Both open the list, where
 [each row is judged](#going-through-rows). They never stop a build. The limits are at the top of
-`transform/gold/odd_postings.sql`: 60 days, five months of history, 1.6 times and
-20,000. A file you have changed is not replaced when the connection is changed.
+`transform/gold/odd_postings.sql`. A file you have changed is not replaced when the connection is changed.
 No language model is used to find them.
+
+The list does not find everything, and much of what is on it turns out to be right. It compares numbers,
+dates, accounts and VAT codes, and does not understand what a text says: a private purchase, somebody else's
+bill or a credit note booked as a bill is only found when its amount or account stands out too.
+The newest month is not judged for what is missing until something is posted in the next. Tax and what is done with the
+result (accounts from 8200) are not judged by month.
 
 A bill that was entered twice and then reversed is not listed. A voucher counts as a reversal when it
 has the opposite amounts on the same accounts, so a credit note for the whole bill does too. havn finds
 this from the amounts: it does not read which voucher Tripletex says was reversed.
 
 Rows about the same thing are one case, with one answer: the same bill three times, a cost that is missing one
-month and high the next, a month that is high because a bill was entered twice, or payments of one kind booked
+month and high the next, a month that is high because of one bill, or payments of one kind booked
 as sales. A case says how much money may be wrong. That is the most it can be, not what is known to be.
 
 A project that has the model from before gets this one when the connection is changed, as long as nobody has

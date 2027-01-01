@@ -181,12 +181,20 @@ def test_the_odd_postings_from_an_earlier_version_are_replaced_when_nobody_has_e
         assert "60 AS same_bill_days" in model.read_text()
 
 
+def enter_the_last_voucher_again(fake) -> None:  # noqa: F811
+    ledger = fake.data["/ledger/posting"]
+    last = [p for p in ledger if p["voucher"] == ledger[-1]["voucher"]]
+    ledger += [{**p, "id": p["id"] + 9_000, "voucher": {"id": 49_999, "number": 9_999, "year": p["voucher"]["year"]}} for p in last]
+
+
 def test_the_odd_postings_come_with_the_books_and_stay_as_edited(project, provider, fake):  # noqa: F811
+    enter_the_last_voucher_again(fake)
     model = project / "transform/gold/odd_postings.sql"
     with client_for(project) as c:
         connect_tripletex(c, credentials(c))
         first = query("SELECT flag_id FROM gold.odd_postings ORDER BY 1")
-        edited = model.read_text().replace("20000 AS smallest_jump", "5 AS smallest_jump")
+        assert first
+        edited = model.read_text().replace("3000 AS smallest_jump", "5 AS smallest_jump")
         assert edited != model.read_text()
         model.write_text(edited)
         # The same login once more: the limit somebody has set is neither in the way nor undone.
@@ -199,6 +207,7 @@ def test_the_odd_postings_come_with_the_books_and_stay_as_edited(project, provid
 
 
 def test_the_odd_postings_are_open_to_people_when_their_text_is_hidden_from_the_model(project, provider, fake):  # noqa: F811
+    enter_the_last_voucher_again(fake)
     with client_for(project) as c:
         connect_tripletex(c, credentials(c))
         [waits] = c.get("/api/simple/home?locale=en").json()["judge"]
