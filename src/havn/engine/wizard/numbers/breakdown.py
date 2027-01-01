@@ -12,7 +12,11 @@ from decimal import Decimal
 from itertools import combinations, product
 from typing import Any
 
+from sqlglot import exp
+
 from havn.engine.rounding import rounded
+from havn.engine.wizard.copy import pick
+from havn.engine.wizard.plans.parts import expression
 
 #: The columns that are tried against each other, and how many of them a number is explained with.
 MOST_COLUMNS, MOST_PARTS = 9, 5
@@ -85,6 +89,21 @@ def by_columns(columns: list[str], rows: list, measure: str, offered: list[str])
         return []
     parts = [{"name": picked[j], "value": float(rounded(s * sum(r[j] for r in amounts), 2))} for j, s in found]
     return sorted(parts, key=lambda p: p["value"] < 0)
+
+
+def called_by_controls(answer: dict, locale: str) -> dict[str, str]:
+    """What each column is, by the label of the control that checks its sum and nothing else.
+
+    A plan names its controls in the reader's language always, and the columns its numbers are made of when it
+    remembers to.
+    """
+    out: dict[str, str] = {}
+    for control in answer.get("controls") or []:
+        tree = expression(str(control.get("of") or ""))
+        label = pick(control.get("label"), locale)
+        if isinstance(tree, exp.Sum) and isinstance(tree.this, exp.Column) and label:
+            out.setdefault(tree.this.name.lower(), str(label))
+    return out
 
 
 def by_name(columns: list[str], rows: list, measure: str, masked: list[str] = ()) -> list[dict]:

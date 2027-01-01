@@ -43,3 +43,9 @@ def test_a_number_from_the_ledger_is_its_largest_accounts():
         {"label": "Power", "value": -20.0}, {"rest": 2, "value": -15.0}]
     assert breakdown.by_name(columns, rows, "amount", ["account_name"]) == []
     assert breakdown.by_name(columns, rows[:1], "amount") == []
+
+
+def test_a_part_without_a_name_has_that_of_the_control_of_its_sum():
+    answer = {"controls": [{"of": "SUM(labour_cost)", "label": {"nb": "Timekost i timelisten", "en": "Cost of hours"}},
+                           {"of": "SUM(sales) - SUM(cost)", "label": {"nb": "Resultat", "en": "Result"}}, {"label": {"nb": "Alt"}}]}
+    assert breakdown.called_by_controls(answer, "nb") == {"labour_cost": "Timekost i timelisten"}

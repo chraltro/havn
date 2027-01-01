@@ -13,6 +13,9 @@ All notable changes to havn are documented in this file.
 - What was earned on a customer or a job is shown also when fewer than five people have worked on it. Pay, absence, and
   hours split by who did them are still held back in small groups.
 - A cost such as hours times what an hour costs is checked against the source, also when the rate is in another table.
+- Sales per month and sales by customer are shown also when the ledger has a sale with no invoice behind it. The check
+  says how much, in which month and what it means. They used to be refused.
+- Every join that leaves rows out is counted under the checks, whether or not the one who wrote the plan said so.
 - A dashboard opens in less than half the time after the numbers have been updated, where its answers are about what
   customers owe or other numbers that stand at a day.
 - "Bank balance per month" says how long the money lasts in a sentence, and leads to the cash flow for the coming weeks.
@@ -23,6 +26,9 @@ All notable changes to havn are documented in this file.
 - Sales could land on the customer on the invoice and the costs on the customer on the job, where one customer is
   registered twice: the total was right and both lines were wrong. They now go to the same one, and havn looks for two
   names that look alike where one lacks a part of the calculation. If it still is so, the answer says it.
+- A hidden column that a model only passes on, and nobody reads, no longer stops a question to be looked at first.
+- "Left after hours and materials" has its currency, and so has a cost of hours. "16 hours" is no longer followed by
+  "(h)". What a number is made of has names in the reader's language, and "Reads from" stands once.
 - Names in an answer that look alike are pointed out before it is saved too.
 - "Choose tables" opens at once and says that it is asking the source.
 - On the first day of a month, the invoiced sales of the month before were called yesterday's sales in the web shop.

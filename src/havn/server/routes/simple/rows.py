@@ -20,6 +20,7 @@ from havn.engine.wizard.copy import pick, t
 from havn.engine.wizard.flows.new_source import source_label
 from havn.engine.wizard.flows.question.result import table_payload
 from havn.engine.wizard.numbers import (
+    breakdown,
     money,
     repeated_lines,
     row_details,
@@ -229,7 +230,8 @@ def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
         found = _beside(conn, a, of or spec_of(a).metrics[0], params, got["value"], user)
         if len(found.get("parts") or []) > len(got["parts"]):
             got["parts"] = found["parts"]
-    called = {**column_labels(a, locale), **{c["name"]: c.get("label") for c in out["columns"] if c.get("label")}}
+    called = {**breakdown.called_by_controls(a, locale), **column_labels(a, locale),
+              **{c["name"]: c.get("label") for c in out["columns"] if c.get("label")}}
     english = account_names.names([p.get("label") for p in got["parts"]], locale, "account_name")
     out["parts"] = [{**p, "label": called.get(p["name"]) if "name" in p else english.get(p.get("label"), p.get("label"))} for p in got["parts"]]
     if skip:
