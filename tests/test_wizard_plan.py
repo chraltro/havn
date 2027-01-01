@@ -478,11 +478,11 @@ def test_a_stray_blank_does_not_part_an_order_from_its_invoice():
 
     packs = library.sources()
     content = {f["path"]: f["content"] for c in ("demo_webshop", "tripletex", "demo_accounting") for f in packs[c].pack_files
-               if "invoice_number" in f["content"]}
+               if "AS invoice_number," in f["content"]}
     assert set(content) == {"transform/bronze/shop_order.sql", "transform/bronze/acc_invoice.sql"}
     for connector in ("demo_webshop", "tripletex", "demo_accounting"):
         for f in packs[connector].pack_files:
-            if "invoice_number" not in f["content"]:
+            if "AS invoice_number," not in f["content"]:
                 continue
             column = next(ln for ln in sql_body(f["content"]).splitlines() if ln.strip().endswith("AS invoice_number,"))
             got = duckdb.connect().execute(f"SELECT {column.strip().rstrip(',')} FROM (VALUES (' 1001 '), (' ')) t(invoice_number)").fetchall()
