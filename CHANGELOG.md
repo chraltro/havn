@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.9.6] - 2027-01-01
+
 ### Added
 - When a figure in a meeting report has moved, the report lists the vouchers that moved it, each with its amount in the report, its amount now and the difference. A press opens the voucher. This works for figures that are a sum of vouchers, invoices or orders, and for reports prepared from this version on.
 - The list of odd postings in Tripletex looks for more: customers invoiced twice, the same voucher twice, the same cost
@@ -12,7 +14,8 @@ All notable changes to havn are documented in this file.
   costs, money set aside and forgotten, and one supplier's bill or one customer's invoice that is missing.
 - **Compare two lists** shows why a bank statement and the bank account in the books differ in a month, or any two
   lists with days and amounts: what is missing from each of them and what is in another month, down to the øre.
-  Payments that were joined or split are put together, and so are payouts that a fee was taken off. A press on a line from the books opens the voucher.
+  Payments that were joined or split are put together, and so are payouts that a fee was taken off. A press on a line
+  from the books opens the voucher.
 - **Cash flow for the coming weeks** shows what the bank is likely to hold at the end of each of the next thirteen weeks,
   the week there is least, and what each week is made of. It is counted from the books: open invoices by how late each
   customer usually pays, unpaid bills, VAT and payroll tax on the day they are due, and what is usual for the rest. You can
