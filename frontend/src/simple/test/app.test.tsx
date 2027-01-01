@@ -293,7 +293,7 @@ describe("the first page", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent);
     expect(names("Del og eksporter")).toEqual(["Eksporter"]);
-    expect(names("Kontroller")).toEqual(["Sammenlign to lister"]);
+    expect(names("Kontroller")).toEqual(["Sammenlign to lister", "Likviditet de neste ukene"]);
     // Without an account of its own nobody is kept out of the engineer view, and its link is in sight here, not only in the menu.
     expect(names("Oppsett")).toEqual(["Innstillinger", "Ingeniørvisning for den som bygger"]);
     expect(within(more).getAllByRole("list")).toHaveLength(4);

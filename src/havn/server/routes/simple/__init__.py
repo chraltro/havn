@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from havn.server.routes.simple import (
     answers,
     by_hand,
+    cash,
     dashboards,
     exports,
     home,
@@ -28,6 +29,7 @@ for part in (
     rows,
     morning,
     matching,
+    cash,
     by_hand,
     sources,
     settings,

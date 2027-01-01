@@ -503,6 +503,11 @@ export default function Home() {
                     {t("match.title")}
                   </Link>
                 ),
+                data.sources.length > 0 && (
+                  <Link key="cash" className="sv-textlink" href="/simple/cash">
+                    {t("cash.title")}
+                  </Link>
+                ),
               ],
             },
             {

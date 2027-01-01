@@ -107,3 +107,36 @@ export interface Matching {
     ends: { left?: string; right?: string };
   } | null;
 }
+
+/** A calendar week that is to come, and what it is taken to be made of. */
+export interface CashWeek {
+  start: string;
+  end: string;
+  /** At the end of the week. */
+  balance: number;
+  in: number;
+  out: number;
+  lines: { label: string; how: string; amount: number }[];
+  /** The open invoices that are expected in the week. */
+  invoices: MatchRows;
+}
+
+/** The bank account the next thirteen weeks. Everything but the first two is missing when there is a problem. */
+export interface Cash {
+  problem: "hidden" | "too_many" | "no_books" | "too_short" | null;
+  can_change: boolean;
+  /** The last day money moved in the books, and what the accounts held then. */
+  start: string;
+  balance: number;
+  /** That day is a while ago. */
+  old: boolean;
+  unit: string | null;
+  weeks: CashWeek[];
+  lowest: { balance: number; start: string; end: string; miss: number | null };
+  /** How far off the same count usually was, that many weeks ahead. */
+  misses: { weeks: number; amount: number; times: number }[];
+  /** Invoices that are so late that nobody should count on them. */
+  given_up: MatchRows;
+  /** What somebody has added. */
+  own: { id: string; day: string; amount: number; text: string; created_by: string }[];
+}

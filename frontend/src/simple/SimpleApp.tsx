@@ -14,6 +14,7 @@ import { simple } from "./api";
 import Answer from "./pages/Answer";
 import Answers from "./pages/Answers";
 import Notes from "./pages/Notes";
+import Cash from "./pages/Cash";
 import Matching from "./pages/Matching";
 import Rules from "./pages/Rules";
 import DataUsePage from "./pages/DataUsePage";
@@ -92,6 +93,8 @@ function Page() {
       return <Notes note={route.note} />;
     case "judge":
       return <Judge model={route.model} />;
+    case "cash":
+      return <Cash />;
     case "matching":
       return <Matching left={route.left} right={route.right} month={route.month} />;
     case "mail":

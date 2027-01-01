@@ -16,6 +16,7 @@ from havn.engine.matching.pair import DAYS, Group, Row, apart, match
 from havn.engine.utils import or_without
 from havn.engine.wizard.copy import t
 from havn.engine.wizard.flows.question.result import table_payload
+from havn.engine.wizard.numbers import small_groups
 from havn.engine.wizard.numbers.money import project_currency, symbol
 from havn.engine.wizard.sources.tables import in_words
 from havn.server.deps import DbConnReadOnly, get_project_dir
@@ -56,7 +57,9 @@ def get_matching(request: Request, conn: DbConnReadOnly, left: str = "", right: 
     def ask(sql: str) -> list[list]:
         return or_without([], lambda: fetch(sql, 1_000)["rows"], logger, "A list was left out")
 
-    found = {c.id: c for c in choices(conn, ask)}
+    # A table about people is not opened row by row here either.
+    kept = small_groups.kept_in(conn, get_project_dir(), user)
+    found = {c.id: c for c in choices(conn, ask) if not kept(_split(c.side.table))}
     one, other = _chosen(found, left, right, ask)
     named = _called(list(found.values()), locale)
     out = {"lists": named, "left": one and one.id, "right": other and other.id, "months": [], "month": None,
@@ -86,6 +89,11 @@ def _compared(one: Choice, other: Choice, month: str, named: list[dict], locale:
         return {**out, "result": page.held_together(one, other, fetch)}
     except lists.TooMany:
         return {**out, "problem": "too_many"}
+
+
+def _split(table: str) -> tuple[str, str]:
+    schema, _, name = table.partition(".")
+    return schema, name
 
 
 def _chosen(found: dict[str, Choice], left: str, right: str, ask: Ask) -> tuple[Choice | None, Choice | None]:

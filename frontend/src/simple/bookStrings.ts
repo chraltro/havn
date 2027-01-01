@@ -72,6 +72,99 @@ export const BOOK_STRINGS = {
   "voucher.login": { nb: "Du må være logget inn i {source}.", en: "You need to be logged in to {source}." },
   "voucher.show": { nb: "{value}, vis bilaget", en: "{value}, show the voucher" },
   "foot.check": { nb: "Kontroller", en: "Check" },
+  "cash.title": { nb: "Likviditet de neste ukene", en: "Cash flow for the coming weeks" },
+  "cash.text": {
+    nb: "Hva det er sannsynlig at dere har i banken, uke for uke. Tallene er regnet ut fra regnskapet.",
+    en: "What you are likely to have in the bank, week by week. The numbers are worked out from the books.",
+  },
+  "cash.lowest": {
+    nb: "Det er minst i banken i uken {week}, omtrent {value}.",
+    en: "The bank is at its lowest in the week {week}, about {value}.",
+  },
+  "cash.below": {
+    nb: "Det ser ut til å mangle penger i uken {week}, da saldoen er omtrent {value}.",
+    en: "You look set to run short in the week {week}, with a balance of about {value}.",
+  },
+  "cash.near": {
+    nb: "Beregningen bommer vanligvis med {miss} så langt fram, så det kan også bli minus.",
+    en: "The estimate is usually off by {miss} that far ahead, so it could also go below zero.",
+  },
+  "cash.now": { nb: "{day} var det {value} i banken ifølge regnskapet.", en: "On {day} the books had {value} in the bank." },
+  "cash.old": {
+    nb: "Det er ikke ført noe på bank siden. Ukene regnes fra den dagen.",
+    en: "Nothing has been booked on the bank since. The weeks are counted from that day.",
+  },
+  "cash.balance": { nb: "Saldo på slutten av uken", en: "Balance at the end of the week" },
+  "cash.weeks": { nb: "Uke for uke", en: "Week by week" },
+  "cash.press": { nb: "Trykk på en uke for å se hva den består av.", en: "Press a week to see what it is made of." },
+  "cash.in_out": { nb: "Inn {in}, ut {out}", en: "In {in}, out {out}" },
+  "cash.nothing": { nb: "Det er ikke ventet noe inn eller ut denne uken.", en: "Nothing is expected in or out this week." },
+  "cash.invoices": { nb: "Fakturaer som er ventet betalt", en: "Invoices expected to be paid" },
+  "cash.how": { nb: "Slik er det regnet", en: "How it is worked out" },
+  "cash.how_1": {
+    nb: "Fakturaer dere ikke har fått betalt, er ventet på forfallsdagen pluss de dagene kunden pleier å bruke.",
+    en: "Invoices you are still owed are expected on the due date plus the days that customer usually takes.",
+  },
+  "cash.how_2": {
+    nb: "Resten er regnet etter hva som er vanlig i regnskapet deres, på de dagene det pleier å komme. Trykk på en uke for å se hvordan hver linje er regnet.",
+    en: "The rest follows what is usual in your books, on the days it usually falls. Press a week to see how each line is worked out.",
+  },
+  "cash.how_3": {
+    nb: "Kjøp av utstyr, nye lån og utbytte er ikke med. Det må dere legge til selv.",
+    en: "Buying equipment, new loans and dividends are left out. Those you have to add yourselves.",
+  },
+  "cash.miss": {
+    nb: "Hvor mye bommer den? Vi har prøvd den samme beregningen fra tidligere dager i regnskapet deres, {times} ganger. Halvparten av gangene bommet den med mer enn {value} etter {weeks} uker.",
+    en: "How far off is it? We tried the same estimate from earlier days in your books, {times} times. Half the time it was off by more than {value} after {weeks} weeks.",
+  },
+  "cash.no_miss": {
+    nb: "Regnskapet går ikke langt nok tilbake til å si hvor mye beregningen pleier å bomme.",
+    en: "The books do not go back far enough to say how far off the estimate usually is.",
+  },
+  "cash.given_up": {
+    nb: "Gamle fakturaer som ikke er regnet med: {value}",
+    en: "Old invoices that are not counted on: {value}",
+  },
+  "cash.given_up_text": {
+    nb: "De er mer enn 60 dager over når de var ventet.",
+    en: "They are more than 60 days past when they were expected.",
+  },
+  "cash.own": { nb: "Lagt til av dere", en: "Added by you" },
+  "cash.own_line": { nb: "{day}, lagt til av {who}", en: "{day}, added by {who}" },
+  "cash.add": { nb: "Legg til noe regnskapet ikke vet om", en: "Add something the books do not know of" },
+  "cash.add_help": {
+    nb: "For eksempel et kjøp, et lån eller et tilskudd. Alle som ser siden, ser det.",
+    en: "A purchase, a loan or a grant, for example. Everybody who sees the page sees it.",
+  },
+  "cash.add_text": { nb: "Hva er det?", en: "What is it?" },
+  "cash.add_amount": { nb: "Beløp", en: "Amount" },
+  "cash.add_way": { nb: "Inn eller ut?", en: "In or out?" },
+  "cash.way_out": { nb: "Penger ut", en: "Money out" },
+  "cash.way_in": { nb: "Penger inn", en: "Money in" },
+  "cash.add_day": { nb: "Dag", en: "Day" },
+  "cash.add_do": { nb: "Legg til", en: "Add" },
+  "cash.add_missing": {
+    nb: "Skriv hva det er, et beløp og en dag.",
+    en: "Write what it is, an amount and a day.",
+  },
+  "cash.remove": { nb: "Fjern", en: "Remove" },
+  "cash.remove_named": { nb: "Fjern {name}", en: "Remove {name}" },
+  "cash.hidden": {
+    nb: "Beløpene i regnskapet er skjult for deg, så siden kan ikke vise noe.",
+    en: "The amounts in the books are hidden from you, so the page has nothing to show.",
+  },
+  "cash.too_many": {
+    nb: "Regnskapet er for stort til å regnes ut her.",
+    en: "The books are too large to work this out here.",
+  },
+  "cash.no_books": {
+    nb: "Siden trenger et regnskap der banken er ført. Det er ikke hentet inn ennå.",
+    en: "The page needs books with the bank in them. None have been loaded yet.",
+  },
+  "cash.too_short": {
+    nb: "Regnskapet må gå minst tre måneder tilbake for å si hva som er vanlig.",
+    en: "The books have to go back at least three months to say what is usual.",
+  },
   "match.title": { nb: "Sammenlign to lister", en: "Compare two lists" },
   "match.text": {
     nb: "Se hva som gjør at for eksempel kontoutskriften og bankkontoen i regnskapet ikke er like.",

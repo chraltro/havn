@@ -38,6 +38,7 @@ from havn.server.routes.simple.answers import as_asked, line_of, page_of
 from havn.server.routes.simple.base import (
     answer_or_404,
     as_json,
+    books_kept_back,
     locale_of,
     metrics_here,
     over_time_of,
@@ -270,19 +271,10 @@ def _reader(conn, user: dict, locale: str, limit: int = vouchers.MOST_POSTINGS) 
     return read
 
 
-def _books_kept_back(conn, user: dict) -> bool:
-    """The ledger can be a table about people.
-
-    Then its rows are opened from a figure or not at all, as groups are counted there.
-    """
-    schema, _, table = vouchers.POSTINGS.partition(".")
-    return small_groups.kept_in(conn, get_project_dir(), user)((schema, table))
-
-
 def leads_to_vouchers(conn, got: dict, user: dict, locale: str) -> list[str]:
     """The columns of ``got`` whose values open a voucher for this reader."""
     seen = [c for c in got["columns"] if c not in set(got.get("masked") or [])]
-    if not {c.lower() for c in seen} & {vouchers.VOUCHER, vouchers.INVOICE} or _books_kept_back(conn, user):
+    if not {c.lower() for c in seen} & {vouchers.VOUCHER, vouchers.INVOICE} or books_kept_back(conn, user):
         return []
     own, read = vouchers.of_source(get_project_dir()), _reader(conn, user, locale)
     return or_without([], lambda: vouchers.leads(seen, warehouse.source_columns(conn), own, read),
@@ -302,7 +294,7 @@ def get_vouchers(request: Request, conn: DbConnReadOnly, by: str, value: str) ->
     own = vouchers.of_source(get_project_dir())
     found = (
         None
-        if _books_kept_back(conn, user)
+        if books_kept_back(conn, user)
         else vouchers.find(by, value, warehouse.source_columns(conn), own, _reader(conn, user, locale))
     )
     if found is None:

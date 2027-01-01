@@ -34,6 +34,7 @@ export type Route =
   | { page: "notes"; note: string | null }
   | { page: "judge"; model: string | null }
   /** Two lists of the same money held against each other. */
+  | { page: "cash" }
   | { page: "matching"; left: string; right: string; month: string }
   /** The mail account e-mail is sent from. */
   | { page: "mail" }
@@ -85,6 +86,7 @@ export function matchRoute(pathname: string, search = ""): Route {
     const [left, right, month] = ["left", "right", "month"].map((k) => asked.get(k) ?? "");
     return { page: "matching", left, right, month };
   }
+  if (parts.length === 1 && parts[0] === "cash") return { page: "cash" };
   if (parts.length === 1 && parts[0] === "mail") return { page: "mail" };
   if (parts.length === 1 && parts[0] === "share") {
     const asked = new URLSearchParams(search);

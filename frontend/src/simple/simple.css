@@ -485,6 +485,8 @@ label.sv-option .sv-option-text { grid-column: 2; }
 
 .sv-field { margin-top: var(--sv-6); }
 .sv-field label { display: block; margin-bottom: var(--sv-1); font-weight: 500; }
+.sv-field .sv-day { margin-top: var(--sv-1); }
+.sv-field .sv-day > span { left: calc(var(--sv-3) + 1px); font-size: 1rem; font-weight: 400; }
 .sv-field + .sv-btn { margin-top: var(--sv-4); }
 .sv-field .sv-small { margin-bottom: var(--sv-2); }
 .sv-optional { font-weight: 400; color: var(--sv-soft); }

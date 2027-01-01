@@ -1,7 +1,7 @@
 import { request as asked, signedFetch, StatusError } from "../api";
 import type { Brand } from "../charts/brand";
 import type { ModelChoice } from "../api/types/files";
-import type { Matching } from "./sourceTypes";
+import type { Cash, Matching } from "./sourceTypes";
 import type { Looks, SavedLook } from "../looks/CompanyBrand";
 import type {
   MailAccount,
@@ -214,6 +214,11 @@ export const simple = {
     request<Notes>(noteAt(whose, note, locale), { ...body(change), method: "PUT", accept: [400, 404] }),
   removeNote: (whose: Whose, note: string, locale: Locale) =>
     request<Notes>(noteAt(whose, note, locale), { method: "DELETE", accept: [404] }),
+  cash: (locale: Locale) => request<Cash>(`/simple/cash?${lang(locale)}`),
+  addCashLine: (line: { day: string; amount: number; text: string }, locale: Locale) =>
+    request<Cash>(`/simple/cash/lines?${lang(locale)}`, { ...body(line), accept: [400] }),
+  removeCashLine: (id: string, locale: Locale) =>
+    request<Cash>(`/simple/cash/lines/${encodeURIComponent(id)}?${lang(locale)}`, { method: "DELETE" }),
   matching: (locale: Locale, left: string, right: string, month: string) =>
     request<Matching>(`/simple/matching?${new URLSearchParams({ locale, left, right, month })}`, { accept: [400] }),
   rules: (locale: Locale) => request<Rules>(`/simple/rules?${lang(locale)}`),

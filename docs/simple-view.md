@@ -1529,6 +1529,36 @@ last are remembered in their browser.
 Two lines for the same thing with different amounts, such as a payout where the fee is taken off, are not put
 together. Both are shown as missing.
 
+## Cash flow for the coming weeks
+
+**Cash flow for the coming weeks**, under **More in havn** on the front page, says what the bank is likely to hold at
+the end of each of the next thirteen weeks. It opens with the week there is least, and warns when that is below zero
+or close enough to it that the usual miss could take it there. A press on a week shows what it is made of and how each
+part was counted.
+
+The page needs a ledger with the bank accounts (1900 to 1949) and at least three months of it. It counts from the
+last day money moved in the books, like this:
+
+- **Invoices you are owed** are expected on the due date plus the days that customer usually takes. One that is more
+  than 60 days past that is not counted on, and is listed at the foot of the page.
+- **Bills in the books** that are not paid are expected after the days you usually take.
+- **VAT and payroll tax** are what has built up in the books, on the day it is due, when that is how you have paid it.
+- **Everything else**, and what usually comes on top of the invoices and bills, follows the last year: the average of
+  the months and the same month last year, half of each. Wages follow the same month last year and how they have changed
+  since. What is paid every other month or every quarter is expected that often. With less than a year of books, the
+  last three or six months are used.
+
+Money is not expected on weekends and Norwegian public holidays. Buying equipment, new loans, dividends and other
+movements with the owners happen once, and are not expected again. Add those you know of with **Add something the books
+do not know of**. It takes the right to change answers, and everybody who sees the page sees it.
+
+The page also says how far off it usually is. havn runs the same count from earlier days in your own books, holds it
+against what came, and shows the miss that half the tries were above. What happens once is left out of that, so a
+large purchase nobody has added comes in addition.
+
+No language model is used, and nothing is changed in the books. Somebody who may not see the amounts in the ledger sees
+nothing here, and a customer's name that is hidden is left out.
+
 ## Exports
 
 An export takes data out: an Excel file, a PDF, a CSV file, a picture, a web

@@ -29,7 +29,7 @@ from havn.engine.wizard.flows.question.result import headline_payload, table_pay
 from havn.engine.wizard.flows.question.shared import json_value
 from havn.engine.wizard.library import same_content
 from havn.engine.wizard.meetings import morning_mail
-from havn.engine.wizard.numbers import money, shown_period, similar_names
+from havn.engine.wizard.numbers import money, shown_period, similar_names, small_groups, vouchers
 from havn.engine.wizard.plans import definitions
 from havn.engine.wizard.plans.by_fields import query_of
 from havn.engine.wizard.plans.plan import column_labels, table_refs
@@ -164,6 +164,15 @@ def sources_here(conn) -> Any:
     from havn.engine.wizard.plans.parts import sources_now
 
     return sources_now(conn, get_project_dir(), get_config())
+
+
+def books_kept_back(conn, user: dict) -> bool:
+    """The ledger can be a table about people.
+
+    Then its rows are opened from a figure or not at all, as groups are counted there.
+    """
+    schema, _, table = vouchers.POSTINGS.partition(".")
+    return small_groups.kept_in(conn, get_project_dir(), user)((schema, table))
 
 
 def has_all(user: dict, *permissions: str) -> bool:
