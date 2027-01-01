@@ -69,6 +69,45 @@ jobs:
           files=$(find tests -name 'test_*.py' | sort | awk -v part="$PART" 'NR % 4 == part')
           pytest $files -n auto
 
+  # The same tests with the clock set ahead, for a claude/ branch alone. On
+  # 1 January 2027 three tests that took it for December stopped a release. What
+  # a new month, quarter or year breaks is to be seen here long before it comes.
+  ahead:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/claude/')
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        date: ["2027-02-01 09:00:00", "2028-02-29 12:00:00", "2027-03-31 22:30:00"]
+        part: [0, 1, 2, 3]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm install && npm run build
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -e ".[dev]" && sudo apt-get install -y faketime
+
+      - name: Run tests
+        env:
+          PART: ${{ matrix.part }}
+          DATE: ${{ matrix.date }}
+        run: |
+          files=$(find tests -name 'test_*.py' | sort | awk -v part="$PART" 'NR % 4 == part')
+          faketime "$DATE" pytest $files -n auto
+
   python-lint:
     runs-on: ubuntu-latest
     steps:
