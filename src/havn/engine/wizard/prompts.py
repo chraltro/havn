@@ -513,9 +513,9 @@ Rules the plan must follow:
     right the table they look in, with the column on each side as it is there. normalise is what your join does
     to both keys: "trim", "lower", or one of "day", "week", "month", "quarter", "year" for dates. left_amount and
     right_amount are SQL expressions for a row's amount, or null. rows and finds complete the sentence
-    "1 040 of 1 055 <rows> found <finds>", such as "orders" and "a customer in the books". Clean keys typed by hand with
-    trim and lower, the same way in every model, and never change one into another on a guess, such as a letter O into a 0:
-    a row that finds no partner stays without one, which the link tells, and is kept when the number needs it.
+    "1 040 of 1 055 <rows> found <finds>", such as "orders" and "a customer in the books". Clean the keys (trim,
+    lower) in your join when names are typed by hand, the same way in every model. Keep rows that find no partner when
+    the number needs them, and never mend a key on a guess, such as a letter O into a 0: the link tells of it.
 13. A list of groups, such as age groups or size groups, is written in one silver model, with a number, a name and the
     bounds of each group. The models that sort rows into groups or show the empty ones join to it on the bounds or the
     number. Never type a group's name in two models, and never join on such a name.

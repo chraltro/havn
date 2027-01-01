@@ -1128,6 +1128,7 @@ class TestChange:
     ("Cancelled orders are not counted.", False),
     ("Returnerte varer er ikke tatt med.", False),
     ("Adds up the amounts per customer.", False),
+    ("Hvem som førte timene er skjult for alle, så bare ansattnummeret brukes.", False),
     ("Returned goods are not counted, and the wages are not in the data.", True),
 ])
 def test_only_a_sentence_that_may_say_something_is_lacking_is_read_again(sentence, may):

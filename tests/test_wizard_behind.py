@@ -240,3 +240,17 @@ def test_a_number_of_the_whole_group_is_told_from_one_made_of_its_rows(db, measu
     # One row says nothing by itself. The other groups do.
     assert told("Bodø") is belongs
     assert told("Hamar", masked=["size"]) is False
+
+
+@pytest.mark.parametrize("times", [2, 500])
+def test_rows_of_several_kinds_in_one_column_say_what_the_number_is_made_of(times):
+    """Also where there are more rows than are shown at once, and the first of them are all of one kind."""
+    conn = duckdb.connect()
+    conn.execute(f"""CREATE TABLE r AS SELECT d, what, amount, 'j' || i AS job FROM range({times}) t(i), (VALUES
+        (DATE '2026-03-09', 'Invoice', 900.0), (DATE '2026-03-02', 'Hours', -300.5),
+        (DATE '2026-03-01', 'Materials', -20.0)) v(d, what, amount)""")
+    a = {"drill": {"sql": "SELECT * FROM r", "measure_column": "amount", "aggregate": "sum", "params": []}}
+    got = rows_behind.read(lambda sql, **how: answers.read_rows(conn, sql, {"role": "admin"}, **how), a, {}, "en")
+    assert got["truncated"] is (times > 2) and float(got["value"]) == 579.5 * times
+    assert got["parts"] == [{"label": "Invoice", "value": 900.0 * times}, {"label": "Hours", "value": -300.5 * times},
+                            {"label": "Materials", "value": -20.0 * times}]

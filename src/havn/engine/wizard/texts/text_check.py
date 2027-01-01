@@ -130,7 +130,7 @@ def verdicts(ask: Ask, sentences: list[Sentence], every: list[Figure], *, limits
 #: Words a sentence needs to say that something is not there. One without them needs no second reader for it.
 _LACKING = re.compile(
     r"\b(lack\w*|missing|absent|unavailable|unknown|unclear|nowhere|leaves? out|omit\w*|no|without|not|cannot|never"
-    r"|nothing|none|neither|\w+n't|mangler|uten|ukjent\w*|utela\w*|ikke|ingen|aldri|intet|hverken|verken|skjult\w*)\b",
+    r"|nothing|none|neither|\w+n't|mangler|uten|ukjent\w*|utela\w*|ikke|ingen|aldri|intet|hverken|verken)\b",
     re.IGNORECASE)
 #: What is said of rows that were not counted, which is no claim about the data.
 _NOT_COUNTED = re.compile(
