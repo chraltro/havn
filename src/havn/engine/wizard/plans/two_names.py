@@ -74,11 +74,13 @@ def found(conn, spec: Any, metrics: dict, sources: SourceMap) -> str | None:
     tables = {p: {relation for relation, _ in sources.origins(model, p)} for p in parts}
     if len(parts) < 2 or len(set().union(*tables.values())) < 2:
         return None
+    from havn.engine.wizard.plans.reconcile import values
+
     sums = ", ".join(f"SUM(abs({quote_identifier(p)}))" for p in parts)
     for column in spec.dimensions:
         name = quote_identifier(column)
-        rows = conn.execute(f"SELECT {name}, {sums} FROM {first.model} WHERE typeof({name}) = 'VARCHAR' "
-                            f"GROUP BY 1 LIMIT {MOST + 1}").fetchall()
+        rows = values(conn, f"SELECT {name}, {sums} FROM {first.model} WHERE typeof({name}) = 'VARCHAR' "
+                            f"GROUP BY 1 LIMIT {MOST + 1}")
         if len(rows) <= MOST and (lacks := _split_in_two(rows, parts, tables)):
             return SAID.format(column=column, parts=", ".join(p for p in parts if p in lacks))
     return None

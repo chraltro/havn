@@ -261,7 +261,8 @@ class TestPlaybooks:
         for pb in library.playbooks().values():
             assert pb.plan["title"]["nb"] and pb.plan["title"]["en"]
             assert pb.examples["nb"] and pb.examples["en"]
-            assert all(c["strict"] for c in pb.plan["controls"])
+            assert any(c["strict"] for c in pb.plan["controls"])
+            assert all(c["strict"] or c["means"]["nb"] and c["means"]["en"] for c in pb.plan["controls"]), "it says what the difference is"
 
     @pytest.mark.parametrize("pb_id", ["revenue_per_customer_month", "revenue_per_month", "outstanding_per_customer"])
     def test_builds_and_the_control_matches(self, demo, pb_id):

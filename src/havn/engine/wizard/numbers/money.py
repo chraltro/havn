@@ -199,8 +199,9 @@ def of_rows(columns: list[str], types: list[str], project_dir: Path | None) -> d
 
 
 def named(label: str, unit: str | None) -> str:
-    """"Budget (kr)" beside "10 697 kr" says it twice."""
-    return label.removesuffix(f"({unit})").strip() or label if unit else label
+    """"Budget (kr)" beside "10 697 kr" says it twice, and so does "Hours (h)" beside "16 hours"."""
+    said = re.search(r"\s*\(([^()]+)\)$", label) if unit else None
+    return label[:said.start()].strip() or label if said and str(unit).lower().startswith(said[1].lower()) else label
 
 
 #: Below zero, one of these is a loss. A cost that has fallen is not, and a margin is of what is sold.

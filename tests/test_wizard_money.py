@@ -63,6 +63,7 @@ def test_the_currency_stands_after_an_amount_and_pieces_after_what_was_sold():
     assert money.units(answer, metrics, "nb", "EUR")["sales"] == "EUR"
     assert money.units(answer, metrics, "nb", None)["sales"] is None, "no currency is better than a wrong one"
     assert money.named("Salg (kr)", "kr") == "Salg" and money.named("Salg (kr)", None) == "Salg (kr)"
+    assert money.named("Timer (t)", "timer") == "Timer" and money.named("Salg (i butikk)", "kr") == "Salg (i butikk)"
 
 
 @pytest.mark.parametrize("measure, name, label, bad", [

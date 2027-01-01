@@ -1,0 +1,35 @@
+"""What a control that does not agree, and hides nothing, says: how much, in which periods, and what it means.
+
+Two records of the same thing can both be right. Sales booked with no invoice
+behind them are in the ledger and in no list of invoices, so sales by invoice
+are as the invoices have them, and the reader is told what the books have more.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from havn.engine.wizard.copy import pick, t
+from havn.engine.wizard.numbers.coverage import named
+from havn.engine.wizard.plans import by_period
+
+#: As many periods as are named.
+MOST_NAMED = 3
+_IN = {"nb": "Forskjellen er i {periods}.", "en": "The difference is in {periods}."}
+_AND = {"nb": " og ", "en": " and "}
+
+
+def said(conn, control: dict, metric: Any, grain: str | None, same: Any, **numbers: dict) -> dict[str, str]:
+    """The sentences, per language. ``numbers`` are those of ``check.warn_both``, in every language."""
+    found = None if control.get("newest") else by_period.of_control(conn, str(control["sql"]), metric, grain, same)
+    days = list(found["differs"]) if found else []
+    out = {}
+    for locale in _IN:
+        lines = [t("check.warn_both", locale, **{k: pick(v, locale) for k, v in numbers.items()})]
+        if days and grain and len(days) <= MOST_NAMED:
+            names = [named(date.fromisoformat(d), grain, locale) for d in days]
+            lines.append(_IN[locale].format(periods=_AND[locale].join([", ".join(names[:-1]), names[-1]] if names[1:] else names)))
+        lines.append(str(pick(control.get("means"), locale) or ""))
+        out[locale] = " ".join(x for x in lines if x)
+    return out

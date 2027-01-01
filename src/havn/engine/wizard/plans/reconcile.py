@@ -61,7 +61,7 @@ from havn.engine.wizard.copy import pick
 from havn.engine.wizard.numbers import breakdown, compare, due_dates, past_balances
 from havn.engine.wizard.numbers.compare import by_its_weeks, periods
 from havn.engine.wizard.numbers.figures import say_period
-from havn.engine.wizard.plans import by_period, two_names
+from havn.engine.wizard.plans import by_period, two_names, what_differs
 from havn.engine.wizard.plans.fixed_dates import of_another_time, out_of_step
 from havn.engine.wizard.plans.parts import aggregates, columns_in, cover, expression, is_ratio, share_of
 from havn.engine.wizard.plans.plan import LINK_PERIODS, bounds, column_labels, table_refs, unit
@@ -321,8 +321,10 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
                 # An answer that was made with such a control says nothing by it, rather than that a right number is wrong.
                 continue
             far = abs(diff) > FAR_OFF * abs(value or Decimal(0))
-            checks.append(_check(cid, clabel, "fail" if strict or far or apart else "warn",
-                                 _t("check.warn_both", difference=_f(diff), left=_f(total), right=_f(value)),
+            refused = strict or far or apart
+            said = what_differs.said(conn, control, part, None if refused else spec.grain, same_amount,
+                                     difference=_f(diff), left=_f(total), right=_f(value))
+            checks.append(_check(cid, clabel, "fail" if refused else "warn", said,
                                  f"{'the part ' + str(control['of']) if control.get('of') else 'the metric'}"
                                  f"'s grand total differs from control {control.get('id')}"
                                  + (", which is not of the time the answer is of: it takes every date, or what is left on a bill today. Work it out for "

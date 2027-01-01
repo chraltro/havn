@@ -150,7 +150,8 @@ def called(answer: dict, locale: str, metrics: dict | None = None, *, counts: st
         return None
     name = money.named(label, counts)
     if (counts or "").strip():
-        return None if said_in(title, name) else mid(on_average(name, locale))
+        twice = name.casefold() == str(counts).strip().casefold()
+        return None if twice or said_in(title, name) else mid(on_average(name, locale))
     if money.amount_column(name, None):
         # A title that names several numbers does not say which one this is.
         return None if len(named) == 1 and said_in(title, name) else mid(name)

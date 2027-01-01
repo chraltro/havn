@@ -96,9 +96,18 @@ plan:
     measure_column: amount_ex_vat
     aggregate: sum
   controls:
+    - id: invoiced
+      label:
+        nb: Fakturaer og kreditnotaer uten mva
+        en: Invoices and credit notes excluding VAT
+      sql: SELECT SUM(amount_ex_vat) AS value FROM bronze.acc_invoice
+      strict: true
     - id: ledger_revenue
       label:
         nb: Salgsinntekter i hovedboken (konto 3000 til 3999)
         en: Sales revenue in the general ledger (accounts 3000 to 3999)
       sql: SELECT -SUM(amount) AS value FROM bronze.acc_ledger_posting WHERE account_number BETWEEN 3000 AND 3999
-      strict: true
+      strict: false
+      means:
+        nb: Regnskapet har da salg som er ført uten faktura, eller fakturaer som ikke er bokført. Svaret følger fakturaene.
+        en: The books then have sales with no invoice, or invoices that are not posted. The answer goes by the invoices.
