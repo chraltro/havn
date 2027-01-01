@@ -541,7 +541,8 @@ def prepare_report(report_id: str, body: Prepare, request: Request, conn: DbConn
         raise HTTPException(409, "The report has already been prepared")
     locale = locale_of(request)
     if failed := not_loaded.sources(conn, get_project_dir(), report, locale):
-        raise HTTPException(409, f"{', '.join(s['label'] for s in failed)} could not be loaded the last time")
+        names = ", ".join(s["label"] for s in failed)
+        raise HTTPException(409, f"{names} was not loaded the last time")
     shown = meeting.content(conn, get_project_dir(), report, metrics_here(), user, locale)
     if meeting.digest(shown) != body.digest:
         raise HTTPException(409, "The figures have changed since you opened the report")

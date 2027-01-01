@@ -135,6 +135,7 @@ export const SENTENCES: [RegExp, string][] = [
     /^The report has been prepared, and cannot be changed until it is opened again$/,
     "Rapporten er ferdigstilt. Åpne den igjen for å endre den.",
   ],
+  [/^(.+) was not loaded the last time$/, "$1 ble ikke hentet sist. Hent dataene på nytt først."],
   [/^The report has already been prepared$/, "Rapporten er allerede ferdigstilt."],
   [/^The figures have changed since you opened the report$/, "Tallene er endret siden du åpnet rapporten. Se over den igjen."],
   [/^The report has never been prepared$/, "Rapporten er ikke ferdigstilt ennå."],
