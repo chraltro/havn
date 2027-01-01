@@ -5932,6 +5932,12 @@
 <td>read</td>
 <td>Coding agents that are installed on the server</td>
 </tr>
+<tr>
+<td>GET</td>
+<td><code>/api/agents/models</code></td>
+<td>read</td>
+<td>The models Claude Code on the server says it has: <code>{"claude": [{"id", "name", "older"}]}</code>. An empty <code>id</code> is its own choice</td>
+</tr>
 </tbody>
 </table>
 <p>The WebSocket <code>/ws/agent</code> is the agent in the side panel. Send <code>{"type": "start", "agent": "claude"}</code>, then <code>{"type": "message", "message": "..."}</code>. The answers have the type <code>ready</code>, <code>chunk</code>, <code>done</code> or <code>error</code>.</p>
