@@ -133,10 +133,25 @@ def test_a_hidden_name_is_shown_to_those_who_may_see_it_and_not_kept_as_a_reason
 
 
 def test_rows_the_model_may_not_see_are_not_sent(shop, provider):  # noqa: F811
-    visible(shop, flag_id=True)
+    visible(shop, flag_id=True, kind=True, day=True, about=True, amount=True)
     provider["p"] = Scripted()
     step = look(shop)
     assert "may not see the rows" in json.dumps(step) and not provider["p"].calls
+
+
+def test_rows_are_told_apart_when_what_names_them_is_hidden(shop, provider):  # noqa: F811
+    visible(shop, ["flag_id", "about"], flag_id=True, about=True)
+
+    def write(payload):
+        sent = json.dumps(payload["rows"])
+        assert "Wages" not in sent and "flag_id" not in sent and len(payload["rows"]) == 3
+        [row] = [r["id"] for r in payload["rows"] if str(r["day"]).startswith("2026")]
+        return {"rows": [{"id": row, "answer": "ask", "text": "950.00 is missing in June 2026.", "lookup": None}]}
+
+    provider["p"] = Scripted(look_through_rows=[write])
+    look(shop)
+    rows = by_flag(shop.get(ODD).json())
+    assert rows["b"]["advice"]["answer"] == "ask" and rows["a"]["advice"] is None
 
 
 def test_one_who_sees_less_gets_the_rows_without_the_texts(shop, provider):  # noqa: F811
