@@ -641,10 +641,11 @@ describe("the way to the engineer view", () => {
       expect(tile.getAttribute("href")).toBe(`${AT_ENGINEER}?widget=${x.id}`);
     }
     const tile = within(await tools(user, first.title)).getByRole("link", { name: `Rediger ${first.title} i ingeniørvisningen` });
-    // An ordinary link: the other view is another application, and "/" opens it from then on.
+    // An ordinary link: the other view is another application, and "/" opens it as long as the tab is open.
     document.addEventListener("click", (e) => e.preventDefault(), { once: true });
     await user.click(tile);
-    expect(localStorage.getItem("havn_view")).toBe("engineer");
+    expect(sessionStorage.getItem("havn_view")).toBe("engineer");
+    sessionStorage.clear();
   });
 
   it("is in English too", async () => {

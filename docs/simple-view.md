@@ -19,7 +19,7 @@ It is off by default.
 # project.yml
 simple_view:
   enabled: true
-  default_view: simple      # simple | engineer: where "/" sends a browser with no stored choice
+  default_view: simple      # simple | engineer: where "/" opens
   locale: en                # en | nb
 ```
 
@@ -33,7 +33,7 @@ never runs on its own. Schedules follow the workspace's timezone.
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `simple_view.enabled` | `false` | Off: `/simple` says it is turned off, and its API answers 404 |
-| `simple_view.default_view` | `engineer` | Where `/` goes until the user picks a view |
+| `simple_view.default_view` | `engineer` | Where `/` goes. Somebody who goes to the simple view gets it from then on. The engineer view lasts as long as the tab, and the next visit opens what is set here |
 | `simple_view.locale` | `en` | Language until somebody picks their own: `en` or `nb` |
 | `simple_view.showcase` | `false` | On, for showing havn to others: the sample company and the sample webshop are not offered as sources, and a source read from a stand-in server (`HAVN_TRIPLETEX_URL`) is not marked "Test server" |
 

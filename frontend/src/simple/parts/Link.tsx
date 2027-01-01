@@ -5,7 +5,7 @@ import { navigate, readAhead } from "../route";
 /**
  * A link inside the simple view moves without a page load. The engineer view
  * is a different application: that link is an ordinary one, and following it
- * makes it the view "/" opens from then on.
+ * makes it the view "/" opens for as long as the tab is open.
  */
 export default function Link({ href, onClick, state, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { href: string; state?: unknown }) {
   const click = (e: MouseEvent<HTMLAnchorElement>) => {

@@ -1014,8 +1014,8 @@ describe("message", () => {
     const link = screen.getByRole("link");
     document.body.addEventListener("click", (e) => e.preventDefault(), { once: true });
     await user.click(link);
-    expect(localStorage.getItem("havn_view")).toBe("engineer");
-    localStorage.clear();
+    expect(sessionStorage.getItem("havn_view")).toBe("engineer");
+    sessionStorage.clear();
   });
 });
 

@@ -3,7 +3,7 @@
  * the simple view. Kept apart from SimpleApp so neither downloads it.
  */
 import { request } from "../api";
-import { safeGetItem, safeSetItem } from "../safeStorage";
+import { safeGetItem, safeSetItem, tabGetItem, tabSetItem } from "../safeStorage";
 
 export interface SimpleConfig {
   enabled: boolean;
@@ -30,8 +30,14 @@ export function simpleConfig(): Promise<SimpleConfig> {
   return config;
 }
 
+/**
+ * Keeps which view somebody went to. The simple view is kept in the browser.
+ * The engineer view lasts as long as the tab: a look into it does not change
+ * what the project opens with the next time.
+ */
 export function rememberView(view: "simple" | "engineer") {
-  safeSetItem(VIEW_KEY, view);
+  tabSetItem(VIEW_KEY, view === "engineer" ? view : null);
+  safeSetItem(VIEW_KEY, view === "simple" ? view : null);
 }
 
 /** Whether the account is locked to the simple view. "true" typed as text counts, as it does on the server. */
@@ -49,8 +55,8 @@ const CONFIG_WAIT_MS = 1500;
  */
 export async function opensSimple(pathname: string, load = simpleConfig): Promise<boolean> {
   if (pathname !== "/") return false;
+  if (tabGetItem(VIEW_KEY) === "engineer") return false;
   const stored = safeGetItem(VIEW_KEY);
-  if (stored && stored !== "simple") return false;
   const got = await Promise.race([
     load().catch(() => null),
     new Promise<null>((resolve) => setTimeout(() => resolve(null), CONFIG_WAIT_MS)),
