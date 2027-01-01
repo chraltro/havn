@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import time
 
 import pytest
 
 from havn.engine.masking import create_policy
+from havn.engine.wizard.meetings import meeting
 from tests.test_simple_api import SLUG, h, serve, world  # noqa: F401 - fixture
 
 MONTH = "month:2026-11"
@@ -68,7 +70,6 @@ def test_a_new_report_is_in_the_name_of_the_company_the_books_belong_to(c, team)
 
 
 def test_a_new_report_starts_from_the_last_closed_month(c, team):
-    from havn.engine.wizard.meetings import meeting
     from havn.engine.wizard.numbers import periods
 
     body = c.get("/api/simple/reports/new", headers=h(team, "ed")).json()
@@ -143,11 +144,13 @@ def test_the_shared_page_allows_nothing_from_elsewhere(c, team):
     assert "shop" not in r.text
 
 
-def test_a_schedule_writes_a_job_and_its_draft_is_on_the_first_page(c, team):
+def test_a_schedule_writes_a_job_and_its_draft_is_on_the_first_page(c, team, monkeypatch):
     from havn.engine.orchestration import execute_job, find_job, resolve_execution_plan
     from havn.engine.transform.discovery import build_dag, discover_all_models
     from havn.server.deps import get_config, get_shared_conn
 
+    # The month that closed last is MONTH.
+    monkeypatch.setattr(meeting, "workspace_today", lambda config: dt.date(2026, 12, 10))
     ed = h(team, "ed")
     project = team["project"]
     rid = make(c, ed, title="Monthly")

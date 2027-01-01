@@ -79,7 +79,15 @@ def test_a_budget_does_not_make_the_data_reach_further(conn):
     assert alone.whole(D(2026, 1, 1), D(2027, 1, 1))
 
 
-def test_an_answer_names_what_is_not_whole_and_compares_with_nothing_before_it(conn):
+class InDecember(dt.date):
+    @classmethod
+    def today(cls):
+        return cls(2026, 12, 15)
+
+
+def test_an_answer_names_what_is_not_whole_and_compares_with_nothing_before_it(conn, monkeypatch):
+    # The quarter the data ends in is still running. Once it is over, it is named as well.
+    monkeypatch.setattr(answers, "date", InDecember)
     a = answer("sold", "sold_then", "growth", grain="quarter")
     got = answers.read_rows(conn, answers.answer_sql(a, METRICS), USER)
     head = answers.headline(conn, a, METRICS, USER, got, "nb")
