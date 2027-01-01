@@ -351,8 +351,8 @@ class _Check:
             missing = [m for m in spec.metrics if m not in self.metrics]
             self.fail_all("plan_answer", (f"answer.spec names metric {m}, which is not in this plan." for m in missing))
             if spec.filters or spec.start or spec.end:
-                self.fail("plan_answer", "answer.spec must have no filters and null start and end; "
-                                         "filter in the models instead.")
+                self.fail("plan_answer", "answer.spec must have no filters and null start and end: a period with a date "
+                                         "is spec.grain and answer.period, and anything else is filtered in the models.")
             if spec.metrics and not missing:
                 self.fail_all("plan_answer", (f"answer.spec: {p}" for p in validate_spec(spec, self.metrics)))
         except SpecError as e:

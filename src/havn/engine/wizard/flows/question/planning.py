@@ -16,6 +16,7 @@ from havn.engine import descriptions
 from havn.engine.wizard import jobs, notes, prompts, rules, warehouse
 from havn.engine.wizard.config import load_wizard_config
 from havn.engine.wizard.flows import Ctx, WizardProblem
+from havn.engine.wizard.flows.question import writing
 from havn.engine.wizard.flows.question.files import files_of_build, unconfirmed_files, used_elsewhere
 from havn.engine.wizard.flows.question.shared import (
     MAX_MODELS_DESCRIBED,
@@ -37,6 +38,7 @@ from havn.engine.wizard.numbers import due_dates, hidden, missing_budget, shown_
 from havn.engine.wizard.plans import changes, lookup, plan_check, splitting
 from havn.engine.wizard.plans import plan as plans
 from havn.engine.wizard.plans.fixed_dates import problems
+from havn.engine.wizard.plans.shared_controls import shared_controls
 from havn.engine.wizard.texts import text_check
 
 
@@ -216,7 +218,9 @@ def ask_for_plan(ctx: Ctx, purpose: str, payload: dict, pctx: plans.PlanContext,
             return raw, plan_check.check_plan(looks, plan_context(ctx, columns_by_relation(ctx), playbook=ctx.data.get("plan_source") == "playbook"))
         if not change:
             raw = plans.keep_range(raw, before)
-        raw = plans.with_links(plan_check.without_unread_controls(free_names(ctx, plans.tidy(raw, ctx.rt.project_dir), pctx), pctx), pctx, ctx.locale)
+        raw = free_names(ctx, plans.tidy(raw, ctx.rt.project_dir), pctx)
+        raw = shared_controls(plan_check.without_unread_controls(raw, pctx))
+        raw = plans.with_links(raw, pctx, ctx.locale)
     except InvalidModelOutput as e:
         # What fits together so far is what the next one goes on from.
         whole = raw if raw.get("files") and raw.get("answer") else before if purpose == "repair_plan" and not change else {}
@@ -318,10 +322,10 @@ def free_names(ctx: Ctx, plan: dict, pctx: plans.PlanContext) -> dict:
 
 def _until_it_holds(ctx: Ctx, handle: jobs.JobHandle, purpose: str, payload: dict, pctx: plans.PlanContext) -> dict:
     """A plan that passes the static checks, as the model wrote it. PlanFailed after the last repair."""
-    handle.task("plan", "running")
+    handle.task("plan", "running", ctx.t("writing.thinking"))
     raw, found = ask_for_plan(ctx, purpose, payload, pctx)
     _note_refused(ctx, "plan", found)
-    handle.task("plan", "done")
+    handle.task("plan", "done", writing.written(ctx, raw))
     handle.task("plan_check", "running")
     rounds, earlier = load_wizard_config(ctx.rt.config()).max_repair_rounds, []
     base = {k: v for k, v in payload.items() if k != "change"}

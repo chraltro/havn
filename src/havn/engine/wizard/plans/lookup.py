@@ -68,7 +68,7 @@ _WITHHELD = {
     "not_data": "Not run: only the company's own tables can be read, never settings, files or havn's own tables.",
 }
 #: Narrower than the gate's own: ``[2025, 2026]`` in a plan is a list.
-_STAND_IN_RE = re.compile(r"\[[^\W\d][^\[\],'\"]* \d+\]")
+STAND_IN_RE = re.compile(r"\[[^\W\d][^\[\],'\"]* \d+\]")
 _NO_STAND_INS = ("a stand-in such as [customer_name 1] is only a label for a value you may not see: it cannot stand in SQL, in a "
                  "text or in an alternative")
 
@@ -117,7 +117,7 @@ def ask(ctx: Ctx, call: Callable[..., dict], purpose: str, system: str, payload:
         out = call(ctx, purpose, system, known, schema, "builder", columns=columns)
         wanted = [w for w in out.pop("lookups", None) or [] if w.get("sql") or w.get("about")]
         if not wanted or any(out.get(k) for k in ("files", "findings", "rows")):
-            if not text and _STAND_IN_RE.search(json.dumps(out, ensure_ascii=False)):
+            if not text and STAND_IN_RE.search(json.dumps(out, ensure_ascii=False)):
                 raise InvalidModelOutput("", [_NO_STAND_INS])
             return out
         if not may:
@@ -140,7 +140,7 @@ def _tell(ctx: Ctx, purpose: str, wanted: list[dict]) -> None:
         return
     ctx.handle.check()
     what = "; ".join(dict.fromkeys(str(w["why"]).strip().rstrip(".") for w in wanted))
-    text = ctx.t("lookup.now") if _STAND_IN_RE.search(what) or len(what) > 240 else ctx.t("lookup.now_for", what=what)
+    text = ctx.t("lookup.now") if STAND_IN_RE.search(what) or len(what) > 240 else ctx.t("lookup.now_for", what=what)
     ctx.handle.task(_TASK.get(purpose, "repair"), "running", text)
 
 

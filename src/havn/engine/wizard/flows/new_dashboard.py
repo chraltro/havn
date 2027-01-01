@@ -36,7 +36,7 @@ from havn.engine.dashboards.windows import ROLLING, resolve, valid_period, works
 from havn.engine.semantic import load_metrics
 from havn.engine.wizard import jobs, prompts
 from havn.engine.wizard.copy import pick
-from havn.engine.wizard.dashboards import dashboard_change, dashboard_sets
+from havn.engine.wizard.dashboards import dashboard_change, dashboard_sets, tile_titles
 from havn.engine.wizard.flows import (
     Answer,
     Ctx,
@@ -805,7 +805,8 @@ def _make_dashboard(ctx: Ctx, tiles: list[dict]) -> None:
         settings["period"] = "all"
     elif _about_this_year(ctx, tiles):
         settings["period"] = "this_year"
-    widgets = [store.answer_widget(i["answer"], i["form"], i["size"], step=i["step"], rows=i["rows"], settings=i["look"]) for i in tiles]
+    widgets = [store.answer_widget(i["answer"], i["form"], i["size"], title, i["step"], i["rows"], i["look"])
+               for i, title in zip(tiles, tile_titles.on_board(ctx.rt.project_dir, tiles, ctx.locale))]
     widgets = [store.text_line(text) for text in ctx.data.get("texts") or []] + widgets
     with ctx.rt.write_cursor() as cur:
         made = store.create_from_answers(cur, ctx.data["title"], widgets, user=shared.user_of(ctx),

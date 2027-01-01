@@ -190,10 +190,11 @@ def read(read_rows: Read, answer: dict, params: dict, locale: str, *, skip: int 
     # A share is not the sum of anything, and neither is a number with rows left out of it.
     summed, masked = drill.get("aggregate") == "sum" and not got.get("few"), list(got.get("masked") or [])
     offered = breakdown.candidates(got["columns"], got["column_types"], needs[0], masked) if summed else []
+    kinds = breakdown.kinds(got["columns"], got["column_types"], got["rows"], masked) if summed else []
     every = got
     if not whole:
         wanted = dict.fromkeys(names[n.lower()] for n in [*needs, *([day] if day else []), *([due] if due else []), *offered,
-                                                          *(["account_name"] if summed and "account_name" in names else [])])
+                                                          *kinds, *(["account_name"] if summed and "account_name" in names else [])])
         columns = quote_list(wanted)
         every = read_rows(f"SELECT {columns} FROM ({drill['sql']}) AS behind", limit=MOST_ADDED, **given)
     # Summed in Decimal, like the checks.
@@ -203,7 +204,8 @@ def read(read_rows: Read, answer: dict, params: dict, locale: str, *, skip: int 
         got["ages"] = ageing.text([tuple(r[i] for i in at) for r in every["rows"]], until, locale)
     if summed and not (answer.get("answer") or answer).get("balance"):
         got["parts"] = breakdown.by_columns(every["columns"], every["rows"], needs[0], offered) or breakdown.by_name(
-            every["columns"], every["rows"], needs[0], masked)
+            every["columns"], every["rows"], needs[0], masked) or breakdown.by_kind(
+            every["columns"], every["rows"], needs[0], kinds)
     if (answer.get("answer") or answer).get("balance") and drill.get("aggregate") == "sum" and day and params.get("period"):
         got["opening"] = _opening(every, answer, day, params["period"], locale)
     return got

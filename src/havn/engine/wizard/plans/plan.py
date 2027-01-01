@@ -7,6 +7,7 @@ back to the model as it is: it names paths, models and rules, never data.
 
 from __future__ import annotations
 
+import contextlib
 import math
 import re
 from collections import Counter
@@ -477,20 +478,22 @@ def scope(answer: dict, locale: str) -> str | None:
     return str(pick(answer.get("scope"), locale) or "").strip() or None
 
 
-def first_metric(plan: dict) -> Any | None:
-    """The definition of the metric the answer's figure shows, from the plan's own files."""
-    wanted = spec_of(plan.get("answer")).metric
+def metrics_in(plan: dict) -> dict[str, Any]:
+    """The definitions of the metrics in the plan's own files, by name. What cannot be read is left out."""
+    found: dict[str, Any] = {}
     for f in plan.get("files") or []:
         path = str(f.get("path") or "")
         raw = plain_yaml(str(f.get("content") or "")) if path.startswith("metrics/") else None
         for entry in (raw.get("metrics") if isinstance(raw, dict) else None) or []:
-            try:
+            with contextlib.suppress(SemanticError, ValueError):
                 m = parse_metric(entry, path)
-            except (SemanticError, ValueError):
-                continue
-            if m.name == wanted:
-                return m
-    return None
+                found.setdefault(m.name, m)
+    return found
+
+
+def first_metric(plan: dict) -> Any | None:
+    """The definition of the metric the answer's figure shows, from the plan's own files."""
+    return metrics_in(plan).get(spec_of(plan.get("answer")).metric)
 
 
 def gold_models(plan: dict) -> list[str]:

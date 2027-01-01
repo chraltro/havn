@@ -117,10 +117,7 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Serveren startet på nytt mens dette pågikk.",
         "en": "The server restarted while this was running.",
     },
-    "problem.unexpected": {
-        "nb": "En uventet feil oppsto.",
-        "en": "An unexpected error occurred.",
-    },
+    "problem.unexpected": {"nb": "En uventet feil oppsto.", "en": "An unexpected error occurred."},
     "cancelled.title": {"nb": "Avbrutt", "en": "Cancelled"},
     "cancelled.text": {
         "nb": "Ingenting mer skjer her. Det som allerede ble lagret, ligger der fortsatt.",
@@ -158,10 +155,7 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Du har ikke tilgang til å stille nye spørsmål. Be en administrator om tilgang.",
         "en": "You do not have access to ask new questions. Ask an administrator for access.",
     },
-    "progress.waiting_gate": {
-        "nb": "Venter på en annen kjøring",
-        "en": "Waiting for another run",
-    },
+    "progress.waiting_gate": {"nb": "Venter på en annen kjøring", "en": "Waiting for another run"},
     # --- new_source ----------------------------------------------------------
     "choose_source.title": {"nb": "Hvor ligger dataene?", "en": "Where is the data?"},
     "choose_source.placeholder": {
@@ -275,10 +269,7 @@ COPY: dict[str, dict[str, str]] = {
         "en": "Keys and passwords go into havn's secret store. The language model never sees them.",
     },
     "credentials.test": {"nb": "Test tilkoblingen", "en": "Test the connection"},
-    "credentials.failed": {
-        "nb": "Tilkoblingen virket ikke: {message}",
-        "en": "The connection did not work: {message}",
-    },
+    "credentials.failed": {"nb": "Tilkoblingen virket ikke: {message}", "en": "The connection did not work: {message}"},
     "field.required": {"nb": "Fyll ut dette feltet.", "en": "Fill in this field."},
     "field.number": {"nb": "Skriv et tall.", "en": "Enter a number."},
     "field.url": {"nb": "Skriv en adresse som starter med https://", "en": "Enter an address that starts with https://"},
@@ -287,10 +278,7 @@ COPY: dict[str, dict[str, str]] = {
     "field.choose": {"nb": "Velg et alternativ.", "en": "Pick an option."},
     "field.choose_max": {"nb": "Velg høyst {max}.", "en": "Pick at most {max}."},
     "field.choose_one": {"nb": "Velg ett alternativ eller skriv med egne ord.", "en": "Pick one option or say it in your own words."},
-    "field.decisions": {
-        "nb": "Bestem synlighet for hver kolonne.",
-        "en": "Decide visibility for every column.",
-    },
+    "field.decisions": {"nb": "Bestem synlighet for hver kolonne.", "en": "Decide visibility for every column."},
     "identify.title": {"nb": "Finner kilden", "en": "Finding the source"},
     "finding_tables.title": {"nb": "Finner tabellene", "en": "Finding the tables"},
     "task.find_tables": {"nb": "Spør kilden hva den har", "en": "Asking the source what it has"},
@@ -713,6 +701,18 @@ COPY: dict[str, dict[str, str]] = {
     "planning.title": {"nb": "Regner ut svaret", "en": "Calculating the answer"},
     "task.route": {"nb": "Forstår spørsmålet", "en": "Understanding the question"},
     "task.plan": {"nb": "Finner ut hvordan det regnes ut", "en": "Working out how to calculate it"},
+    "writing.thinking": {"nb": "Tenker gjennom spørsmålet og dataene", "en": "Thinking through the question and data"},
+    "writing.steps": {"nb": "Skriver stegene i beregningen", "en": "Writing the steps of the calculation"},
+    "writing.model": {"nb": "Skriver {name}", "en": "Writing {name}"},
+    "writing.metric": {"nb": "Skriver hvordan tallet regnes ut", "en": "Writing how the number is calculated"},
+    "writing.drill": {"nb": "Finner radene bak hvert tall", "en": "Finding the rows behind each number"},
+    "writing.controls": {"nb": "Skriver kontrollene", "en": "Writing the checks"},
+    "writing.control": {"nb": "Skriver kontrollen «{name}»", "en": "Writing the check “{name}”"},
+    "writing.done": {
+        "nb": "Skrev {models|modell|modeller} og {controls|kontroll|kontroller}",
+        "en": "Wrote {models|model|models} and {controls|check|checks}",
+    },
+    "writing.links": {"nb": "Skriver hvordan kildene henger sammen", "en": "Writing how the sources fit together"},
     "task.plan_check": {"nb": "Ser over det", "en": "Looking it over"},
     "clarify.title": {"nb": "Hva mener du?", "en": "What do you mean?"},
     "clarify.placeholder": {"nb": "Eller forklar med egne ord", "en": "Or explain in your own words"},
@@ -918,10 +918,7 @@ COPY: dict[str, dict[str, str]] = {
                        "en": "It came out the same as before. Write the change in another way."},
     "change.unchanged": {"nb": "Svaret du hadde, er ikke endret.", "en": "The answer you had has not changed."},
     "follow_up.title": {"nb": "Hva vil du endre eller vite mer om?", "en": "What do you want to change or know more about?"},
-    "follow_up.placeholder": {
-        "nb": "For eksempel: per år i stedet",
-        "en": "For example: per year instead",
-    },
+    "follow_up.placeholder": {"nb": "For eksempel: per år i stedet", "en": "For example: per year instead"},
     "follow_up.back": {"nb": "Tilbake til svaret", "en": "Back to the answer"},
     "instead.none": {"nb": "Ingenting passer til spørsmålet", "en": "Nothing fits the question"},
     "instead.none_why": {"nb": "Beregningen fant ingen rader. Det kan være svaret: at det ikke er noen.",
@@ -958,10 +955,7 @@ COPY: dict[str, dict[str, str]] = {
     "result.title": {"nb": "Svaret", "en": "The answer"},
     "result.confirm": {"nb": "Lagre svaret", "en": "Save the answer"},
     "result.wrong": {"nb": "Spør eller endre", "en": "Ask or change"},
-    "result.placeholder": {
-        "nb": "For eksempel: vis det per år",
-        "en": "For example: show it per year",
-    },
+    "result.placeholder": {"nb": "For eksempel: vis det per år", "en": "For example: show it per year"},
     "result.swap": {"nb": "Bytt ut det gamle", "en": "Replace the old one"},
     "proposal.title": {"nb": "Skal tallene endres slik?", "en": "Change the numbers like this?"},
     "proposal.more": {"nb": "{count|tall|tall} til blir også endret.", "en": "{count|more number|more numbers} would change too."},
@@ -1229,10 +1223,7 @@ COPY: dict[str, dict[str, str]] = {
     "dashboard.set_holds": {"nb": "Viser: {titles}.", "en": "Shows: {titles}."},
     "dashboard.propose": {"nb": "Foreslå et dashbord", "en": "Suggest a dashboard"},
     "dashboard.proposing": {"nb": "Lager et forslag", "en": "Making a suggestion"},
-    "task.propose": {
-        "nb": "Finner ut hva dashbordet skal vise",
-        "en": "Working out what the dashboard should show",
-    },
+    "task.propose": {"nb": "Finner ut hva dashbordet skal vise", "en": "Working out what the dashboard should show"},
     "task.arrange": {"nb": "Setter sammen dashbordet", "en": "Putting the dashboard together"},
     "dashboard.cap": {
         "nb": "Månedens grense for bruk av språkmodellen er nådd. Du kan fortsatt velge et av de ferdige dashbordene.",
@@ -1293,10 +1284,7 @@ COPY: dict[str, dict[str, str]] = {
     },
     # --- changing a dashboard in words --------------------------------------
     "change.ask": {"nb": "Hva vil du endre eller legge til?", "en": "What do you want to change or add?"},
-    "change.placeholder": {
-        "nb": "For eksempel: gjør alt mørkegrønt",
-        "en": "For example: make everything dark green",
-    },
+    "change.placeholder": {"nb": "For eksempel: gjør alt mørkegrønt", "en": "For example: make everything dark green"},
     "change.propose": {"nb": "Vis hva som blir endret", "en": "Show what will change"},
     "change.proposing": {"nb": "Finner ut hva som skal endres", "en": "Working out what to change"},
     "task.change": {"nb": "Leser det du skrev, og ser på dashbordet", "en": "Reading what you wrote, and the dashboard"},
@@ -1434,10 +1422,7 @@ COPY: dict[str, dict[str, str]] = {
     "change.do": {"nb": "Gjør endringene", "en": "Make the changes"},
     "change.leave": {"nb": "La dashbordet være som det er", "en": "Leave the dashboard as it is"},
     "change.left": {"nb": "Dashbordet er som det var.", "en": "The dashboard is as it was."},
-    "change.none": {
-        "nb": "Det du skrev, ble ikke til noen endring.",
-        "en": "What you wrote did not become a change.",
-    },
+    "change.none": {"nb": "Det du skrev, ble ikke til noen endring.", "en": "What you wrote did not become a change."},
     "change.say_more": {
         "nb": "Skriv hvilket kort det gjelder, og hva som skal bli annerledes. Bakgrunn og skrift velger du under «Utseende» når du trykker Endre.",
         "en": "Write which tile it is about, and what is to be different. Background and letters are chosen under “Look” when you press Change.",
@@ -1562,10 +1547,7 @@ COPY: dict[str, dict[str, str]] = {
     "export.say_what": {"nb": "Skriv hva som skal eksporteres.", "en": "Say what should be exported."},
     "export.say_change": {"nb": "Skriv hva som skal endres.", "en": "Say what should change."},
     "export.change_title": {"nb": "Hva skal endres i {title}?", "en": "What should change in {title}?"},
-    "export.change_placeholder": {
-        "nb": "Ta med e-postadressen",
-        "en": "Include the e-mail address",
-    },
+    "export.change_placeholder": {"nb": "Ta med e-postadressen", "en": "Include the e-mail address"},
     "export.writing": {"nb": "Lager eksporten", "en": "Making the export"},
     "task.write_export": {"nb": "Setter opp eksporten", "en": "Setting up the export"},
     "task.try_export": {"nb": "Prøver det uten å lagre eller sende noe", "en": "Trying it without saving or sending anything"},

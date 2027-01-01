@@ -95,7 +95,7 @@ def problems(plan: dict) -> list[str]:
     if window and window not in WINDOWS and not (window == compare.RUNNING and spec.grain) and not (
             spec.start or spec.end or answer.get("comparison") or answer.get("balance")):
         return [f'answer.window is "{window}", and it can be {", ".join(WINDOWS)}, or "{compare.RUNNING}" with a spec.grain. For a day or a '
-                "period with a date of its own, let window be null and write the dates in spec.start and spec.end, the end being the day after the last"]
+                "period with a date of its own, let window be null, spec.grain that step and answer.period a date in it"]
     if not window or not possible(answer):
         return []
     steps = _by_step(answer, drill)

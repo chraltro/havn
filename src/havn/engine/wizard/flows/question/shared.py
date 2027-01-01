@@ -13,6 +13,7 @@ from havn.engine import descriptions
 from havn.engine.wizard import library, llm, notes, registry, warehouse
 from havn.engine.wizard.config import load_wizard_config
 from havn.engine.wizard.flows import Ctx, WizardProblem
+from havn.engine.wizard.flows.question import writing
 from havn.engine.wizard.plans import plan as plans
 from havn.engine.wizard.plans.parts import source_map
 from havn.engine.wizard.saved import answers
@@ -139,7 +140,7 @@ def call_model(ctx: Ctx, purpose: str, system: str, payload: dict, schema: dict,
                                          purpose=purpose, which="notes_followed" in schema["properties"])
         return llm.call(purpose, system=system, payload=payload, schema=schema, session=ctx.session,
                         conn=cur, tier=tier, provider=ctx.rt.provider, cap=wizard.monthly_token_cap, columns=columns,
-                        effort=effort)
+                        effort=effort, heard=writing.follow(ctx, purpose))
 
 
 def json_value(value: Any) -> Any:

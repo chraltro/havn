@@ -8,8 +8,14 @@ All notable changes to havn are documented in this file.
 - A company in Tripletex's test environment can be connected in the simple view: "I have a test account" under the API
   token asks for the consumer token and the employee token.
 - PostgreSQL: the list of tables says how many rows each has, and what somebody has written about it in the database.
+- While a question is being worked out, the page says what is written right now: "Writing silver.customer", "Writing the
+  check “Invoiced excluding VAT”". It needs Claude Code as the provider; the others answer all at once.
 
 ### Changed
+- A question is sent back to the language model less often before it is answered: a check of a part now counts for every
+  number the part is in, and a year named in the question is the period shown.
+- A code typed wrong in the source, such as a letter O for a 0 in a job number, is not put right on a guess. Its rows are
+  kept apart and counted under the checks.
 - What was earned on a customer or a job is shown also when fewer than five people have worked on it. Pay, absence, and
   hours split by who did them are still held back in small groups.
 - A cost such as hours times what an hour costs is checked against the source, also when the rate is in another table.
@@ -23,6 +29,9 @@ All notable changes to havn are documented in this file.
   withheld from wages. Answers that are saved already have it too.
 
 ### Fixed
+- The panel behind a number that is something less something else shows what it is made of also when the amounts lie in
+  one column: invoices, less materials, less hours.
+- A tile on a dashboard is not called "Earned per customer 2" when the first one is not there.
 - Sales could land on the customer on the invoice and the costs on the customer on the job, where one customer is
   registered twice: the total was right and both lines were wrong. They now go to the same one, and havn looks for two
   names that look alike where one lacks a part of the calculation. If it still is so, the answer says it.

@@ -139,6 +139,7 @@ def call(
     cap: int = 0,
     columns: Iterable[str] = (),
     effort: str | None = None,
+    heard: Callable[[str], None] | None = None,
 ) -> dict:
     """Ask the model for one object. Raises CapReached or a WizardProblem.
 
@@ -146,7 +147,7 @@ def call(
     and the call is recorded through it. ``provider`` builds the provider for
     ``tier``. ``columns`` are those a result in ``payload`` came from; the ones
     with sample rows are found in it. ``effort`` is the least the model is to
-    think, where the provider can be told.
+    think, where the provider can be told. ``heard`` gets the answer piece by piece, where the provider can.
     """
     if purpose not in PURPOSES:
         raise ValueError(f"unknown model call purpose {purpose!r}")
@@ -174,7 +175,7 @@ def call(
         prov = provider(tier)
         row["provider"] = getattr(prov, "name", "unknown")
         row["model"] = getattr(prov, "model", "") or "unknown"
-        prov.last_usage = None
+        prov.last_usage, prov.heard = None, heard
         if effort and prov.effort and EFFORTS.index(prov.effort) < EFFORTS.index(effort):
             prov.effort = effort
         result = prov.complete_json(

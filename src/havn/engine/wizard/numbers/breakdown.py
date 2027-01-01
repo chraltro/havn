@@ -91,6 +91,33 @@ def by_columns(columns: list[str], rows: list, measure: str, offered: list[str])
     return sorted(parts, key=lambda p: p["value"] < 0)
 
 
+def kinds(columns: list[str], types: list[Any], rows: list, masked: list[str] = ()) -> list[str]:
+    """The text columns with so few values among ``rows`` that they can say which kind each row is, the fewest first."""
+    hidden = {m.lower() for m in masked}
+    text = [i for i, k in enumerate(types) if str(k).upper().startswith("VARCHAR") and columns[i].lower() not in hidden]
+    values = {i: len({r[i] for r in rows}) for i in text}
+    return [columns[i] for i in sorted(text, key=values.__getitem__) if 1 <= values[i] <= MOST_PARTS]
+
+
+def by_kind(columns: list[str], rows: list, measure: str, offered: list[str]) -> list[dict]:
+    """What each kind of row comes to, when one kind is taken from another: ``{"label", "value"}``, the largest first.
+
+    Invoices, materials and hours can lie in one column of amounts, the last two below zero.
+    """
+    at = {c.lower(): i for i, c in enumerate(columns)}
+    amount = at[measure.lower()]
+    for name in offered:
+        of: dict[Any, list[Decimal]] = {}
+        for r in rows:
+            of.setdefault(r[at[name.lower()]], []).append(Decimal(str(r[amount] or 0)))
+        taken = [k for k, v in of.items() if max(v) <= 0 and sum(v) < 0]
+        added = [k for k, v in of.items() if sum(v) > 0]
+        if taken and added and None not in of and len(of) <= min(MOST_PARTS, len(rows) - 1):
+            sums = sorted(((k, sum(v)) for k, v in of.items()), key=lambda x: (x[1] < 0, -abs(x[1]), str(x[0])))
+            return [{"label": str(k), "value": float(rounded(v, 2))} for k, v in sums]
+    return []
+
+
 def called_by_controls(answer: dict, locale: str) -> dict[str, str]:
     """What each column is, by the label of the control that checks its sum and nothing else.
 

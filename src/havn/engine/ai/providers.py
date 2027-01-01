@@ -24,8 +24,9 @@ import subprocess
 import tempfile
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import Any, Callable
 
+from havn.engine.ai import agent_stream
 from havn.engine.ai.config import AIConfig, AIConfigError
 
 logger = logging.getLogger("havn.ai")
@@ -59,6 +60,8 @@ class LLMProvider:
     last_usage: dict | None = None
     #: How long the model may think, where the provider can be told: one of :data:`EFFORTS`, or None for its own.
     effort: str | None = None
+    #: What gets the answer piece by piece while it is written, where the provider can.
+    heard: Callable[[str], None] | None = None
 
     def complete_json(
         self,
@@ -284,6 +287,7 @@ def provider_from_config(config: AIConfig) -> LLMProvider:
     raise AIConfigError(f"unknown ai.provider {config.provider!r}")
 
 
+_NO_SUCH_OPTION = re.compile(r"unknown option '--(effort|include-partial-messages)'")
 _NOT_SIGNED_IN = re.compile(r"/login|not (?:logged|signed) in|log ?in again|invalid (?:api key|authentication)|authentication_error", re.IGNORECASE)
 
 
@@ -323,7 +327,7 @@ class AgentCLIProvider(LLMProvider):
                 cmd += ["--model", self._model_flag]
             if self.effort:
                 cmd += ["--effort", self.effort]
-            return cmd, None
+            return cmd[:2] + agent_stream.OPTIONS + cmd[4:] if self.heard else cmd, None
         if self.agent == "codex":
             out = os.path.join(workdir, "answer.txt")
             cmd = ["codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check",
@@ -335,6 +339,13 @@ class AgentCLIProvider(LLMProvider):
         if self._model_flag:
             cmd += ["-m", self._model_flag]
         return cmd, None
+
+    def _run(self, cmd: list[str], prompt: str, workdir: str) -> subprocess.CompletedProcess:
+        if self.heard and self.agent == "claude":
+            return agent_stream.run(cmd, prompt, cwd=workdir, env=self._environment(), timeout=self.timeout,
+                                    heard=self.heard)
+        return subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              cwd=workdir, timeout=self.timeout, env=self._environment())
 
     def _environment(self) -> dict[str, str]:
         """The server's environment without the Anthropic key.
@@ -358,11 +369,7 @@ class AgentCLIProvider(LLMProvider):
         with tempfile.TemporaryDirectory(prefix="havn-ask-") as workdir:
             cmd, out_file = self._command(workdir)
             try:
-                proc = subprocess.run(
-                    resolve_cli_command(cmd), input=prompt, capture_output=True, text=True,
-                    encoding="utf-8", errors="replace", cwd=workdir, timeout=self.timeout,
-                    env=self._environment(),
-                )
+                proc = self._run(resolve_cli_command(cmd), prompt, workdir)
             except subprocess.TimeoutExpired:
                 raise ProviderError(f"the {self.agent} CLI did not answer within {self.timeout:.0f}s") from None
             except OSError as e:
@@ -371,9 +378,10 @@ class AgentCLIProvider(LLMProvider):
             if out_file and os.path.exists(out_file):
                 with open(out_file, encoding="utf-8", errors="replace") as f:
                     text = f.read()
-        if proc.returncode != 0 and self.effort and "unknown option '--effort'" in (proc.stderr or ""):
+        older = _NO_SUCH_OPTION.search(proc.stderr or "") if proc.returncode != 0 else None
+        if older and (self.effort or self.heard):
             # A Claude Code from before the option answers as it always did.
-            self.effort = None
+            self.effort, self.heard = (None, self.heard) if older[1] == "effort" else (self.effort, None)
             return self.complete_json(system=system, messages=messages, schema=schema)
         if proc.returncode != 0 and _NOT_SIGNED_IN.search(f"{text}\n{proc.stderr or ''}"):
             raise AgentNotSignedIn(f"the {self.agent} CLI is not signed in on this machine")

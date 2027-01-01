@@ -354,13 +354,13 @@ rows that were left out are missing there. A model of this year beside last year
 The first year has no year before it: that column is null there, never 0, and a difference or a change in per cent adds
 up only the rows that have both, SUM(sales) FILTER (WHERE sales_last_year IS NOT NULL) - SUM(sales_last_year), so that
 it is right also for a longer time than the question asks about.
-The time a question names is the time of the number, never another one. A day or a period with a date of its own ("15 October",
-"in May") has no window: it is spec.start and spec.end, the end being the day after the last.
+The time a question names is the time of the number, never another one. A day, month, quarter or year with a date of
+its own ("in 2026") has no window: spec.grain is that step, answer.period a date in it, and the models hold all dates.
 In plans without a window, what the question gives no date at all moves with the data:
 take it from that newest date in the SQL, such as d = (SELECT MAX(d) FROM bronze.x), and never write the year it is now
 or a date of this year into a model, the drill, a control, a check or a text. A control picks its rows with the same
-expression as the model. Only a date or a year the question itself names is written in, and then in the models too, so
-that every part of the plan is about the same time next year. Texts say "this year", not which year it is.
+expression as the model. Only a stretch the question itself dates and that is no such step ("3 to 9 May") is written in,
+and then in every model, the drill and every control alike. Texts say "this year", not which year it is.
 A question per day, week, month, quarter or year uses spec.grain with a DATE time_dimension, not a text column.
 The first metric is the number the question asks for, and stands largest on the page: for the result of a month the
 result comes first, and income and costs after it, and "how did October go", which names no number, is asked the same way (sales
@@ -479,9 +479,9 @@ Rules the plan must follow:
     gives the number. For a share, a margin or any other sum divided by a sum use ratio: each row carries its
     part of both, measure_column above the line and denominator_column below it, and the number is
     drill.scale (100 for percent) * sum(measure_column) / sum(denominator_column), not rounded in the metric.
-    For a margin, a cost row has its amount as a negative measure and 0 as the denominator; rows from two sources
-    are put under each other with UNION ALL. Use none only when
-    not even that recomputes the number: the answer is then marked as not checked row by row.
+    For a margin, a cost row has its amount as a negative measure and 0 as the denominator; rows from two sources are
+    put under each other with UNION ALL, with a text column that says in a word or two what each row is ("Invoice",
+    "Hours"). Use none only when not even that recomputes the number: it is then marked as not checked row by row.
     An answer with several metrics has one entry in drill.also for every metric after the first: its name and how its
     number comes out of the rows, with the same fields as the drill. It reads drill.sql, which then selects the
     columns of every metric, or a sql of its own with the same parameters when its rows are others.
@@ -494,28 +494,28 @@ Rules the plan must follow:
     hours without what an hour costs, the price or the rate is looked up for each row in one other such table:
     SUM(t.hours * (SELECT e.rate FROM bronze.employees AS e WHERE e.id = t.employee_id)). Only when
     no bronze or landing table holds the amounts, read an existing silver or gold table your models build on; never a
-    model of this plan. It must compute a grand total
-    (no dimensions, no grain) independently of your models. strict is true when it must match to the cent;
-    when it is false, a control more than a quarter off still fails.
-    metric says which metric of the answer a control is about, and every metric has controls of its own: a number
-    without one is shown as not checked. Without metric it is the first, and without of the total is that metric's. A number put together from several sums is checked part by part:
+    model of this plan. It must compute a grand total (no dimensions, no grain) independently of your models, over the
+    same dates as they hold. strict is true when it must match to the cent, as a sum over the same rows as the model's does;
+    when it is false, a control more than a quarter off still fails. The first metric needs a strict one.
+    metric says which metric of the answer a control is about, the first when it is left out, and a number without a
+    control is shown as not checked. of is one of the aggregates in that metric's measure, written the same way, such as
+    SUM(revenue), and the control computes that part. A number put together from several sums has them in its measure,
+    SUM(revenue) - SUM(cost) and never SUM(profit), and is checked part by part: every aggregate of the measure and every
+    source gets its own control. A part that is also a metric of its own needs one control, which counts for both. A
+    control takes off everything its part takes off: a sum before freight is no control of the sum after it, so sales,
+    purchases and freight each get a control of their own. Never compare an amount with a ratio. Let the label say what
+    and where in plain words ("Revenue in the books", "Cost of goods in the webshop").
     A number of a stated date is controlled with one of the same date. An outstanding or unpaid column holds what is left
     today, so it is no control of what was owed on an earlier day: take the balance of the account in the ledger on that day.
     Nor are invoices by their due date a control of what was overdue then: they hold those that were paid by then too.
-    of is one of the aggregates in the metric's measure, written the same way, such as SUM(revenue), and the
-    control computes that part. A control takes off everything its part takes off: a sum before freight differs from the
-    sum after freight and proves nothing, so sales, purchases and freight each get a control of their own.
-    Never compare an amount with a ratio. Give every aggregate of the measure and
-    every source the number is calculated from its own control, and let the label say what and where in plain
-    words ("Revenue in the books", "Cost of goods in the webshop").
 12. links, at most <MAX_LINKS>, says how rows of two different sources find each other; required for every model that joins
     two sources, left out otherwise. left is the bronze or landing table whose rows all ought to find a partner,
     right the table they look in, with the column on each side as it is there. normalise is what your join does
     to both keys: "trim", "lower", or one of "day", "week", "month", "quarter", "year" for dates. left_amount and
     right_amount are SQL expressions for a row's amount, or null. rows and finds complete the sentence
-    "1 040 of 1 055 <rows> found <finds>", such as "orders" and "a customer in the books". Clean the keys (trim,
-    lower) in your join when names are typed by hand, and keep rows that find no partner when the number needs them.
-    Two models that join on the same key clean it the same way.
+    "1 040 of 1 055 <rows> found <finds>", such as "orders" and "a customer in the books". Clean keys typed by hand with
+    trim and lower, the same way in every model, and never change one into another on a guess, such as a letter O into a 0:
+    a row that finds no partner stays without one, which the link tells, and is kept when the number needs it.
 13. A list of groups, such as age groups or size groups, is written in one silver model, with a number, a name and the
     bounds of each group. The models that sort rows into groups or show the empty ones join to it on the bounds or the
     number. Never type a group's name in two models, and never join on such a name.

@@ -49,3 +49,18 @@ def test_a_part_without_a_name_has_that_of_the_control_of_its_sum():
     answer = {"controls": [{"of": "SUM(labour_cost)", "label": {"nb": "Timekost i timelisten", "en": "Cost of hours"}},
                            {"of": "SUM(sales) - SUM(cost)", "label": {"nb": "Resultat", "en": "Result"}}, {"label": {"nb": "Alt"}}]}
     assert breakdown.called_by_controls(answer, "nb") == {"labour_cost": "Timekost i timelisten"}
+
+
+def test_one_kind_of_row_taken_from_another():
+    columns, types = ["what", "document", "amount"], ["VARCHAR", "VARCHAR", "DOUBLE"]
+    rows = [["Invoice", "1", 900.0], ["Hours", "j1", -300.5], ["Invoice", "2", -50.0], ["Hours", "j2", -99.5],
+            ["Materials", "j1", -20.0], ["Materials", "j3", -5.0]]
+    offered = breakdown.kinds(columns, types, rows)
+    assert offered == ["what", "document"]
+    assert breakdown.by_kind(columns, rows, "amount", offered) == [
+        {"label": "Invoice", "value": 850.0}, {"label": "Hours", "value": -400.0},
+        {"label": "Materials", "value": -25.0}]
+    assert breakdown.kinds(columns, types, [*rows, ["Hours", "j4", -1.0]]) == ["what"], "six documents are no kinds"
+    assert breakdown.kinds(columns, types, rows, ["what"]) == ["document"]
+    assert breakdown.by_kind(columns, rows[:1], "amount", offered) == [], "nothing is taken from it"
+    assert breakdown.by_kind(columns, [*rows, [None, "x", 4.0]], "amount", offered) == [], "a row of no kind"
