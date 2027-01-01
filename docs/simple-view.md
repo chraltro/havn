@@ -255,12 +255,20 @@ when and why, and "Open again" takes it back. Judging takes the permission to wr
 others see the list. Any model can have such a list:
 [Rows people go through](quality.md#rows-people-go-through) shows how.
 
+### A company in Tripletex's test environment
+
+Whoever has a test account signs in with two tokens and no API key. Press "Jeg har en
+testkonto" / "I have a test account" under the key, and paste the consumer token and the
+employee token. havn then reads from `api-test.tripletex.tech`. The same button takes you
+back to the API key.
+
 ### Demonstrate without an account
 
 Whoever runs havn can set `HAVN_TRIPLETEX_URL` in the environment of
 `havn serve` to the address of a server that stands in for Tripletex, for
 example `http://tripletex-mock:8080/v2`. Every request then goes there, token
-included, from the wizard and from every later load. Plain http is accepted for
+included, from the wizard and from every later load. Only a source connected with a test
+account goes to Tripletex's own test environment. Plain http is accepted for
 this machine and for a host name without dots, such as a container on the same
 network; anything else must be https. The token step, the last step and the
 sources page then say "Test server, not Tripletex".
@@ -1129,8 +1137,11 @@ that is saved, the page names the saved one before you save another.
 ### Names that look alike
 
 A customer entered twice, as "BERGLI BYGG" and "Bergli Bygg AS", has what they owe in two places. An answer
-with such names says which ones look alike. "Count them together" writes the
+with such names says which ones look alike, also before it is saved. "Count them together" writes the
 change for you to send. Nothing is added together until you do, and nothing is changed in the source.
+
+When one of them has the sales and the other has the costs, the calculation found the customer in two ways. havn then
+works the answer out once more, and if it still is so, a note among the checks says that both lines may be wrong.
 
 A press on a customer shows the invoices behind the number and, from Tripletex, how they pay: what is overdue now, how
 many days late they usually are and when they last paid. Tripletex gives the date an invoice was paid in the
@@ -1909,6 +1920,12 @@ number rests on fewer of them than its group has, those are the ones that count.
 it cannot be told how many they are, no number is shown: no column says who
 somebody is, a table is made by Python, or the SQL cannot be followed. Answers
 about customers and other things are not affected.
+
+Nor is work counted this way when the number is about what the work was done for.
+What was earned on a job, or the hours on a customer, is shown though only two
+people did it. It holds when the timesheet says on each row which job, order,
+project or customer it is for, and the number is split and filtered by nothing
+that is said of a person. Hours per position, pay and absence are still held back.
 
 An administrator changes the number under **Our rules**. It is `smallest_group`
 in `simple/settings.yml`, and 0 shows every group.

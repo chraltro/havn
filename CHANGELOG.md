@@ -4,7 +4,15 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- A company in Tripletex's test environment can be connected in the simple view: "I have a test account" under the API
+  token asks for the consumer token and the employee token.
+- PostgreSQL: the list of tables says how many rows each has, and what somebody has written about it in the database.
+
 ### Changed
+- What was earned on a customer or a job is shown also when fewer than five people have worked on it. Pay, absence, and
+  hours split by who did them are still held back in small groups.
+- A cost such as hours times what an hour costs is checked against the source, also when the rate is in another table.
 - A dashboard opens in less than half the time after the numbers have been updated, where its answers are about what
   customers owe or other numbers that stand at a day.
 - "Bank balance per month" says how long the money lasts in a sentence, and leads to the cash flow for the coming weeks.
@@ -12,6 +20,12 @@ All notable changes to havn are documented in this file.
   withheld from wages. Answers that are saved already have it too.
 
 ### Fixed
+- Sales could land on the customer on the invoice and the costs on the customer on the job, where one customer is
+  registered twice: the total was right and both lines were wrong. They now go to the same one, and havn looks for two
+  names that look alike where one lacks a part of the calculation. If it still is so, the answer says it.
+- Names in an answer that look alike are pointed out before it is saved too.
+- "Choose tables" opens at once and says that it is asking the source.
+- On the first day of a month, the invoiced sales of the month before were called yesterday's sales in the web shop.
 - A further number that is missing in many of the periods is no longer drawn as loose ends of a line under the chart. A
   line under the chart says which number it is, and the table still has it.
 - Two who opened the front page at the same moment could get an error instead of what has moved in the numbers.
