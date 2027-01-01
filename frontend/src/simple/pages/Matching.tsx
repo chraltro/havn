@@ -117,6 +117,7 @@ function Result({ of, month, left, right }: ResultProps) {
     { title: of.missing.right, rows: of.only_left, sum: of.only_left.sum },
     { title: of.missing.left, rows: of.only_right, sum: -of.only_right.sum },
     { title: t("match.later"), text: t("match.later_text"), rows: of.later, sum: of.later.sum },
+    { title: t("match.uneven"), text: t("match.uneven_text"), rows: of.uneven, sum: of.uneven.sum },
   ].filter((p) => p.rows.row_count > 0);
   const equal = of.difference === 0;
   return (

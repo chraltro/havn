@@ -13,11 +13,11 @@ import datetime as _dt
 import re
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from havn.clock import as_date
-from havn.engine.matching.pair import Row
+from havn.engine.matching.pair import Row, match
 from havn.engine.utils import quote_identifier, quote_text
 from havn.engine.wizard.numbers import money
 from havn.engine.wizard.numbers.due_dates import DUE
@@ -154,7 +154,12 @@ def read(side: Side, name: str, start: _dt.date, until: _dt.date,
 
 
 def facing(left: list[Row], right: list[Row]) -> bool:
-    """Whether money in on one side is money out on the other: more amounts are found again with the sign turned."""
+    """Whether money in on one side is money out on the other: more amounts are found again with the sign turned.
+
+    With as many either way, as when a fee is taken off every one of them, it is the way more of them belong together.
+    """
     mine = Counter(r.amount for r in left)
     same, turned = (sum((mine & Counter(way * r.amount for r in right)).values()) for way in (1, -1))
+    if turned == same:
+        same, turned = (len(match(left, [replace(r, amount=way * r.amount) for r in right]).groups) for way in (1, -1))
     return turned > same

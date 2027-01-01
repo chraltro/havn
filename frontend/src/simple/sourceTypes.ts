@@ -103,6 +103,8 @@ export interface Matching {
     only_left: MatchRows;
     only_right: MatchRows;
     later: MatchRows;
+    /** The same payment with another amount in the other list. */
+    uneven: MatchRows;
     /** The last day of a list that stops before the month is over, while the other goes on. */
     ends: { left?: string; right?: string };
   } | null;

@@ -208,8 +208,13 @@ export const BOOK_STRINGS = {
   },
   "match.later": { nb: "I en annen måned i den andre listen", en: "In another month in the other list" },
   "match.later_text": {
-    nb: "Det samme beløpet finnes i begge, på hver sin side av månedsskiftet.",
-    en: "The same amount is in both, on either side of the turn of the month.",
+    nb: "Den samme betalingen er i begge, på hver sin side av månedsskiftet.",
+    en: "The same payment is in both, on either side of the turn of the month.",
+  },
+  "match.uneven": { nb: "Med ulikt beløp i de to listene", en: "With another amount in the other list" },
+  "match.uneven_text": {
+    nb: "Den samme betalingen er i begge, men beløpet er mindre i den ene, for eksempel fordi et gebyr er trukket fra.",
+    en: "The same payment is in both, but the amount is less in one of them, for example because a fee was taken off.",
   },
   "match.difference": { nb: "Forskjell", en: "Difference" },
   "match.lines": { nb: "{count|linje|linjer}", en: "{count|line|lines}" },

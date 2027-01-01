@@ -28,7 +28,7 @@ const data = (over: object = {}, result: object = {}): Data => ({
     missing: { left: "Mangler på konto 1920", right: "Mangler i Kontoutskrift" },
     only_left: rows(150, ["2026-12-02", "Innbetaling", "3510", 150]),
     only_right: rows(-50, ["2026-12-30", "Gebyr", null, -50]),
-    later: rows(0), ends: { right: "2026-12-20" }, ...result,
+    later: rows(0), uneven: rows(0), ends: { right: "2026-12-20" }, ...result,
   },
   ...over,
 });

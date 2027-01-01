@@ -1516,6 +1516,7 @@ The page shows what the lists come to, the difference, and the lines behind it:
 
 - what is **missing** from each of the lists
 - what is there in both, but **in another month** in the other list
+- what is there in both **with another amount**
 
 These add up to the difference, to the øre. A press on a line from the books opens the voucher. When one of the
 lists stops before the month is over, the page says on which day. When one has money in as a minus, its
@@ -1526,8 +1527,9 @@ was open from the months before, and the opening balance is not counted.
 No language model is used. Amounts and texts a reader has no access to are not shown. The lists they compared
 last are remembered in their browser.
 
-Two lines for the same thing with different amounts, such as a payout where the fee is taken off, are not put
-together. Both are shown as missing.
+Two lines with different amounts are the same payment when they have the same reference, or when at least three payments
+have had the same share taken off, up to a tenth, as when a card company keeps its fee. A payout that covers the sales
+of several days with a fee taken off is not put together with them. Both are shown as missing.
 
 ## Cash flow for the coming weeks
 

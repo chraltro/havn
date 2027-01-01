@@ -6,7 +6,7 @@ import datetime as dt
 import random
 import time
 
-from havn.engine.matching.pair import AMOUNT, PARTS, REFERENCE, REFERENCE_SUM, REVERSED, Row, apart, match
+from havn.engine.matching.pair import AMOUNT, PARTS, REFERENCE, REFERENCE_SUM, REVERSED, UNEVEN, Row, apart, match
 
 D = dt.date(2026, 11, 1)
 
@@ -87,6 +87,40 @@ def test_the_difference_on_a_day_is_told_to_the_last_ore():
     assert by == 2000 and group.right[0].day == dt.date(2026, 12, 2)
 
 
+def test_payouts_with_a_fee_taken_off_are_the_same_payments():
+    sales = [(2, 10_000_00), (3, 7_350_50), (4, 12_499_00), (9, 3_200_00)]
+    books = rows(*sales, (12, 500_00))
+    bank = rows(*((day + 2, round(a * 0.9725)) for day, a in sales), (20, -99_00), side="r")
+    for one, other in ((books, bank), (bank, books)):
+        found = match(one, other)
+        assert [g.how for g in found.groups] == [UNEVEN] * 4
+        why = apart(found, dt.date(2026, 11, 30))
+        fees = sum(a - round(a * 0.9725) for _, a in sales)
+        assert abs(sum(by for _, by in why.uneven)) == fees and not why.later
+        assert why.difference == sum(r.amount for r in one) - sum(r.amount for r in other)
+    # The half that came in the month after is not a fee.
+    why = apart(match(books, bank), dt.date(2026, 11, 10))
+    assert len(why.uneven) == 3 and [by for _, by in why.later] == [3_200_00]
+
+
+def test_two_payments_near_each_other_are_not_a_fee():
+    # Two with the same share off can be chance, and so can many with a share each.
+    assert match(rows((2, 1000_00), (9, 2000_00)), rows((2, 970_00), (9, 1940_00), side="r")).groups == []
+    found = match(rows((2, 1000_00), (9, 2000_00), (16, 3000_00), (23, 4000_00)),
+                  rows((2, 970_00), (9, 1900_00), (16, 2950_00), (23, 3650_00), side="r"))
+    assert found.groups == []
+    rng = random.Random(11)
+    for size in (10, 100, 1000, 5000):
+        lists = ([Row(f"{s}{n}", D + dt.timedelta(rng.randrange(60)), round(rng.lognormvariate(12, 1)))
+                  for n in range(size)] for s in "lr")
+        assert not [g for g in match(*lists).groups if g.how == UNEVEN]
+
+
+def test_the_same_reference_with_two_amounts_is_one_payment():
+    found = match(rows((2, 1000, "A"), (3, 500, "B")), rows((20, 1200, "A"), (3, -400, "B"), side="r"))
+    assert keys(found) == [(("l0",), ("r0",), UNEVEN)]
+
+
 def test_whatever_the_lists_hold_each_row_is_in_one_place_and_the_rest_is_the_difference():
     rng = random.Random(7)
     for _ in range(150):
@@ -96,7 +130,8 @@ def test_whatever_the_lists_hold_each_row_is_in_one_place_and_the_rest_is_the_di
         for side, name in enumerate(("left", "right")):
             placed = [r.key for g in found.groups for r in getattr(g, name)] + [r.key for r in getattr(found, name)]
             assert sorted(placed) == sorted(r.key for r in sides[side])
-        assert all(sum(r.amount for r in g.left) == sum(r.amount for r in g.right) for g in found.groups)
+        assert all(sum(r.amount for r in g.left) == sum(r.amount for r in g.right)
+                   for g in found.groups if g.how != UNEVEN)
         until = D + dt.timedelta(rng.randrange(40))
         want = [sum(r.amount for r in side if r.day <= until) for side in sides]
         assert apart(found, until).difference == want[0] - want[1]

@@ -176,7 +176,7 @@ class _Page:
             "matched": len(together), "missing": {"left": self.missing[0], "right": self.missing[1]},
             "unit": symbol(project_currency(get_project_dir())),
             "only_left": self._only(why.left, said), "only_right": self._only(why.right, said),
-            "later": self._later(why.later, said),
+            "later": self._later(why.later, said), "uneven": self._uneven(why.uneven, said),
             "ends": {side: last.isoformat() for side, last, theirs_alone in (
                 ("left", self._last(one, fetch), why.right), ("right", self._last(other, fetch), why.left))
                 if last < self.span.until and any(r.day > last for r in theirs_alone)},
@@ -218,12 +218,23 @@ class _Page:
             lines.append((*days, text, voucher, by / 100))
         return self._table(lines, ("left_day", "right_day", "text", "voucher_number", "amount"), groups)
 
+    def _uneven(self, groups: list[tuple[Group, int]], said: dict) -> dict:
+        """The same payment with two amounts, such as one that a fee was taken off."""
+        lines = []
+        for g, by in sorted(groups, key=lambda x: (-abs(x[1]), x[0].left[0].day))[:MOST_SHOWN]:
+            [one], [other] = g.left, g.right
+            text, voucher = (next((said[r.key][n] for r in (one, other) if said[r.key][n]), None) for n in (0, 1))
+            lines.append((one.day.isoformat(), text, voucher, one.amount / 100, other.amount / 100, by / 100))
+        return self._table(lines, ("day", "text", "voucher_number", "left_amount", "right_amount", "amount"), groups)
+
     def _table(self, lines: list[tuple], names: tuple[str, ...], all_of: list) -> dict:
         """``lines`` as the page draws them, without the columns that are empty in all of them."""
         keep = [i for i, n in enumerate(names) if n == "amount" or any(line[i] is not None for line in lines)]
-        kinds = {"amount": "DECIMAL(18,2)", "day": "DATE", "left_day": "DATE", "right_day": "DATE"}
+        money = dict.fromkeys(("amount", "left_amount", "right_amount"), "DECIMAL(18,2)")
+        kinds = {**money, "day": "DATE", "left_day": "DATE", "right_day": "DATE"}
         days = {"left_day": self.days[0], "right_day": self.days[1]}
-        words = {n: days.get(n) or t(f"match.column.{n}", self.locale) for n in names}
+        said = {"amount": "apart"} if "left_amount" in names else {}
+        words = {n: days.get(n) or t(f"match.column.{said.get(n, n)}", self.locale) for n in names}
         got = {"columns": [names[i] for i in keep], "column_types": [kinds.get(names[i], "VARCHAR") for i in keep],
                "rows": [[line[i] for i in keep] for line in lines], "row_count": len(all_of),
                "truncated": len(all_of) > len(lines)}

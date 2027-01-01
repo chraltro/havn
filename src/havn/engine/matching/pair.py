@@ -9,25 +9,27 @@ puts together what belongs together, the surest first:
 3. the same amount, a few days apart
 4. a row and its reversal in one of the lists
 5. one row that is the sum of several in the other list
+6. the same reference with two amounts, and payments that all have had the same share taken off, as a fee is
 
 What is left has nothing on the other side. Nothing is put together on a guess: when several rows could be parts of
 one sum in more than one way, they are left, and whoever reads the list decides.
 
-:func:`apart` says why two sums differ on a day. Every øre of the difference is either in a row that has nothing on the
-other side, or in rows whose other half came after that day.
+:func:`apart` says why two sums differ on a day. Every øre of the difference is in a row that has nothing on the other
+side, in rows whose other half came after that day, or in what one half is less than the other.
 """
 
 from __future__ import annotations
 
 import datetime as _dt
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from itertools import combinations
 
 LEFT, RIGHT = 0, 1
 #: How a group was found, the surest first.
-REFERENCE, REFERENCE_SUM, AMOUNT, REVERSED, PARTS = "reference", "reference_sum", "amount", "reversed", "parts"
+REFERENCE, REFERENCE_SUM, AMOUNT, REVERSED, PARTS, UNEVEN = (
+    "reference", "reference_sum", "amount", "reversed", "parts", "uneven")
 #: Days there can be between the two halves of the same payment.
 DAYS = 5
 #: Rows that are tried as parts of one sum, those nearest in time, and how many of them one sum can be made of
@@ -38,6 +40,9 @@ _MOST_SUMS = 1000
 #: Rows of one amount, on one side times the other, that are weighed against each other. Beyond it the first free one
 #: is taken.
 _MOST_WEIGHED = 250_000
+#: The largest share a fee can take, how much it can vary from one payment to the next, and how many payments have to
+#: have had it taken before it is a fee and not two amounts that happen to be near each other.
+_MOST_FEE, _SAME_FEE, _LEAST_FEES = 0.1, 0.001, 3
 
 
 @dataclass(frozen=True)
@@ -95,6 +100,9 @@ def match(left: Iterable[Row], right: Iterable[Row], days: int = DAYS) -> Matche
         _reversed(rows, side, days)
     for side in (LEFT, RIGHT):
         _parts(rows, side, days)
+    _two_amounts(rows)
+    for side in (LEFT, RIGHT):
+        _less_a_fee(rows, side, days)
     return Matched(rows.groups, *(sorted(side.values(), key=lambda r: (r.day, r.key)) for side in rows.rows))
 
 
@@ -206,6 +214,56 @@ def _by_amount_alone(near: list[tuple[int, Row]], whole: Row) -> list[int] | Non
     return sorted(j for j, _ in only) if only and not another else None
 
 
+def _two_amounts(rows: _Open) -> None:
+    """One row on each side with the same reference, and not the same amount. Money goes the same way in both."""
+    mine, theirs = rows.by(LEFT, lambda r: r.reference or None), rows.by(RIGHT, lambda r: r.reference or None)
+    for name in mine.keys() & theirs.keys():
+        if len(mine[name]) == len(theirs[name]) == 1:
+            [i], [j] = mine[name], theirs[name]
+            if (rows.rows[LEFT][i].amount > 0) == (rows.rows[RIGHT][j].amount > 0):
+                rows.take([i], [j], UNEVEN)
+
+
+def _less_a_fee(rows: _Open, side: int, days: int) -> None:
+    """Rows in the list ``side`` that are in the other with one and the same share taken off."""
+    other = RIGHT if side == LEFT else LEFT
+    fee = _alike(sorted(_shares(rows, side, other, days)))
+    # An amount with two that fit could be either of them.
+    mine, theirs = Counter(a for _, a, _ in fee), Counter(b for _, _, b in fee)
+    wholes, lesses = rows.by(side, lambda r: r.amount), rows.by(other, lambda r: r.amount)
+    sure = [_nearest([(i, rows.rows[side][i].day) for i in wholes[a]],
+                     [(j, rows.rows[other][j].day) for j in lesses[b]], days)
+            for _, a, b in fee if mine[a] == theirs[b] == 1]
+    # Among a great many rows there are always a few that lie near each other.
+    enough = min(len(rows.rows[side]), len(rows.rows[other])) / 3
+    if len(sure) >= _LEAST_FEES and sum(map(len, sure)) >= enough:
+        for i, j in (pair for pairs in sure for pair in pairs):
+            rows.take([i] if side == LEFT else [j], [j] if side == LEFT else [i], UNEVEN)
+
+
+def _shares(rows: _Open, side: int, other: int, days: int) -> set[tuple[float, int, int]]:
+    """Every share that could have been taken off an amount in ``side`` to make one in ``other`` a few days from it."""
+    by_day, out = rows.by(other, lambda r: r.day), set()
+    for whole in rows.rows[side].values():
+        for d in range(-days, days + 1):
+            for j in by_day.get(whole.day + _dt.timedelta(d), ()):
+                less = rows.rows[other][j].amount
+                if 0 < 1 - less / whole.amount <= _MOST_FEE:
+                    out.add((1 - less / whole.amount, whole.amount, less))
+    return out
+
+
+def _alike(shares: list[tuple[float, int, int]]) -> list[tuple[float, int, int]]:
+    """The most of ``shares``, which are in order, that are the same but for what rounding does."""
+    best, first = (0, 0), 0
+    for last in range(len(shares)):
+        while shares[last][0] - shares[first][0] > _SAME_FEE:
+            first += 1
+        if last + 1 - first > best[1] - best[0]:
+            best = first, last + 1
+    return shares[slice(*best)]
+
+
 @dataclass(frozen=True)
 class Apart:
     """Why the sum of one list is another than that of the other up to a day. ``difference`` is left less right."""
@@ -216,6 +274,8 @@ class Apart:
     right: list[Row]
     #: Groups with a part in that time and a part outside it, and what each does to the difference.
     later: list[tuple[Group, int]]
+    #: Groups that are in that time on both sides, with another amount on each.
+    uneven: list[tuple[Group, int]]
 
 
 def apart(found: Matched, until: _dt.date, since: _dt.date | None = None) -> Apart:
@@ -230,5 +290,9 @@ def apart(found: Matched, until: _dt.date, since: _dt.date | None = None) -> Apa
         return sum(r.amount for r in within(rows))
 
     left, right = within(found.left), within(found.right)
-    later = [(g, by) for g in found.groups if (by := summed(g.left) - summed(g.right))]
-    return Apart(summed(left) - summed(right) + sum(by for _, by in later), left, right, later)
+    by = [(g, summed(g.left) - summed(g.right)) for g in found.groups]
+    uneven = [(g, n) for g, n in by if g.how == UNEVEN and len(within(g.left)) == len(within(g.right)) == 1]
+    settled = {id(g) for g, _ in uneven}
+    later = [(g, n) for g, n in by if n and id(g) not in settled]
+    difference = summed(left) - summed(right) + sum(n for _, n in by)
+    return Apart(difference, left, right, later, uneven)

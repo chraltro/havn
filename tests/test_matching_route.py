@@ -118,3 +118,20 @@ def test_more_rows_than_can_be_compared_leaves_the_choices(c, world, monkeypatch
     monkeypatch.setattr(lists, "MOST_ROWS", 3)
     got = ask(c, h(world, "admin"))
     assert got["problem"] == "too_many" and got["month"] == "2026-11" and got["right"] and got["months"]
+
+
+def test_payouts_less_a_fee_are_said_to_be_the_same_payments(c, world):  # noqa: F811
+    from havn.server.deps import get_shared_conn
+
+    get_shared_conn().cursor().execute(
+        "CREATE OR REPLACE TABLE landing.sheet_utbetalinger AS SELECT posting_date + 1 AS dato, "
+        "ROUND(amount * 0.985, 2) AS beløp FROM bronze.acc_ledger_posting WHERE account_number = 1920 AND amount > 0 "
+        "AND posting_date BETWEEN '2026-11-01' AND '2026-11-25' AND NOT is_opening_balance")
+    said = ask(c, h(world, "ed"), right="landing.sheet_utbetalinger", month="2026-11")["result"]
+    got = lines(said["uneven"])
+    assert len(got) >= 3 and not said["turned"]
+    for x in got:
+        assert x["right_amount"] == pytest.approx(x["left_amount"] * 0.985, abs=0.01)
+        assert x["amount"] == pytest.approx(x["left_amount"] - x["right_amount"])
+    parts = (said["only_left"]["sum"], -said["only_right"]["sum"], said["later"]["sum"], said["uneven"]["sum"])
+    assert said["difference"] == pytest.approx(sum(parts))
