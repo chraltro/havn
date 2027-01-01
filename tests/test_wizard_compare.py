@@ -32,7 +32,9 @@ def test_a_period_starts_where_date_trunc_has_it(grain, first):
 
     day = date(2026, 11, 18)
     assert compare.bucket(day, grain) == date(*first)
-    assert duckdb.execute(f"SELECT CAST(date_trunc('{grain}', DATE '2026-11-18') AS DATE)").fetchone()[0] == date(*first)
+    with duckdb.connect() as conn:  # the shared one, left with a result half read, fails whoever asks it next
+        sql = f"SELECT CAST(date_trunc('{grain}', DATE '2026-11-18') AS DATE)"
+        assert conn.execute(sql).fetchall() == [(date(*first),)]
 
 
 def test_without_a_period_to_compare_with_it_is_the_one_before():

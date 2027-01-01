@@ -59,7 +59,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
-    "pytest-xdist>=3.0",
+    "pytest-xdist>=3.2",
     # starlette's TestClient needs an HTTP client library, and which one
     # depends on the starlette version resolved alongside fastapi:
     # starlette <1.0 imports httpx, starlette >=1.0 imports httpx2. Neither

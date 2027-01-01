@@ -416,7 +416,7 @@ def test_rest_reads_every_page_and_every_type(db, web_service):
 @pytest.mark.parametrize("fmt, body", [("csv", b"id,name\n1,Ola\n"), ("parquet", None)])
 def test_rest_files(fmt, body, db, web_service, tmp_path):
     if body is None:
-        duckdb.sql("SELECT 1 AS id, 'Ola' AS name").write_parquet(str(tmp_path / "x.parquet"))
+        duckdb.connect().sql("SELECT 1 AS id, 'Ola' AS name").write_parquet(str(tmp_path / "x.parquet"))
         body = (tmp_path / "x.parquet").read_bytes()
     web_service(Reply(body))
     run(db, "rest_api", {**REST, "response_format": fmt}, ["items"])
@@ -572,7 +572,7 @@ def test_files(db, web_service, tmp_path):
     run(db, "csv", config, [r.name for r in csv.discover(config)])
     assert rows(db, "landing._2024_kjop") == [(1, 2)]
 
-    duckdb.sql("SELECT 5 AS n").write_parquet(str(tmp_path / "x.parquet"))
+    duckdb.connect().sql("SELECT 5 AS n").write_parquet(str(tmp_path / "x.parquet"))
     config = {"path": "https://a.b/Our%20sales.parquet?sig=a.csv"}
     web_service(Reply((tmp_path / "x.parquet").read_bytes()))
     run(db, "csv", config, [r.name for r in csv.discover(config)])

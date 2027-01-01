@@ -80,7 +80,7 @@ def test_a_type_that_cannot_be_used_is_said_before_anything_is_made(project, typ
 
 
 def test_parquet_and_a_chosen_type(project):
-    duckdb.sql("SELECT 1 AS id, 2.50 AS price").write_parquet(str(project / "data" / "p.parquet"))
+    duckdb.connect().sql("SELECT 1 AS id, 2.50 AS price").write_parquet(str(project / "data" / "p.parquet"))
     config = {"path": "data/p.parquet", "types": "price: DECIMAL(10,1)"}
     assert setup_connector(project, "csv", "p", config)["status"] == "success"
     assert tables_in((project / "ingest" / "connector_p.py").read_text()) == (["p"], "landing")

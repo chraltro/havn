@@ -63,15 +63,17 @@ jobs:
         # If a test isn't parallel-safe, mark it @pytest.mark.serial or
         # use a unique tmp_path / database fixture.
         # tests/machines.py shares the files out, so that the four machines finish
-        # at about the same time.
+        # at about the same time. With worksteal a core that is done takes tests
+        # from one that is not: the slow ones are next to each other.
         env:
           PART: ${{ matrix.part }}
         run: |
           files=$(python tests/machines.py "$PART" 4)
-          pytest $files -n auto --junitxml=took.xml
+          pytest $files -n auto --dist worksteal --junitxml=took.xml
 
       # How long each file took here, for tests/machines.py --record.
       - name: Keep the times
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: took-${{ matrix.python-version }}-${{ matrix.part }}
@@ -120,7 +122,7 @@ jobs:
           FAKE_UTIME: 1
         run: |
           files=$(python tests/machines.py "$PART" 4)
-          PATH="$PWD/ahead/bin:$PATH" faketime "+45 days" python -m pytest $files -n auto
+          PATH="$PWD/ahead/bin:$PATH" faketime "+45 days" python -m pytest $files -n auto --dist worksteal
 
   python-lint:
     runs-on: ubuntu-latest

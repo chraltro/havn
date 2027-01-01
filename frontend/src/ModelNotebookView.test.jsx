@@ -56,7 +56,10 @@ function pressCtrlS() {
 
 async function renderView(props = {}) {
   render(<ModelNotebookView modelName="silver.customers" onClose={vi.fn()} {...props} />);
-  return screen.findByLabelText("Model source");
+  const editor = await screen.findByLabelText("Model source");
+  // The editor is on the page a moment before its Ctrl/Cmd+S is registered.
+  await waitFor(() => expect(h.commands).not.toHaveLength(0));
+  return editor;
 }
 
 beforeEach(() => {
