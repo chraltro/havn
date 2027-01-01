@@ -8,6 +8,23 @@ export interface FoundVouchers {
   source: string | null;
 }
 
+/** The vouchers that made a figure in a report another, with the amount of each before and now. */
+export interface MovedBy extends Table {
+  /** What changed without a voucher's number. */
+  rest: number;
+  /** What the figure is shown by, such as the account. */
+  split: string[];
+  /** The columns whose values open a voucher. */
+  leads: string[];
+}
+
+/** A source behind a draft whose last load failed. The report cannot be prepared before it has loaded. */
+export interface FailedLoad {
+  label: string;
+  at: string;
+  loaded_at: string | null;
+}
+
 /** What is in one table of a source. What it does not have is left out. */
 export interface TableContents {
   name: string;

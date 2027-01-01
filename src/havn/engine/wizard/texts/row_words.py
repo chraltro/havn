@@ -11,4 +11,8 @@ WORDS: dict[str, dict[str, str]] = {
                   "en": "No answer held when the numbers were checked."},
     "look.hidden": {"nb": "Språkmodellen får ikke se radene. Velg hva den kan se under «Dataene dine».",
                     "en": "The language model may not see the rows. Choose what it may see under “Your data”."},
+    "moved.voucher_date": {"nb": "Dato", "en": "Date"},
+    "moved.amount_before": {"nb": "Før", "en": "Before"},
+    "moved.amount_now": {"nb": "Nå", "en": "Now"},
+    "moved.amount_change": {"nb": "Endring", "en": "Change"},
 }

@@ -4,6 +4,12 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- When a figure in a meeting report has moved, the report lists the vouchers that moved it, each with its amount in the report, its amount now and the difference. A press opens the voucher. This works for figures that are a sum of vouchers, invoices or orders, and for reports prepared from this version on.
+
+### Changed
+- A meeting report cannot be prepared while the last load of a source behind it has failed. The draft says which source, when it failed and which day the figures are from.
+
 ### Fixed
 - The list of odd postings opens for everybody who may see the books. With the columns havn suggests keeping from Claude, which include the text on the vouchers, the front page said how many were waiting and the list answered that there was no access. Only administrators of a server with logins could open it.
 - Claude can look through the odd postings when the voucher text is hidden from it. It gets the rows with stand-ins for what is hidden, and used to get none.

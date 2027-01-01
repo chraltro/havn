@@ -20,12 +20,14 @@ export function told(table: Drill): { who: number; day: number; mark: number; su
 }
 
 /** The rows as a bank shows them on a phone: who, the date under it, and the amount at the right. */
-export default function Statement({ table, places, onMore, by: named, opens }: {
+export default function Statement({ table, places, onMore, by: named, also = [], opens }: {
   table: Drill;
   places?: number;
   onMore?: () => Promise<void>;
   /** The column the rows go by the name of, where that is known. */
   by?: string;
+  /** Columns that tell two rows apart which are otherwise alike, said under the name as well. */
+  also?: string[];
   /** What a press on a row does, and null for one that opens nothing. */
   opens?: (row: any[]) => (() => void) | null;
 }) {
@@ -38,6 +40,9 @@ export default function Statement({ table, places, onMore, by: named, opens }: {
   const by = own < 0 ? found : { day: -1, mark: -1, sum: adds, ...found, who: own };
   if (!by || by.sum < 0) return null;
   const say = (row: unknown[], i: number) => (i < 0 ? "" : cell(locale, row[i], table.columns[i]));
+  const besides = also
+    .map((name) => table.columns.findIndex((c) => c.name === name))
+    .filter((i) => i >= 0 && ![by.who, by.day, by.mark].includes(i));
   const more = async () => {
     if (most + 2 * FIRST > table.rows.length && onMore) {
       setBusy(true);
@@ -51,6 +56,7 @@ export default function Statement({ table, places, onMore, by: named, opens }: {
       <ul className="sv-statement">
         {table.rows.slice(0, most).map((row, n) => {
           const [name, ...under] = [by.who < 0 ? "" : numbered(locale, say(row, by.who), table.columns[by.who]), say(row, by.day), by.mark < 0 ? "" : numbered(locale, say(row, by.mark), table.columns[by.mark])].filter(Boolean);
+          under.push(...besides.map((i) => say(row, i)).filter(Boolean));
           const open = opens?.(row);
           return (
             <li key={n} data-opens={open ? "" : undefined} onClick={open ?? undefined}>

@@ -1431,6 +1431,20 @@ ready. Figures are read as the person who prepares the report. If a masking or
 row policy limits that person, the report says that something may be missing.
 
 **Download as Excel** gives a sheet with the overview and one for each part.
+**What moved a figure.** When new data has changed the figures of a prepared
+report, "Se hva som er endret" / "See what has changed" under its title lists the
+vouchers that did it: the amount each had in the report, what it is now, and the
+difference, the largest first. A voucher that was moved from one account to
+another is there twice, once on each. A reopened report has the same list, and so has a
+version that was prepared again, against the one before it. The list needs a
+figure that is a sum of rows with a voucher, invoice or order number, and a
+report prepared with 0.9.6 or later. People a policy keeps rows from do not get it,
+and it is not on shared links.
+
+**A load that failed.** A report cannot be prepared while the last load of a
+source behind it has failed. The draft says which source it is and from when the
+figures are. Load it again under Data sources.
+
 **Earlier versions** at the bottom opens the report as it was each time it was
 prepared. A report that was prepared again says which version it is and when the
 first one was prepared. In a draft, "Endret siden den som ble

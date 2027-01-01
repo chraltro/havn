@@ -26,9 +26,11 @@ from havn.engine.governed_query import QueryIdentity
 from havn.engine.wizard import warehouse
 from havn.engine.wizard.access import may_open_dashboard
 from havn.engine.wizard.meetings import (
+    behind_then,
     meeting,
     meeting_schedule,
     meeting_text,
+    not_loaded,
     report_file,
     report_layout,
     report_tiles,
@@ -287,6 +289,7 @@ def _shown(conn, report: dict, user: dict, locale: str, version: int | None = No
         "versions": versions,
         "version": version,
         "revised": None if draft else meeting.revised(versions, version),
+        "not_loaded": not_loaded.sources(conn, project_dir, report, locale) if draft else [],
         "open_month": locked_months.still_open(conn, shown["period"], workspace_today(get_config())) if draft else None,
         "newer_data": bool(not draft and version is None and moved_since(conn, report)),
         "schedule": _schedule(conn, schedule) if schedule and can_edit else None,
@@ -537,6 +540,8 @@ def prepare_report(report_id: str, body: Prepare, request: Request, conn: DbConn
     if report["state"] != store.DRAFT:
         raise HTTPException(409, "The report has already been prepared")
     locale = locale_of(request)
+    if failed := not_loaded.sources(conn, get_project_dir(), report, locale):
+        raise HTTPException(409, f"{', '.join(s['label'] for s in failed)} could not be loaded the last time")
     shown = meeting.content(conn, get_project_dir(), report, metrics_here(), user, locale)
     if meeting.digest(shown) != body.digest:
         raise HTTPException(409, "The figures have changed since you opened the report")
@@ -544,8 +549,10 @@ def prepare_report(report_id: str, body: Prepare, request: Request, conn: DbConn
     if report["drafts"]:
         store.change_drafts(conn, report_id, meeting_text.only_taken_over)
     shown = meeting_text.to_freeze(conn, get_project_dir(), shown, report["drafts"], metrics_here(), user)
+    made_of = behind_then.of_report(conn, get_project_dir(), report, shown["sections"], metrics_here(), user)
     if not store.freeze(conn, report_id, shown, str(user.get("username") or "local")):
         raise HTTPException(409, "The report has already been prepared")
+    store.keep_vouchers(conn, report_id, made_of)
     _audit(conn, request, user, "meeting_report_prepare", report_id, meeting.report_period(report).id)
     return _shown(conn, report_or_404(conn, report_id), user, locale)
 

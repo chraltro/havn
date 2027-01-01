@@ -223,7 +223,7 @@ def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
     out["repeated"] = repeated_lines.in_rows(got["columns"], got["rows"], locale, got.get("masked") or [])
     out["opening"] = got["opening"]
     out["ages"] = got["ages"]
-    out["leads"] = _leads(conn, got, user, locale)
+    out["leads"] = leads_to_vouchers(conn, got, user, locale)
     if not skip and drill.get("aggregate") == "sum" and not got.get("few"):
         found = _beside(conn, a, of or spec_of(a).metrics[0], params, got["value"], user)
         if len(found.get("parts") or []) > len(got["parts"]):
@@ -279,7 +279,7 @@ def _books_kept_back(conn, user: dict) -> bool:
     return small_groups.kept_in(conn, get_project_dir(), user)((schema, table))
 
 
-def _leads(conn, got: dict, user: dict, locale: str) -> list[str]:
+def leads_to_vouchers(conn, got: dict, user: dict, locale: str) -> list[str]:
     """The columns of ``got`` whose values open a voucher for this reader."""
     seen = [c for c in got["columns"] if c not in set(got.get("masked") or [])]
     if not {c.lower() for c in seen} & {vouchers.VOUCHER, vouchers.INVOICE} or _books_kept_back(conn, user):

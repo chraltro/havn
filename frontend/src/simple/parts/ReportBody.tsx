@@ -17,6 +17,7 @@ import ChecksSummary from "./ChecksSummary";
 import DataTable from "./DataTable";
 import type { DrillAt } from "./DrillPanel";
 import Heading from "./Heading";
+import Link from "./Link";
 import Logo, { LogoPicture } from "./Logo";
 import Mark from "./Mark";
 import Opening from "./Opening";
@@ -646,7 +647,22 @@ export default function ReportBody({ report, ready, logo, write, onOpen, childre
         </p>
         <Samples names={report.samples} />
         {report.later && !(ready && prepared) && <p className="sv-small">{t("report.later", { months: monthsIn(locale, report.later) })}</p>}
-        {failed && (
+        {report.not_loaded?.map((s) => (
+          <p key={s.label} className="sv-line sv-note">
+            <Mark tone="fail" />
+            <span>
+              {t(s.loaded_at ? "report.not_loaded" : "report.not_loaded_unknown", {
+                source: s.label,
+                when: moment(locale, s.at),
+                loaded: s.loaded_at ? moment(locale, s.loaded_at) : "",
+              })}{" "}
+              <Link className="sv-textlink sv-noprint" href="/simple/sources">
+                {t("report.to_sources")}
+              </Link>
+            </span>
+          </p>
+        ))}
+        {failed && !report.not_loaded?.length && (
           <p className="sv-line sv-note">
             <Mark tone="fail" />
             <span>

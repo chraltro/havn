@@ -6,6 +6,7 @@ import ActionBar from "../parts/ActionBar";
 import OpenMonth from "../parts/OpenMonth";
 import Button, { ButtonLink } from "../parts/Button";
 import Link from "../parts/Link";
+import MovedSheet from "../parts/MovedSheet";
 import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
 import { useWriting } from "../parts/Explanation";
@@ -20,6 +21,7 @@ import { numbersMoved, ofReport } from "../numbersMoved";
 import { moment } from "../format";
 import NumbersMoved from "../parts/NumbersMoved";
 import { navigate } from "../route";
+import type { StringId } from "../strings";
 import { useZoom } from "../textSize";
 import type { DrillParams, Report as ReportData, ReportWords } from "../types";
 import { useSaving } from "../useSaving";
@@ -180,6 +182,9 @@ export default function Report({ id, version }: { id: string; version?: number }
   const slug = opened?.slug;
   const loadDrill = useCallback((params: DrillParams, skip?: number, of?: string) => simple.reportDrill(id, slug!, params, locale, skip, of), [id, slug, locale]);
 
+  /** The versions whose vouchers are held against each other, the later one left out for the numbers of now. */
+  const [traced, setTraced] = useState<{ since: number; until?: number } | null>(null);
+
   const deleteLink = useRef<HTMLButtonElement>(null);
   const wasAsking = useRef(false);
   useEffect(() => {
@@ -201,7 +206,8 @@ export default function Report({ id, version }: { id: string; version?: number }
         const fresh = await simple.report(id, locale);
         setSince(data ? Object.values(numbersMoved(locale, ofReport(data), ofReport(fresh))).flat() : []);
         setData(fresh);
-        setNote(t("report.figures_changed"));
+        // A load that failed meanwhile is said at the top of the page.
+        if (!fresh.not_loaded?.length) setNote(t("report.figures_changed"));
       } finally {
         setBusy(false);
       }
@@ -246,6 +252,17 @@ export default function Report({ id, version }: { id: string; version?: number }
       setNote(why(e));
     }
   };
+  const stopped = !!data.not_loaded?.length;
+  const newest = data.versions?.[0]?.version;
+  const at = draft ? undefined : (version ?? newest);
+  const before = (data.versions ?? []).find((v) => at === undefined || v.version < at)?.version;
+  const trace = (words: StringId, versions: { since: number; until?: number }) => (
+    <p className="sv-noprint">
+      <button type="button" className="sv-textlink" onClick={() => setTraced(versions)}>
+        {t(words)}
+      </button>
+    </p>
+  );
   const own = `/simple/reports/${encodeURIComponent(id)}`;
   const earlier = (data.versions ?? []).filter((v) => v.version !== version && (draft || version || v.prepared_at !== data.prepared_at));
   const said = trouble ? t(trouble === "refused" ? "report.locked" : "report.unsaved") : note;
@@ -277,15 +294,18 @@ export default function Report({ id, version }: { id: string; version?: number }
               )}
             </div>
           )}
+          {data.newer_data && newest && trace("moved_by.show_new", { since: newest })}
           {moved && beside?.prepared_at && (
             <NumbersMoved
               label={t(Object.keys(moved).length ? "report.moved" : "report.not_moved")}
               said={Object.values(moved).flat()}
             />
           )}
+          {moved && before && Object.keys(moved).length > 0 && trace("moved_by.show", { since: before, until: at })}
           {since.length > 0 && <NumbersMoved label={t("report.moved_now")} said={since} />}
         </ReportBody>
         {opened && <DrillPanel at={opened.at} load={loadDrill} onClose={() => setOpened(null)} />}
+        {traced && <MovedSheet report={id} {...traced} parts={data.sections} onClose={() => setTraced(null)} />}
       </LocaleContext.Provider>
       {ReportShare && !version && edit && (!draft || data.links.length > 0) && <ReportShare id={SHARE_ID} report={data} onChange={reload} />}
       {!version && data.can.schedule && <ReportSchedule report={data} onChange={reload} />}
@@ -378,7 +398,7 @@ export default function Report({ id, version }: { id: string; version?: number }
           {draft ? (
             <>
               <Button onClick={() => window.print()}>{t("report.print")}</Button>
-              <Button kind="primary" disabled={busy || writing} onClick={() => (waiting.length ? setUndecided(true) : prepare())}>
+              <Button kind="primary" disabled={busy || writing || stopped} onClick={() => (waiting.length ? setUndecided(true) : prepare())}>
                 {t(busy ? "report.preparing" : "report.prepare")}
               </Button>
             </>

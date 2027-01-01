@@ -33,7 +33,7 @@ _REPORT = ("id", "title", "company", "period_kind", "period_start", "period_end"
 _VERSION = ("version", "prepared_at", "prepared_by")
 _SCHEDULE = ("id", "title", "company", "period_kind", "answers", "day", "hour", "job", "created_by", "created_at",
              "locale")
-_JSON = {"answers", "comments", "content", "drafts", "choices"}
+_JSON = {"answers", "comments", "content", "drafts", "choices", "made_of"}
 
 
 def now() -> _dt.datetime:
@@ -199,6 +199,21 @@ def get_version(conn, report_id: str, version: int) -> dict | None:
     return rows[0] if rows else None
 
 
+def keep_vouchers(conn, report_id: str, found: dict[str, dict]) -> None:
+    """What the figures of the version just prepared were made of, by the answer's slug."""
+    newest = max((v["version"] for v in list_versions(conn, report_id)), default=None)
+    for slug, made_of in found.items() if newest else ():
+        insert(conn, "meeting_report_vouchers", {"report_id": report_id, "version": newest, "slug": slug,
+                                                 "made_of": json.dumps(made_of, ensure_ascii=False)})
+
+
+def vouchers_of(conn, report_id: str, version: int) -> dict[str, dict]:
+    """:func:`keep_vouchers`, for one version."""
+    rows = select(conn, "meeting_report_vouchers", ("slug", "made_of"),
+                  "WHERE report_id = ? AND version = ?", [report_id, version])
+    return {r["slug"]: r["made_of"] for r in rows}
+
+
 def reopen(conn, report_id: str) -> bool:
     """Open a ready report for changes. Its content stays, and stays what its links show."""
     return bool(write(conn, "UPDATE _havn.meeting_reports SET state = ?, updated_at = ? "
@@ -222,7 +237,8 @@ def restore(conn, report: dict) -> bool:
 
 def delete_report(conn, report_id: str) -> bool:
     links.report_deleted(conn, report_id)
-    write(conn, "DELETE FROM _havn.meeting_report_versions WHERE report_id = ? RETURNING version", [report_id])
+    for kept in ("meeting_report_versions", "meeting_report_vouchers"):
+        write(conn, f"DELETE FROM _havn.{kept} WHERE report_id = ? RETURNING version", [report_id])
     return bool(write(conn, "DELETE FROM _havn.meeting_reports WHERE id = ? RETURNING id", [report_id]))
 
 

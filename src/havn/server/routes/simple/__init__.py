@@ -13,6 +13,7 @@ from havn.server.routes.simple import (
     morning,
     moved,
     notes,
+    report_vouchers,
     reports,
     rows,
     settings,
@@ -33,5 +34,6 @@ for part in (
     exports,
     moved,
     reports,
+    report_vouchers,
 ):
     router.include_router(part.router)

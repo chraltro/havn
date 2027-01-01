@@ -3,9 +3,10 @@ import type { Per } from "../table/subtotals";
 import type { Left } from "../charts/fold";
 import type { ColumnFormat } from "../charts/cellFormat";
 import type { Source } from "./sourceTypes";
+import type { FailedLoad } from "./sourceTypes";
 import type { ChartConfig } from "../charts/types";
 
-export type { FoundVouchers, Source, TableContents } from "./sourceTypes";
+export type { FoundVouchers, FailedLoad, MovedBy, Source, TableContents } from "./sourceTypes";
 
 export type Locale = "nb" | "en";
 
@@ -996,6 +997,7 @@ export interface ReportContent {
   locale: Locale;
   sections: ReportSection[];
   refresh_failed: { at: string; loaded_at: string | null } | null;
+  not_loaded?: FailedLoad[];
   /** The months after the period that there were numbers for. Not on older reports. */
   later?: { start: string; end: string } | null;
   /** The sources with invented data it is made of. Not on older reports. */

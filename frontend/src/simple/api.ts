@@ -20,6 +20,7 @@ import type {
   ExportPreview,
   Home,
   Locale,
+  MovedBy,
   Locked,
   Made,
   NumberChoice,
@@ -232,6 +233,13 @@ export const simple = {
     request<{ id: string }>(`/simple/reports?${lang(locale)}`, { ...body(data), accept: [400] }),
   report: (id: string, locale: Locale, version?: number | null) =>
     request<Report>(`${reportAt(id)}?${lang(locale)}${version ? `&version=${version}` : ""}`, { accept: [403, 404] }),
+  /** The vouchers that moved the figures from version `since` to `until`, or to now. */
+  movedBy: (id: string, locale: Locale, since: number, until?: number) => {
+    const between = `since=${since}${until ? `&until=${until}` : ""}`;
+    return request<{ sections: Record<string, MovedBy> }>(`${reportAt(id)}/vouchers?${lang(locale)}&${between}`, {
+      accept: [403, 404],
+    });
+  },
   reportFile: (id: string, version?: number | null) => fetched(`${reportAt(id)}/excel${version ? `?version=${version}` : ""}`),
   changeReport: (
     id: string,
