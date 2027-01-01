@@ -196,7 +196,7 @@ is built after every load and has one row for each thing worth a look:
 | `unusual_date` | A voucher dated more than 150 days before all those entered around it |
 | `asset_or_cost` | 30,000 or more on an account for small equipment, or less than that on one for assets |
 | `left_standing` | Money set aside for a cost, or paid ahead, that nobody has touched for 120 days |
-| `cost_missing` | A month without a cost that was there in all but one of the months before, and is much the same each time |
+| `cost_missing` | A month without a cost that was there in all but one of the months before, and is much the same each time. Not when the same month was empty the year before |
 | `bill_missing` | The same for one supplier, on an account where others bill as well |
 | `not_invoiced` | A customer invoiced every month for half a year and not this month, but again the next |
 | `far_above_normal` | A month where a cost account is far above the highest of the twelve months before |

@@ -801,6 +801,7 @@ pack:
                 *,
                 COUNT(*) OVER year_before AS months,
                 COUNT(*) FILTER (amount <> 0) OVER year_before AS months_used,
+                LAG(amount, 12) OVER (PARTITION BY account ORDER BY month) AS last_year,
                 COALESCE(MAX(ABS(amount)) OVER year_before, 0) AS highest,
                 QUANTILE_CONT(ABS(amount), 0.25) FILTER (amount <> 0) OVER year_before AS lower_quarter,
                 QUANTILE_CONT(ABS(amount), 0.75) FILTER (amount <> 0) OVER year_before AS upper_quarter,
@@ -820,6 +821,8 @@ pack:
                     WHEN
                         amount = 0 AND NOT not_over AND months >= months_before_judging AND months_used >= months - 1
                         AND upper_quarter <= 1.5 * lower_quarter AND usual >= 500
+                        -- Wages in the month of the holiday pay are not there any year.
+                        AND last_year IS DISTINCT FROM 0
                         THEN 'cost_missing'
                     WHEN
                         ABS(amount) > CASE WHEN months_used < 2 THEN GREATEST(first_large_amount, 0.05 * monthly_cost) ELSE smallest_jump END
@@ -950,20 +953,18 @@ pack:
         by_voucher AS (
             SELECT
                 *,
-                CASE
-                    WHEN kind IN ('far_above_normal', 'cost_missing') THEN alike
-                    ELSE MIN(alike) FILTER (kind NOT IN ('far_above_normal', 'cost_missing')) OVER (
-                        PARTITION BY COALESCE(SPLIT_PART(voucher_numbers, ', ', -1), flag_id)
-                    )
-                END AS voucher_alike
+                MIN(alike) OVER (
+                    PARTITION BY kind IN ('far_above_normal', 'cost_missing'), COALESCE(SPLIT_PART(voucher_numbers, ', ', -1), flag_id)
+                ) AS voucher_alike
             FROM found
         ),
         explains AS (
-            SELECT b.voucher_alike, MIN(m.alike) AS month_alike
+            SELECT b.voucher_alike, MIN(m.voucher_alike) AS month_alike
             FROM by_voucher AS b
-            INNER JOIN by_month AS m
+            INNER JOIN by_voucher AS m
                 ON
-                    DATE_TRUNC('month', b.day) = m.day
+                    m.kind IN ('far_above_normal', 'cost_missing')
+                    AND DATE_TRUNC('month', b.day) = m.day
                     AND LIST_HAS_ANY(b.cost_accounts, m.cost_accounts)
             WHERE b.kind NOT IN ('far_above_normal', 'cost_missing')
             GROUP BY b.voucher_alike

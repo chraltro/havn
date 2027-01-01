@@ -361,3 +361,14 @@ def test_costs_that_vary_and_months_to_come_are_not_missing(books):
     # Spread over months that have not come.
     ahead = [(date(date.today().year + 1, m, 1), "Insurance", [(7000, 700), (1700, -700)]) for m in range(1, 13)]
     assert books([*RENT, *ahead]) == {}
+
+
+def test_a_month_that_is_empty_every_year_is_not_missing(books):
+    def wages(year):
+        return [bill(date(year, m, 20), "Wages", 90_000, 5000) for m in range(1, 13) if m != 6]
+    assert days(books([*wages(2024), *wages(2025)]), "cost_missing") == ["2024-06-01"]
+
+
+def test_one_voucher_that_makes_two_accounts_high_is_one_case(books):
+    found = books([*RENT, (date(2025, 8, 5), "Import", [(6540, 90_000), (7000, 70_000), (1920, -160_000)])])
+    assert len(found["far_above_normal"]) == 2 and cases(books) == [("far_above_normal", 2, 90_000)]
