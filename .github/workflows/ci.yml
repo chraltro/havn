@@ -62,11 +62,12 @@ jobs:
         # @pytest.mark.slow-skipped here; nightly runs them with --runslow.
         # If a test isn't parallel-safe, mark it @pytest.mark.serial or
         # use a unique tmp_path / database fixture.
-        # Each machine takes every fourth file.
+        # tests/machines.py shares the files out, so that the four machines finish
+        # at about the same time.
         env:
           PART: ${{ matrix.part }}
         run: |
-          files=$(find tests -name 'test_*.py' | sort | awk -v part="$PART" 'NR % 4 == part')
+          files=$(python tests/machines.py "$PART" 4)
           pytest $files -n auto
 
   # The same tests six weeks from now, for a claude/ branch alone. On
@@ -110,7 +111,7 @@ jobs:
           # A time a test sets on a file is in the same clock as the one it reads.
           FAKE_UTIME: 1
         run: |
-          files=$(find tests -name 'test_*.py' | sort | awk -v part="$PART" 'NR % 4 == part')
+          files=$(python tests/machines.py "$PART" 4)
           PATH="$PWD/ahead/bin:$PATH" faketime "+45 days" python -m pytest $files -n auto
 
   python-lint:
