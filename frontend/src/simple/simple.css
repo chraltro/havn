@@ -1503,6 +1503,7 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 .sv-statement { margin: var(--sv-4) 0 var(--sv-2); padding: 0; list-style: none; }
 .sv-statement > li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sv-1) var(--sv-4); padding: var(--sv-3) 0; border-bottom: 1px solid var(--havn-border); }
 .sv-statement > li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.sv-statement .sv-textlink { text-align: left; }
 .sv-late { margin-bottom: var(--sv-4); }
 .sv-panel .sv-late { margin: var(--sv-2) 0; }
 .sv-waits { margin-top: var(--sv-2); flex-wrap: wrap; }

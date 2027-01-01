@@ -10,6 +10,9 @@ All notable changes to havn are documented in this file.
   from a bill and from the bank, bills paid with too much or too little, payments on the wrong customer, VAT, account or
   amount unlike the supplier's other bills, a date in the wrong year, small things booked as assets and large ones as
   costs, money set aside and forgotten, and one supplier's bill or one customer's invoice that is missing.
+- **Compare two lists** shows why a bank statement and the bank account in the books differ in a month, or any two
+  lists with days and amounts: what is missing from each of them and what is in another month, down to the øre.
+  Payments that were joined or split are put together, and a press on a line from the books opens the voucher.
 
 ### Changed
 - A meeting report cannot be prepared while the last load of a source behind it has failed. The draft says which source, when it failed and which day the figures are from.

@@ -67,8 +67,8 @@ def test_one_account_of_the_ledger_against_a_bank_that_counts_the_other_way(fetc
     span = dt.date(2026, 11, 1), dt.date(2026, 12, 5)
     (left, said), (right, theirs) = (lists.read(s, n, *span, fetch) for s, n in ((books, "l"), (bank, "r")))
     found = apart(match(left, right), dt.date(2026, 11, 30))
-    assert [theirs[r.key] for r in found.right] == ["Gebyr"] and not found.left
-    assert [said[g.left[0].key] for g, _ in found.later] == ["It's late"]
+    assert [theirs[r.key][0] for r in found.right] == ["Gebyr"] and not found.left
+    assert [said[g.left[0].key][0] for g, _ in found.later] == ["It's late"]
     assert found.difference == 3500 + 7000
 
 

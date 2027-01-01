@@ -1497,6 +1497,38 @@ Reports and comments are in the warehouse (`_havn.meeting_reports`,
 `_havn.meeting_schedules`), not in project files,
 because they hold the company's figures. They are in `havn backup`.
 
+## Compare two lists
+
+A bank statement and the bank account in the books should come to the same. **Compare two lists** under
+**More in havn** on the front page says why they do not. Choose two lists and a month. The page opens on the
+bank account with the most postings and the list that has most of its amounts.
+
+A list is anything with a day and an amount:
+
+- an account in the books that stands for money somewhere else: 1500 to 1599, 1900 to 1999 and 2400 to 2499
+- a table from any other source, such as a bank statement uploaded as a spreadsheet, or the payouts from a web shop
+
+havn puts together, the surest first: the same reference and amount, several lines with the same reference and the
+same sum, the same amount up to five days apart, a line and its reversal, and one amount that is the sum of several
+on the other side. When several lines could make up an amount in more than one way, they are left for you.
+
+The page shows what the lists come to, the difference, and the lines behind it:
+
+- what is **missing** from each of the lists
+- what is there in both, but **in another month** in the other list
+
+These add up to the difference, to the øre. A press on a line from the books opens the voucher. When one of the
+lists stops before the month is over, the page says on which day. When one has money in as a minus, its
+amounts are turned.
+
+Nothing is changed in the books or in the lists. The page compares one month at a time. It does not carry over what
+was open from the months before, and the opening balance is not counted.
+No language model is used. Amounts and texts a reader has no access to are not shown. The lists they compared
+last are remembered in their browser.
+
+Two lines for the same thing with different amounts, such as a payout where the fee is taken off, are not put
+together. Both are shown as missing.
+
 ## Exports
 
 An export takes data out: an Excel file, a PDF, a CSV file, a picture, a web

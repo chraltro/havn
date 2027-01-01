@@ -33,6 +33,8 @@ export type Route =
   /** What havn is to remember, with the one to open. */
   | { page: "notes"; note: string | null }
   | { page: "judge"; model: string | null }
+  /** Two lists of the same money held against each other. */
+  | { page: "matching"; left: string; right: string; month: string }
   /** The mail account e-mail is sent from. */
   | { page: "mail" }
   | { page: "missing" };
@@ -78,6 +80,11 @@ export function matchRoute(pathname: string, search = ""): Route {
   if (parts.length === 1 && parts[0] === "notes")
     return { page: "notes", note: new URLSearchParams(search).get("note") };
   if (parts[0] === "judge" && parts.length < 3) return { page: "judge", model: parts[1] ? decode(parts[1]) : null };
+  if (parts.length === 1 && parts[0] === "matching") {
+    const asked = new URLSearchParams(search);
+    const [left, right, month] = ["left", "right", "month"].map((k) => asked.get(k) ?? "");
+    return { page: "matching", left, right, month };
+  }
   if (parts.length === 1 && parts[0] === "mail") return { page: "mail" };
   if (parts.length === 1 && parts[0] === "share") {
     const asked = new URLSearchParams(search);

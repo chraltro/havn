@@ -73,3 +73,37 @@ export interface Source {
   /** When it is loaded by itself: `selected` is null for a time set in the engineer view, `with` are the sources that follow it, and `asleep` is that nothing starts by itself on this server. */
   often?: { selected: "daily" | "weekly" | "hourly" | "manual" | null; next: string | null; with: string[]; asleep?: boolean };
 }
+
+/** Rows of two lists that are in one of them only, or in another month in the other, and what all of them come to. */
+export interface MatchRows extends Table {
+  sum: number;
+}
+
+/** Two lists of the same money held against each other in a month. */
+export interface Matching {
+  lists: { id: string; label: string }[];
+  left: string | null;
+  right: string | null;
+  months: string[];
+  month: string | null;
+  /** A list that was asked for is not there any more, and another is shown. */
+  gone: boolean;
+  /** Why the two could not be compared. */
+  problem: "too_many" | "hidden" | null;
+  result: {
+    left: number;
+    right: number;
+    difference: number;
+    /** Money in is a minus in the one and a plus in the other, and `right` is shown the way `left` counts. */
+    turned: boolean;
+    matched: number;
+    /** What is said of the rows that are missing from each of the lists. */
+    missing: { left: string; right: string };
+    unit: string | null;
+    only_left: MatchRows;
+    only_right: MatchRows;
+    later: MatchRows;
+    /** The last day of a list that stops before the month is over, while the other goes on. */
+    ends: { left?: string; right?: string };
+  } | null;
+}

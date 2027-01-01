@@ -71,6 +71,55 @@ export const BOOK_STRINGS = {
   "voucher.open": { nb: "Åpne bilaget i {source}", en: "Open the voucher in {source}" },
   "voucher.login": { nb: "Du må være logget inn i {source}.", en: "You need to be logged in to {source}." },
   "voucher.show": { nb: "{value}, vis bilaget", en: "{value}, show the voucher" },
+  "foot.check": { nb: "Kontroller", en: "Check" },
+  "match.title": { nb: "Sammenlign to lister", en: "Compare two lists" },
+  "match.text": {
+    nb: "Se hva som gjør at for eksempel kontoutskriften og bankkontoen i regnskapet ikke er like.",
+    en: "See what makes two lists differ, such as the bank statement and the bank account in the books.",
+  },
+  "match.left": { nb: "Liste", en: "List" },
+  "match.right": { nb: "Sammenlignes med", en: "Compared with" },
+  "match.month": { nb: "Måned", en: "Month" },
+  "match.too_few": {
+    nb: "Det trengs to lister med dato og beløp. Koble til en kilde til, eller last opp kontoutskriften.",
+    en: "Two lists with dates and amounts are needed. Connect another source, or upload the bank statement.",
+  },
+  "match.no_month": { nb: "De to listene har ingen måned felles.", en: "The two lists have no month in common." },
+  "match.too_many": {
+    nb: "Det er for mange linjer i {month} til å sammenligne dem.",
+    en: "There are too many lines in {month} to compare them.",
+  },
+  "match.hidden": {
+    nb: "Du har ikke tilgang til beløpene eller datoene i en av listene.",
+    en: "You do not have access to the amounts or the dates in one of the lists.",
+  },
+  "match.gone": {
+    nb: "En av listene finnes ikke lenger. Velg hva du vil sammenligne.",
+    en: "One of the lists is no longer there. Choose what to compare.",
+  },
+  "match.comparing": { nb: "Sammenligner listene", en: "Comparing the lists" },
+  "match.equal": { nb: "Listene stemmer i {month}.", en: "The lists agree in {month}." },
+  "match.evens_out": {
+    nb: "Summene er like i {month}, men noen linjer finnes bare på den ene siden.",
+    en: "The sums are equal in {month}, but some lines are on one side only.",
+  },
+  "match.differs": { nb: "Listene er {value} fra hverandre i {month}.", en: "The lists are {value} apart in {month}." },
+  "match.matched": { nb: "{count} beløp er funnet i begge listene.", en: "{count} amounts were found in both lists." },
+  "match.turned": {
+    nb: "Den ene listen skriver penger inn som minus. Beløpene er snudd slik at listene kan sammenlignes.",
+    en: "One of the lists has money in as a minus. Its amounts are turned so that the lists can be compared.",
+  },
+  "match.ends": {
+    nb: "{list} har ingenting etter {day}. Det den andre listen har etter det, regnes som manglende.",
+    en: "{list} has nothing after {day}. What the other list has after that counts as missing.",
+  },
+  "match.later": { nb: "I en annen måned i den andre listen", en: "In another month in the other list" },
+  "match.later_text": {
+    nb: "Det samme beløpet finnes i begge, på hver sin side av månedsskiftet.",
+    en: "The same amount is in both, on either side of the turn of the month.",
+  },
+  "match.difference": { nb: "Forskjell", en: "Difference" },
+  "match.lines": { nb: "{count|linje|linjer}", en: "{count|line|lines}" },
   "column.about": { nb: "Gjelder", en: "About" },
   "column.voucher_numbers": { nb: "Bilag", en: "Vouchers" },
 } satisfies Record<string, Record<Locale, string>>;

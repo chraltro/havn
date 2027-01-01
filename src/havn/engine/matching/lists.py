@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import re
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -54,6 +55,9 @@ class Side:
     where: tuple[str, str] | None = None
     #: Money in is negative here and positive in the other list.
     opposite: bool = False
+    #: The voucher a row stands on, and the column that is true for what the books opened with.
+    voucher: str | None = None
+    opening: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {k: list(v) if isinstance(v, tuple) else v for k, v in asdict(self).items() if v not in (None, False)}
@@ -92,24 +96,65 @@ def _first(patterns: tuple[str, ...], among: list[str]) -> str | None:
 def sql(side: Side, start: _dt.date, until: _dt.date) -> str:
     day = f"CAST({quote_identifier(side.day)} AS DATE)"
     amount = f"CAST(ROUND({quote_identifier(side.amount)} * {-100 if side.opposite else 100}) AS BIGINT)"
-    others = [f"CAST({quote_identifier(c)} AS VARCHAR)" if c else "NULL" for c in (side.reference, side.text)]
-    kept = (f" AND CAST({quote_identifier(side.where[0])} AS VARCHAR) = {quote_text(side.where[1])}"
-            if side.where else "")
-    table = ".".join(quote_identifier(p) for p in side.table.split(".", 1))
-    return (f"SELECT {day} AS day, {amount} AS amount, {others[0]} AS reference, {others[1]} AS said FROM {table} "
+    others = ", ".join(f"{f'CAST({quote_identifier(c)} AS VARCHAR)' if c else 'NULL'} AS {name}" for c, name in (
+        (side.reference, "reference"), (side.text, "said"), (side.voucher, "voucher")))
+    return (f"SELECT {day} AS day, {amount} AS amount, {others} FROM {_from(side)} "
             f"WHERE {day} BETWEEN DATE '{start.isoformat()}' AND DATE '{until.isoformat()}' "
-            f"AND {quote_identifier(side.amount)} IS NOT NULL{kept} ORDER BY 1, 3, 2, 4")
+            f"AND {quote_identifier(side.amount)} IS NOT NULL{_kept(side)} ORDER BY 1, 3, 2, 4, 5")
+
+
+def months_sql(side: Side) -> str:
+    """The months the list has rows in."""
+    day = f"CAST({quote_identifier(side.day)} AS DATE)"
+    return (f"SELECT DISTINCT CAST(DATE_TRUNC('month', {day}) AS DATE) AS month FROM {_from(side)} "
+            f"WHERE {day} IS NOT NULL AND {quote_identifier(side.amount)} IS NOT NULL{_kept(side)}")
+
+
+def days_sql(side: Side) -> str:
+    """The last day the list has a row on."""
+    return (f"SELECT MAX(CAST({quote_identifier(side.day)} AS DATE)) AS day FROM {_from(side)} "
+            f"WHERE {quote_identifier(side.amount)} IS NOT NULL{_kept(side)}")
+
+
+def alike_sql(side: Side, other: Side) -> str:
+    """How many of the amounts in ``other`` are in ``side`` too, whichever way each of them counts."""
+    def amount(s: Side) -> str:
+        return f"ABS(CAST(ROUND({quote_identifier(s.amount)} * 100) AS BIGINT))"
+
+    return (f"SELECT COUNT(DISTINCT {amount(other)}) AS alike FROM {_from(other)} "
+            f"WHERE {amount(other)} IN (SELECT {amount(side)} FROM {_from(side)} "
+            f"WHERE {quote_identifier(side.amount)} IS NOT NULL{_kept(side)}){_kept(other)}")
+
+
+def _from(side: Side) -> str:
+    return ".".join(quote_identifier(p) for p in side.table.split(".", 1))
+
+
+def _kept(side: Side) -> str:
+    kept = ""
+    if side.where:
+        kept = f" AND CAST({quote_identifier(side.where[0])} AS VARCHAR) = {quote_text(side.where[1])}"
+    return kept + (f" AND {quote_identifier(side.opening)} IS NOT TRUE" if side.opening else "")
 
 
 def read(side: Side, name: str, start: _dt.date, until: _dt.date,
-         fetch: Callable[[str, int], dict]) -> tuple[list[Row], dict[str, str]]:
-    """The rows of a list from ``start`` to ``until``, and the text of each by its key. ``name`` begins the keys."""
+         fetch: Callable[[str, int], dict]) -> tuple[list[Row], dict[str, tuple[str | None, str | None]]]:
+    """The rows of a list from ``start`` to ``until``, and the text and the voucher of each by its key.
+
+    ``name`` begins the keys.
+    """
     got = fetch(sql(side, start, until), MOST_ROWS + 1)["rows"]
     if len(got) > MOST_ROWS:
         raise TooMany(f"{side.table} has more than {MOST_ROWS} rows in this time")
     rows, said = [], {}
-    for n, (day, amount, reference, text) in enumerate(got):
+    for n, (day, amount, reference, text, voucher) in enumerate(got):
         rows.append(Row(f"{name}{n}", as_date(day), int(amount), (reference or "").strip() or None))
-        if text:
-            said[rows[-1].key] = text
+        said[rows[-1].key] = (text, voucher)
     return rows, said
+
+
+def facing(left: list[Row], right: list[Row]) -> bool:
+    """Whether money in on one side is money out on the other: more amounts are found again with the sign turned."""
+    mine = Counter(r.amount for r in left)
+    same, turned = (sum((mine & Counter(way * r.amount for r in right)).values()) for way in (1, -1))
+    return turned > same

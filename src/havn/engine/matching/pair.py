@@ -208,21 +208,27 @@ def _by_amount_alone(near: list[tuple[int, Row]], whole: Row) -> list[int] | Non
 
 @dataclass(frozen=True)
 class Apart:
-    """Why the sum of one list is another than that of the other on a day. ``difference`` is left less right."""
+    """Why the sum of one list is another than that of the other up to a day. ``difference`` is left less right."""
 
     difference: int
     #: With nothing on the other side.
     left: list[Row]
     right: list[Row]
-    #: Groups with a part on that day or before and a part after it, and what each does to the difference.
+    #: Groups with a part in that time and a part outside it, and what each does to the difference.
     later: list[tuple[Group, int]]
 
 
-def apart(found: Matched, until: _dt.date) -> Apart:
-    """What makes the sums differ on ``until``, when both lists go some days past it."""
-    def upto(rows: Iterable[Row]) -> int:
-        return sum(r.amount for r in rows if r.day <= until)
+def apart(found: Matched, until: _dt.date, since: _dt.date | None = None) -> Apart:
+    """What makes the sums differ up to ``until``, when both lists go some days past it.
 
-    left, right = ([r for r in side if r.day <= until] for side in (found.left, found.right))
-    later = [(g, by) for g in found.groups if (by := upto(g.left) - upto(g.right))]
-    return Apart(upto(left) - upto(right) + sum(by for _, by in later), left, right, later)
+    With ``since`` it is the time from that day that counts, and both lists begin some days before it.
+    """
+    def within(rows: Iterable[Row]) -> list[Row]:
+        return [r for r in rows if r.day <= until and (since is None or r.day >= since)]
+
+    def summed(rows: Iterable[Row]) -> int:
+        return sum(r.amount for r in within(rows))
+
+    left, right = within(found.left), within(found.right)
+    later = [(g, by) for g in found.groups if (by := summed(g.left) - summed(g.right))]
+    return Apart(summed(left) - summed(right) + sum(by for _, by in later), left, right, later)

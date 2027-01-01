@@ -1,6 +1,7 @@
 import { request as asked, signedFetch, StatusError } from "../api";
 import type { Brand } from "../charts/brand";
 import type { ModelChoice } from "../api/types/files";
+import type { Matching } from "./sourceTypes";
 import type { Looks, SavedLook } from "../looks/CompanyBrand";
 import type {
   MailAccount,
@@ -213,6 +214,8 @@ export const simple = {
     request<Notes>(noteAt(whose, note, locale), { ...body(change), method: "PUT", accept: [400, 404] }),
   removeNote: (whose: Whose, note: string, locale: Locale) =>
     request<Notes>(noteAt(whose, note, locale), { method: "DELETE", accept: [404] }),
+  matching: (locale: Locale, left: string, right: string, month: string) =>
+    request<Matching>(`/simple/matching?${new URLSearchParams({ locale, left, right, month })}`, { accept: [400] }),
   rules: (locale: Locale) => request<Rules>(`/simple/rules?${lang(locale)}`),
   saveRules: (rules: Pick<Rules, "words" | "groups">, was: Pick<Rules, "words" | "groups">, locale: Locale) =>
     request<Pick<Rules, "words" | "groups">>(`/simple/rules?${lang(locale)}`, { ...body({ ...rules, was }), method: "PUT", accept: [400] }),

@@ -496,6 +496,16 @@ export default function Home() {
               ],
             },
             {
+              label: "foot.check",
+              links: [
+                data.sources.length > 0 && (
+                  <Link key="matching" className="sv-textlink" href="/simple/matching">
+                    {t("match.title")}
+                  </Link>
+                ),
+              ],
+            },
+            {
               label: "foot.out",
               links: [
                 // At the top of every page once there is one.
