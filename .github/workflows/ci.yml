@@ -69,7 +69,7 @@ jobs:
           files=$(find tests -name 'test_*.py' | sort | awk -v part="$PART" 'NR % 4 == part')
           pytest $files -n auto
 
-  # The same tests with the clock set ahead, for a claude/ branch alone. On
+  # The same tests six weeks from now, for a claude/ branch alone. On
   # 1 January 2027 three tests that took it for December stopped a release. What
   # a new month, quarter or year breaks is to be seen here long before it comes.
   ahead:
@@ -77,7 +77,6 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        date: ["2027-02-01 09:00:00", "2028-02-29 12:00:00", "2027-03-31 22:30:00"]
         part: [0, 1, 2, 3]
       fail-fast: false
     steps:
@@ -108,10 +107,11 @@ jobs:
       - name: Run tests
         env:
           PART: ${{ matrix.part }}
-          DATE: ${{ matrix.date }}
+          # A time a test sets on a file is in the same clock as the one it reads.
+          FAKE_UTIME: 1
         run: |
           files=$(find tests -name 'test_*.py' | sort | awk -v part="$PART" 'NR % 4 == part')
-          PATH="$PWD/ahead/bin:$PATH" faketime "$DATE" python -m pytest $files -n auto
+          PATH="$PWD/ahead/bin:$PATH" faketime "+45 days" python -m pytest $files -n auto
 
   python-lint:
     runs-on: ubuntu-latest

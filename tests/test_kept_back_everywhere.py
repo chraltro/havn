@@ -7,6 +7,7 @@ a row policy applies to, and every address a reader can ask with GET is asked.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 
@@ -36,7 +37,8 @@ def planted(table: str, column: str, kind: str):
     if kind == "BOOLEAN":
         return False
     if "TIMESTAMP" in kind or kind == "DATE":
-        return "2026-12-27 10:00:00"
+        # Several pages show the last week alone.
+        return f"{dt.date.today() - dt.timedelta(days=2)} 10:00:00"
     if column.startswith("steps_") or column in ("lineage_impact", "contract_results"):
         return None if kind == "JSON" else 1  # how many steps there were, names of models, and never written
     if kind in NUMBERS or kind.startswith("DECIMAL"):
