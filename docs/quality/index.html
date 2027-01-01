@@ -2772,6 +2772,8 @@ curl<span class="w"> </span>http://localhost:3000/api/assertions/gold.customer_s
 </code></pre></div>
 <p>The first column names the row and has to be the same after every build. The others are what the judgement is made on: when one of them changes, the row is open again.</p>
 <p>The rows are gone through on "To go through" under Quality, and in the simple view on the page that the front page links to. Each one gets "It is fine" with a reason or "Needs fixing", and the check counts those that have neither. Everything that was said is kept in <code>_havn.judgements</code>, also what was taken back.</p>
+<p>A row that needs fixing is listed under "To be fixed" until it is gone from the model. If it is still there in a build more than seven days later, the check counts it again.</p>
+<p>Two columns are optional. Rows with the same <code>case_id</code> are shown as one, with one answer for all of them. <code>case_amount</code> is how much money the case is about, the same on each of its rows.</p>
 <p>What holds for every row of a kind is a rule. "Say it of every row like it" writes one to <code>rules.yml</code> in the project, where it can be changed by hand and followed in Git:</p>
 <div class="highlight"><pre><span></span><code><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">gold.odd_postings</span>
 <span class="w">  </span><span class="nt">when</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">kind = 'cost_missing' AND about = '5000 Wages' AND MONTH(day) = 6</span>
