@@ -2291,6 +2291,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#compare-two-lists" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compare two lists
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cash-flow-for-the-coming-weeks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cash flow for the coming weeks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#exports" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3703,6 +3725,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#compare-two-lists" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Compare two lists
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#cash-flow-for-the-coming-weeks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Cash flow for the coming weeks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#exports" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3848,7 +3892,7 @@ the question, how it was calculated, and how it was checked.</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># project.yml</span>
 <span class="nt">simple_view</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
-<span class="w">  </span><span class="nt">default_view</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">simple</span><span class="w">      </span><span class="c1"># simple | engineer: where "/" sends a browser with no stored choice</span>
+<span class="w">  </span><span class="nt">default_view</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">simple</span><span class="w">      </span><span class="c1"># simple | engineer: where "/" opens</span>
 <span class="w">  </span><span class="nt">locale</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">en</span><span class="w">                </span><span class="c1"># en | nb</span>
 </code></pre></div>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>serve<span class="w"> </span>--schedule
@@ -3872,7 +3916,7 @@ never runs on its own. Schedules follow the workspace's timezone.</p>
 <tr>
 <td><code>simple_view.default_view</code></td>
 <td><code>engineer</code></td>
-<td>Where <code>/</code> goes until the user picks a view</td>
+<td>Where <code>/</code> goes. Somebody who goes to the simple view gets it from then on. The engineer view lasts as long as the tab, and the next visit opens what is set here</td>
 </tr>
 <tr>
 <td><code>simple_view.locale</code></td>
@@ -4049,33 +4093,97 @@ is built after every load and has one row for each thing worth a look:</p>
 <tbody>
 <tr>
 <td><code>same_bill</code></td>
-<td>A bill to a supplier with the same text and amount as one up to 60 days before. A bill that comes every month is left out, unless it comes much too early</td>
+<td>Two bills from a supplier with the same number, give or take letters, something added or two digits that changed places, or with the same amount where a number is lacking. Also the same text and amount</td>
+</tr>
+<tr>
+<td><code>same_voucher</code></td>
+<td>Two vouchers in a month with the same amounts on the same accounts</td>
+</tr>
+<tr>
+<td><code>invoiced_twice</code></td>
+<td>Two invoices to a customer for the same amount within 60 days, where both have not been paid</td>
+</tr>
+<tr>
+<td><code>cost_twice</code></td>
+<td>The same cost within 30 days from a bill, or an expense claim, and straight from the bank</td>
+</tr>
+<tr>
+<td><code>paid_too_much</code></td>
+<td>More has been paid on a bill than it was for</td>
+</tr>
+<tr>
+<td><code>paid_otherwise</code></td>
+<td>A bill paid once, with less than it was for, and the rest left for 60 days</td>
+</tr>
+<tr>
+<td><code>customer_credit</code></td>
+<td>A customer has paid more than the invoices, and still has it to their credit</td>
+</tr>
+<tr>
+<td><code>wrong_customer</code></td>
+<td>A payment that is exactly what another customer owes, and nothing this one was invoiced</td>
+</tr>
+<tr>
+<td><code>payment_as_sale</code></td>
+<td>Money into the bank posted straight to sales, with no invoice in between. Not where sales usually come in that way, as in a shop</td>
+</tr>
+<tr>
+<td><code>unusual_vat</code></td>
+<td>Another VAT code than the supplier or the customer otherwise has, or more VAT deducted than on everything else on the account</td>
+</tr>
+<tr>
+<td><code>unusual_account</code></td>
+<td>The only bill from a supplier that is not on their usual account</td>
+</tr>
+<tr>
+<td><code>unusual_bill</code></td>
+<td>A bill far outside what the supplier's bills vary between, or another amount once where it is always the same</td>
+</tr>
+<tr>
+<td><code>unusual_date</code></td>
+<td>A voucher dated more than 150 days before all those entered around it</td>
+</tr>
+<tr>
+<td><code>asset_or_cost</code></td>
+<td>30,000 or more on an account for small equipment, or less than that on one for assets</td>
+</tr>
+<tr>
+<td><code>left_standing</code></td>
+<td>Money set aside for a cost, or paid ahead, that nobody has touched for 120 days</td>
 </tr>
 <tr>
 <td><code>cost_missing</code></td>
-<td>A month without a cost that comes nearly every month</td>
+<td>A month without a cost that was there in all but one of the months before, and is much the same each time. Not when the same month was empty the year before</td>
+</tr>
+<tr>
+<td><code>bill_missing</code></td>
+<td>The same for one supplier, on an account where others bill as well</td>
+</tr>
+<tr>
+<td><code>not_invoiced</code></td>
+<td>A customer invoiced every month for half a year and not this month, but again the next</td>
 </tr>
 <tr>
 <td><code>far_above_normal</code></td>
 <td>A month where a cost account is far above the highest of the twelve months before</td>
-</tr>
-<tr>
-<td><code>payment_as_sale</code></td>
-<td>Money into the bank posted straight to sales, with no invoice in between</td>
 </tr>
 </tbody>
 </table>
 <p>When there are any, the front page says how many, and so does Home in the engineer
 view under "Needs attention". Both open the list, where
 <a href="#going-through-rows">each row is judged</a>. They never stop a build. The limits are at the top of
-<code>transform/gold/odd_postings.sql</code>: 60 days, five months of history, 1.6 times and
-20,000. A file you have changed is not replaced when the connection is changed.
+<code>transform/gold/odd_postings.sql</code>. A file you have changed is not replaced when the connection is changed.
 No language model is used to find them.</p>
+<p>The list does not find everything, and much of what is on it turns out to be right. It compares numbers,
+dates, accounts and VAT codes, and does not understand what a text says: a private purchase, somebody else's
+bill or a credit note booked as a bill is only found when its amount or account stands out too.
+The newest month is not judged for what is missing until something is posted in the next. Tax and what is done with the
+result (accounts from 8200) are not judged by month.</p>
 <p>A bill that was entered twice and then reversed is not listed. A voucher counts as a reversal when it
 has the opposite amounts on the same accounts, so a credit note for the whole bill does too. havn finds
 this from the amounts: it does not read which voucher Tripletex says was reversed.</p>
 <p>Rows about the same thing are one case, with one answer: the same bill three times, a cost that is missing one
-month and high the next, a month that is high because a bill was entered twice, or payments of one kind booked
+month and high the next, a month that is high because of one bill, or payments of one kind booked
 as sales. A case says how much money may be wrong. That is the most it can be, not what is known to be.</p>
 <p>A project that has the model from before gets this one when the connection is changed, as long as nobody has
 edited the file.</p>
@@ -5158,7 +5266,19 @@ today's figures; the prepared one is kept until the new one is
 ready. Figures are read as the person who prepares the report. If a masking or
 row policy limits that person, the report says that something may be missing.</p>
 <p><strong>Download as Excel</strong> gives a sheet with the overview and one for each part.
-<strong>Earlier versions</strong> at the bottom opens the report as it was each time it was
+<strong>What moved a figure.</strong> When new data has changed the figures of a prepared
+report, "Se hva som er endret" / "See what has changed" under its title lists the
+vouchers that did it: the amount each had in the report, what it is now, and the
+difference, the largest first. A voucher that was moved from one account to
+another is there twice, once on each. A reopened report has the same list, and so has a
+version that was prepared again, against the one before it. The list needs a
+figure that is a sum of rows with a voucher, invoice or order number, and a
+report prepared with 0.9.6 or later. People a policy keeps rows from do not get it,
+and it is not on shared links.</p>
+<p><strong>A load that failed.</strong> A report cannot be prepared while the last load of a
+source behind it has failed. The draft says which source it is and from when the
+figures are. Load it again under Data sources.</p>
+<p><strong>Earlier versions</strong> at the bottom opens the report as it was each time it was
 prepared. A report that was prepared again says which version it is and when the
 first one was prepared. In a draft, "Endret siden den som ble
 klargjort" / "Changed since the one prepared" lists the figures that moved, from what to
@@ -5185,6 +5305,59 @@ until you ask for them. This is a job in
 <p>Reports and comments are in the warehouse (<code>_havn.meeting_reports</code>,
 <code>_havn.meeting_schedules</code>), not in project files,
 because they hold the company's figures. They are in <code>havn backup</code>.</p>
+<h2 id="compare-two-lists">Compare two lists<a class="headerlink" href="#compare-two-lists" title="Permanent link">&para;</a></h2>
+<p>A bank statement and the bank account in the books should come to the same. <strong>Compare two lists</strong> under
+<strong>More in havn</strong> on the front page says why they do not. Choose two lists and a month. The page opens on the
+bank account with the most postings and the list that has most of its amounts.</p>
+<p>A list is anything with a day and an amount:</p>
+<ul>
+<li>an account in the books that stands for money somewhere else: 1500 to 1599, 1900 to 1999 and 2400 to 2499</li>
+<li>a table from any other source, such as a bank statement uploaded as a spreadsheet, or the payouts from a web shop</li>
+</ul>
+<p>havn puts together, the surest first: the same reference and amount, several lines with the same reference and the
+same sum, the same amount up to five days apart, a line and its reversal, and one amount that is the sum of several
+on the other side. When several lines could make up an amount in more than one way, they are left for you.</p>
+<p>The page shows what the lists come to, the difference, and the lines behind it:</p>
+<ul>
+<li>what is <strong>missing</strong> from each of the lists</li>
+<li>what is there in both, but <strong>in another month</strong> in the other list</li>
+<li>what is there in both <strong>with another amount</strong></li>
+</ul>
+<p>These add up to the difference, to the øre. A press on a line from the books opens the voucher. When one of the
+lists stops before the month is over, the page says on which day. When one has money in as a minus, its
+amounts are turned.</p>
+<p>Nothing is changed in the books or in the lists. The page compares one month at a time. It does not carry over what
+was open from the months before, and the opening balance is not counted.
+No language model is used. Amounts and texts a reader has no access to are not shown. The lists they compared
+last are remembered in their browser.</p>
+<p>Two lines with different amounts are the same payment when they have the same reference, or when at least three payments
+have had the same share taken off, up to a tenth, as when a card company keeps its fee. A payout that covers the sales
+of several days with a fee taken off is not put together with them. Both are shown as missing.</p>
+<h2 id="cash-flow-for-the-coming-weeks">Cash flow for the coming weeks<a class="headerlink" href="#cash-flow-for-the-coming-weeks" title="Permanent link">&para;</a></h2>
+<p><strong>Cash flow for the coming weeks</strong>, under <strong>More in havn</strong> on the front page, says what the bank is likely to hold at
+the end of each of the next thirteen weeks. It opens with the week there is least, and warns when that is below zero
+or close enough to it that the usual miss could take it there. A press on a week shows what it is made of and how each
+part was counted.</p>
+<p>The page needs a ledger with the bank accounts (1900 to 1949) and at least three months of it. It counts from the
+last day money moved in the books, like this:</p>
+<ul>
+<li><strong>Invoices you are owed</strong> are expected on the due date plus the days that customer usually takes. One that is more
+  than 60 days past that is not counted on, and is listed at the foot of the page.</li>
+<li><strong>Bills in the books</strong> that are not paid are expected after the days you usually take.</li>
+<li><strong>VAT and payroll tax</strong> are what has built up in the books, on the day it is due, when that is how you have paid it.</li>
+<li><strong>Everything else</strong>, and what usually comes on top of the invoices and bills, follows the last year: the average of
+  the months and the same month last year, half of each. Wages follow the same month last year and how they have changed
+  since. What is paid every other month or every quarter is expected that often. With less than a year of books, the
+  last three or six months are used.</li>
+</ul>
+<p>Money is not expected on weekends and Norwegian public holidays. Buying equipment, new loans, dividends and other
+movements with the owners happen once, and are not expected again. Add those you know of with <strong>Add something the books
+do not know of</strong>. It takes the right to change answers, and everybody who sees the page sees it.</p>
+<p>The page also says how far off it usually is. havn runs the same count from earlier days in your own books, holds it
+against what came, and shows the miss that half the tries were above. What happens once is left out of that, so a
+large purchase nobody has added comes in addition.</p>
+<p>No language model is used, and nothing is changed in the books. Somebody who may not see the amounts in the ledger sees
+nothing here, and a customer's name that is hidden is left out.</p>
 <h2 id="exports">Exports<a class="headerlink" href="#exports" title="Permanent link">&para;</a></h2>
 <p>An export takes data out: an Excel file, a PDF, a CSV file, a picture, a web
 page, or a delivery to another system. Open <strong>Exports</strong> under
