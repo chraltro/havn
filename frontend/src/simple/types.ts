@@ -440,7 +440,8 @@ export interface AnswerCard {
   /** The stretch of time its numbers are of. */
   time?: string | null;
   status: "ok" | "stale" | "failed";
-  preview: { columns: string[]; rows: any[][] } | null;
+  /** `names` is how a name in the first column is shown, where that is another way. */
+  preview: { columns: string[]; rows: any[][]; names?: Record<string, string> } | null;
   headline: Headline | null;
   chart?: Chart | null;
   /** The reader has put it on their front page: when, which is also the order there. */

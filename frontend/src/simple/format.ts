@@ -210,6 +210,9 @@ const SORTING = /^\d{1,2}[.:)]?\s+(?=[^\d\s])/;
 
 /** One table cell in words. */
 /** A Norwegian organisation number is written in threes, whoever sent it. */
+/** A length of time is neither won nor lost below zero: whoever pays a day early is not in the red. */
+export const isTime = (c: Pick<Column, "name">): boolean => /(^|_)(days?|hours?|dager|timer)(_|$)/i.test(c.name);
+
 const COMPANY = /^(org|organi[sz]a[st]jon|organi[sz]ation)s?_?(nr|nummer|number|no|id)$/i;
 const NINE = /^([89]\d\d) ?(\d{3}) ?(\d{3})$/;
 
@@ -220,7 +223,7 @@ export function cell(locale: Locale, v: unknown, column: Column, places?: number
   if (typeof v === "number") return isCode(column.name, [v]) ? String(v) : amount(locale, v / size, column.type, places);
   // DuckDB sends decimals as text, so as not to round them.
   if (typeof v === "string" && isNumeric(column.type) && v.trim() && v.length < 17 && Number.isFinite(Number(v))) return cell(locale, Number(v), column, places, size);
-  const text = column.numbered ? String(v).replace(SORTING, "") : (column.names?.[String(v)] ?? String(v));
+  const text = column.names?.[String(v)] ?? (column.numbered ? String(v).replace(SORTING, "") : String(v));
   if (/^(DATE|TIMESTAMP)/i.test(column.type ?? "")) {
     const name = column.name.toLowerCase();
     const grain = GRAINS.includes(name) ? name : grainOfName(name);

@@ -17,10 +17,13 @@ from __future__ import annotations
 
 import datetime as _dt
 import logging
+import re
+import secrets
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +46,14 @@ WAYS = ("invoice", "oldest")
 #: The accounts for what customers owe, in the Norwegian standard chart.
 _OWED = "account_number BETWEEN 1500 AND 1529 AND customer_id IS NOT NULL"
 
+#: Where the invoices of a day, and the text of a model, go in a query. They are put in when the rest is done, and
+#: nobody who writes a query can know the names.
+_INVOICES_HERE = f"invoices_as_they_stood_{secrets.token_hex(16)}"
+_TEXT_HERE = f"text_goes_here_{secrets.token_hex(16)}"
+
 _at: ContextVar[tuple[Path, _dt.date, dict] | None] = ContextVar("as_it_stood", default=None)
+#: What has been read and worked out of the books for each day, while :func:`one_page` holds.
+_page: ContextVar[dict[tuple[Path, _dt.date], dict] | None] = ContextVar("as_it_stood_on_a_page", default=None)
 
 
 def read_books(conn, sql: str, params: list | None = None) -> list[tuple]:
@@ -68,11 +78,23 @@ class Rewritten:
 @contextmanager
 def on(project_dir: Path | None, day: _dt.date | None) -> Iterator[None]:
     """Everything the simple view reads in here is as it stood at the end of ``day``. None changes nothing."""
-    token = _at.set((Path(project_dir), day, {}) if day and project_dir else _at.get())
+    page = _page.get()
+    kept = {} if page is None or not (day and project_dir) else page.setdefault((Path(project_dir), day), {})
+    token = _at.set((Path(project_dir), day, kept) if day and project_dir else _at.get())
     try:
         yield
     finally:
         _at.reset(token)
+
+
+@contextmanager
+def one_page() -> Iterator[None]:
+    """What is read on one connection for one page reads the books once for each day, not once for each number."""
+    token = _page.set({} if _page.get() is None else _page.get())
+    try:
+        yield
+    finally:
+        _page.reset(token)
 
 
 def day_now() -> _dt.date | None:
@@ -113,8 +135,9 @@ def parsed_sql(sql: str):
     return sqlglot.parse_one(sql.strip().rstrip(";"), read="duckdb")
 
 
-def _tables(sql: str) -> set[str]:
-    return {t.lower() for t in table_refs(sql)[0]}
+@lru_cache(maxsize=1024)
+def _tables(sql: str) -> frozenset[str]:
+    return frozenset(t.lower() for t in table_refs(sql)[0])
 
 
 def _books(relations: set[str], queries: dict[str, str]) -> tuple[set[str], set[str]]:
@@ -337,43 +360,52 @@ def _known_on(conn, day: _dt.date) -> str:
     return f"(SELECT * REPLACE (CASE WHEN paid_date <= DATE '{day}' THEN paid_date END AS paid_date) FROM {INVOICES})"
 
 
-def _on_a_day(conn, tree, queries: dict[str, str], day: _dt.date, way: str, past: bool, amounts: bool = True) -> bool:
-    """Puts what stood at the end of ``day`` in the place of the tables in ``tree`` that come from the books.
+def _say_the_day(tree, day: _dt.date) -> None:
+    """The newest date in the books, and today, are ``day`` in ``tree``."""
+    said = exp.cast(exp.Literal.string(day.isoformat()), "date")
+    for newest in list(tree.find_all(exp.Max)):
+        select = newest.find_ancestor(exp.Select)
+        of = select.args.get("from") or select.args.get("from_") if select else None
+        if of is not None and isinstance(of.this, exp.Table) and isinstance(newest.this, exp.Column) \
+                and _DAY_OF.get(f"{of.this.db}.{of.this.name}".lower()) == newest.this.name.lower():
+            newest.set("this", said.copy())
+    for today in list(tree.find_all(exp.CurrentDate)):
+        today.replace(said.copy())
+
+
+def _on_a_day(sql: str, queries: dict[str, str], day: _dt.date, past: bool, done: dict[str, str | None]) -> str | None:
+    """``sql`` with what stood at the end of ``day`` in the place of the tables that come from the books, or None when
+    it reads none of them. The invoices are named :data:`_INVOICES_HERE`.
 
     Without ``past`` it is today, and only the invoices change: what is unpaid of each, the way the company counts it.
+    Each model is done once, kept in ``done``, and put in as text: a tree of all of them is slow to copy and to write.
     """
-    changed = False
+    tree = parsed_sql(sql)
     if past:
-        said = exp.cast(exp.Literal.string(day.isoformat()), "date")
-        for newest in list(tree.find_all(exp.Max)):
-            select = newest.find_ancestor(exp.Select)
-            of = select.args.get("from") or select.args.get("from_") if select else None
-            if of is not None and isinstance(of.this, exp.Table) and isinstance(newest.this, exp.Column) \
-                    and _DAY_OF.get(f"{of.this.db}.{of.this.name}".lower()) == newest.this.name.lower():
-                newest.set("this", said.copy())
-        for today in list(tree.find_all(exp.CurrentDate)):
-            today.replace(said.copy())
+        _say_the_day(tree, day)
+    put: list[str] = []
     for table in list(tree.find_all(exp.Table)):
         name = f"{table.db}.{table.name}".lower()
         if name == INVOICES:
-            known = _known_on(conn, day) if past else INVOICES
-            sql = _invoices_on(conn, day, way, known) if amounts else f"SELECT * FROM {known} WHERE invoice_date <= DATE '{day}'"
+            text = f"SELECT * FROM {_INVOICES_HERE}"
         elif name == LEDGER and past:
-            sql = f"SELECT * FROM {LEDGER} WHERE posting_date <= DATE '{day}'"
+            text = f"SELECT * FROM {LEDGER} WHERE posting_date <= DATE '{day}'"
         elif name in queries and name.split(".")[0] not in ("landing", "bronze"):
-            books, _ = _books({name}, queries)
-            if not (books if past else INVOICES in books and _counts_unpaid(name, queries)):
-                continue
-            below = parsed_sql(queries[name])
-            if not _on_a_day(conn, below, queries, day, way, past, amounts):
-                continue
-            sql = below.sql(dialect="duckdb")
+            if name not in done:
+                books, _ = _books({name}, queries)
+                of_the_books = books if past else INVOICES in books and _counts_unpaid(name, queries)
+                done[name] = _on_a_day(queries[name], queries, day, past, done) if of_the_books else None
+            text = done[name]
         else:
             continue
+        if text is None:
+            continue
         called = exp.TableAlias(this=exp.to_identifier(table.alias or table.name, quoted=True))
-        table.replace(exp.Subquery(this=parsed_sql(sql), alias=called))
-        changed = True
-    return changed
+        table.replace(exp.Table(this=exp.to_identifier(f"{_TEXT_HERE}_{len(put)}_"), alias=called))
+        put.append(text)
+    if not put:
+        return None
+    return re.sub(rf"{_TEXT_HERE}_(\d+)_", lambda m: f"({put[int(m[1])]})", tree.sql(dialect="duckdb"))
 
 
 def _counts_unpaid(name: str, queries: dict[str, str]) -> bool:
@@ -408,8 +440,15 @@ def holder(conn) -> Callable[[str], str] | None:
             if not held:
                 return sql
             amounts = False
-        tree = parsed_sql(sql)
-        return tree.sql(dialect="duckdb") if day and _on_a_day(conn, tree, queries, day, way, bool(held), amounts) else sql
+        done = held[2].setdefault("models", {}) if held else {}
+        text = _on_a_day(sql, queries, day, bool(held), done) if day else None
+        if text is None or _INVOICES_HERE not in text:
+            return text or sql
+        known = _known_on(conn, day) if held else INVOICES
+        invoices = f"SELECT * FROM {known} WHERE invoice_date <= DATE '{day}'"
+        if amounts:
+            invoices = _invoices_on(conn, day, way, known)
+        return text.replace(_INVOICES_HERE, f"({invoices})")
 
     return hold
 

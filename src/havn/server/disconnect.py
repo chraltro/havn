@@ -14,12 +14,20 @@ import asyncio
 import signal
 from collections.abc import Callable
 
-from havn.engine.client_gone import Reads, current_reads
+from starlette.requests import Request
+from starlette.responses import Response
+
+from havn.engine.client_gone import Reads, current_reads, gone
+from havn.engine.governed_query import GovernedQueryError
+from havn.engine.query_governor import QueryTimeoutError
 
 _PATHS = ("/api/", "/v1/", "/odata", "/public/")
 
 #: Seconds a stopping server gives the answers it is still working on.
 LAST_ANSWERS_S = 1.0
+
+#: What the log says of a request whose client left before the answer, as nginx does.
+CLIENT_LEFT = 499
 
 _present: set[Callable[[], None]] = set()
 
@@ -45,6 +53,13 @@ def when_asked_to_stop(loop: asyncio.AbstractEventLoop) -> None:
             signal.signal(sig, asked)
         except ValueError:  # not the main thread
             return
+
+
+def nobody_waits(request: Request, e: Exception) -> Response:
+    """A query that was stopped because its reader left is no error. Nobody gets this answer."""
+    if not gone():
+        raise e
+    return Response(status_code=CLIENT_LEFT)
 
 
 class StopReadsWhenClientLeaves:
@@ -101,3 +116,10 @@ class StopReadsWhenClientLeaves:
             current_reads.reset(token)
             if watcher is not None:
                 watcher.cancel()
+
+
+def add_to(app) -> None:
+    """Has to be the last that is added, so that it is the outermost."""
+    for stopped in (QueryTimeoutError, GovernedQueryError):
+        app.add_exception_handler(stopped, nobody_waits)
+    app.add_middleware(StopReadsWhenClientLeaves)

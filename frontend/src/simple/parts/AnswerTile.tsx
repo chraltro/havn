@@ -79,7 +79,7 @@ function SmallList({ answer }: { answer: AnswerCard }) {
       <tbody>
         {preview!.rows.map(({ 0: name, [at]: value }, i) => (
           <tr key={i}>
-            <td>{name === null ? t("value.none") : textOf(name, locale)}</td>
+            <td>{name === null ? t("value.none") : (preview!.names?.[String(name)] ?? textOf(name, locale))}</td>
             <td className="sv-num">{typeof value === "number" ? measuredAs(locale, headline!.look?.amounts, headline!.unit)(value) : t("value.none")}</td>
           </tr>
         ))}

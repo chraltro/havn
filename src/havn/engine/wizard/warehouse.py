@@ -490,4 +490,9 @@ def forget_seen_numbers(conn, slugs: list[str], *, but_keep: bool = False) -> No
     """Forget what everybody has seen of ``slugs``, or with ``but_keep`` of every answer that is not one of them."""
     which = "NOT list_contains(?, slug)" if but_keep else "list_contains(?, slug)"
     if conn.execute(f"SELECT 1 FROM _havn.numbers_seen WHERE {which} LIMIT 1", [slugs]).fetchall():
-        conn.execute(f"DELETE FROM _havn.numbers_seen WHERE {which}", [slugs])
+        try:
+            conn.execute(f"DELETE FROM _havn.numbers_seen WHERE {which}", [slugs])
+        except duckdb.TransactionException:
+            # Somebody else who opened the page at this moment is clearing away the same rows.
+            if not but_keep:
+                raise

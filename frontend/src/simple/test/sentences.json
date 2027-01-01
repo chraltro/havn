@@ -1,978 +1,4 @@
 {
- "days-late-per-customer": {
-  "title": {
-   "nb": "Dager for sent betalt per kunde",
-   "en": "Days paid late per customer"
-  },
-  "columns": [
-   "customer_name",
-   "average_days_late"
-  ],
-  "headline": {
-   "nb": {
-    "value": 4.307017543859649,
-    "metric": "average_days_late",
-    "label": "Dager for sent i snitt",
-    "grain": null,
-    "period": null,
-    "previous": null,
-    "previous_period": null,
-    "count": 40,
-    "impossible": false,
-    "share": null,
-    "called": "dager for sent i snitt",
-    "among": null,
-    "look": null,
-    "as_of": "2026-12-01",
-    "about": null,
-    "so_far": null,
-    "few": false,
-    "type": "DOUBLE",
-    "stands": null,
-    "covers": null,
-    "opening": {
-     "rows": [
-      {
-       "label": "Kvam Interiør AS",
-       "value": 36.61818181818182,
-       "text": "36,62 dager"
-      },
-      {
-       "label": "Sande Marine AS",
-       "value": 31.26923076923077,
-       "text": "31,27 dager"
-      },
-      {
-       "label": "Sande Revisjon AS",
-       "value": 24.186813186813186,
-       "text": "24,19 dager"
-      },
-      {
-       "label": "Lien Eiendom AS",
-       "value": 5.75,
-       "text": "5,75 dager"
-      },
-      {
-       "label": "Myhre Marine AS",
-       "value": 4.875,
-       "text": "4,88 dager"
-      }
-     ],
-     "about": "Dager for sent i snitt",
-     "rest": "35 andre.",
-     "total": null,
-     "where": "Per 1. desember 2026."
-    },
-    "told": null,
-    "yours": null,
-    "span": null,
-    "previous_span": null,
-    "held": null,
-    "held_before": null,
-    "also": [],
-    "comparison": null,
-    "top": {
-     "label": "Kvam Interiør AS",
-     "value": 36.61818181818182,
-     "lowest": false,
-     "metric": "average_days_late"
-    },
-    "periods": [],
-    "unit": "dager",
-    "picture": {
-     "x": "customer_name",
-     "grain": null,
-     "order": "desc",
-     "by": "average_days_late",
-     "names": 40,
-     "adds": false,
-     "whole": null,
-     "form": "bars",
-     "shown": 10,
-     "rest": false,
-     "ends": null,
-     "left": null,
-     "series": [
-      {
-       "name": "average_days_late",
-       "metric": "average_days_late",
-       "unit": "dager",
-       "type": "DOUBLE",
-       "panel": 0,
-       "mark": "column",
-       "rest": false,
-       "label": "Dager for sent i snitt"
-      }
-     ],
-     "rows": [
-      [
-       "Kvam Interiør AS",
-       36.61818181818182
-      ],
-      [
-       "Sande Marine AS",
-       31.26923076923077
-      ],
-      [
-       "Sande Revisjon AS",
-       24.186813186813186
-      ],
-      [
-       "Lien Eiendom AS",
-       5.75
-      ],
-      [
-       "Myhre Marine AS",
-       4.875
-      ],
-      [
-       "Tangen Maskin AS",
-       4.333333333333333
-      ],
-      [
-       "Hagen Bygg AS",
-       3.3333333333333335
-      ],
-      [
-       "Bakke Maskin AS",
-       2.7777777777777777
-      ],
-      [
-       "Dahl Eiendom AS",
-       2.388888888888889
-      ],
-      [
-       "Haugen Trykkeri AS",
-       2.0
-      ]
-     ],
-     "all": {
-      "x": "customer_name",
-      "grain": null,
-      "order": "desc",
-      "by": "average_days_late",
-      "names": 40,
-      "adds": false,
-      "whole": null,
-      "form": "bars",
-      "shown": 40,
-      "rest": false,
-      "ends": null,
-      "left": null,
-      "series": [
-       {
-        "name": "average_days_late",
-        "metric": "average_days_late",
-        "unit": "dager",
-        "type": "DOUBLE",
-        "panel": 0,
-        "mark": "column",
-        "rest": false
-       }
-      ],
-      "rows": [
-       [
-        "Kvam Interiør AS",
-        36.61818181818182
-       ],
-       [
-        "Sande Marine AS",
-        31.26923076923077
-       ],
-       [
-        "Sande Revisjon AS",
-        24.186813186813186
-       ],
-       [
-        "Lien Eiendom AS",
-        5.75
-       ],
-       [
-        "Myhre Marine AS",
-        4.875
-       ],
-       [
-        "Tangen Maskin AS",
-        4.333333333333333
-       ],
-       [
-        "Hagen Bygg AS",
-        3.3333333333333335
-       ],
-       [
-        "Bakke Maskin AS",
-        2.7777777777777777
-       ],
-       [
-        "Dahl Eiendom AS",
-        2.388888888888889
-       ],
-       [
-        "Haugen Trykkeri AS",
-        2.0
-       ],
-       [
-        "Fjell Trykkeri AS",
-        1.7692307692307692
-       ],
-       [
-        "Holm Maling AS",
-        1.6666666666666667
-       ],
-       [
-        "Steen Ventilasjon AS",
-        1.6
-       ],
-       [
-        "Tangen Data AS",
-        1.6
-       ],
-       [
-        "Bråten Trykkeri AS",
-        1.1696428571428572
-       ],
-       [
-        "Aasen Bygg AS",
-        1.1111111111111112
-       ],
-       [
-        "Aasen Landskap AS",
-        0.9264069264069265
-       ],
-       [
-        "Holm Catering AS",
-        0.8695652173913043
-       ],
-       [
-        "Bråten Transport AS",
-        0.7850467289719626
-       ],
-       [
-        "Eide Catering AS",
-        0.75
-       ],
-       [
-        "Lie Eiendom AS",
-        0.6666666666666666
-       ],
-       [
-        "Tangen Eiendom AS",
-        0.6551724137931034
-       ],
-       [
-        "Steen Eiendom AS",
-        0.5
-       ],
-       [
-        "Haugen Bygg AS",
-        0.45161290322580644
-       ],
-       [
-        "Nordvik Revisjon AS",
-        0.3620689655172414
-       ],
-       [
-        "Bakke Maling AS",
-        0.24615384615384617
-       ],
-       [
-        "Moen Maling AS",
-        -0.16666666666666666
-       ],
-       [
-        "Kvam Landskap AS",
-        -0.1875
-       ],
-       [
-        "Nordvik Elektro AS",
-        -0.4375
-       ],
-       [
-        "Holm Revisjon AS",
-        -0.4666666666666667
-       ],
-       [
-        "Moen Catering AS",
-        -0.5
-       ],
-       [
-        "Nordvik Marine AS",
-        -0.5714285714285714
-       ],
-       [
-        "Lund Data AS",
-        -0.5806451612903226
-       ],
-       [
-        "Kvam Transport AS",
-        -0.8333333333333334
-       ],
-       [
-        "Aasen Marine AS",
-        -1.1111111111111112
-       ],
-       [
-        "Moen Trykkeri AS",
-        -1.2222222222222223
-       ],
-       [
-        "Berg Rør AS",
-        -1.5
-       ],
-       [
-        "Lie Revisjon AS",
-        -1.6666666666666667
-       ],
-       [
-        "Berg Transport AS",
-        -1.7142857142857142
-       ],
-       [
-        "Haugen Eiendom AS",
-        -2.0
-       ]
-      ]
-     }
-    },
-    "of": {
-     "kind": "all",
-     "count": 40,
-     "adds": false
-    },
-    "unfinished": null,
-    "lead": null,
-    "budget": null
-   },
-   "en": {
-    "value": 4.307017543859649,
-    "metric": "average_days_late",
-    "label": "Average days late",
-    "grain": null,
-    "period": null,
-    "previous": null,
-    "previous_period": null,
-    "count": 40,
-    "impossible": false,
-    "share": null,
-    "called": "days late on average",
-    "among": null,
-    "look": null,
-    "as_of": "2026-12-01",
-    "about": null,
-    "so_far": null,
-    "few": false,
-    "type": "DOUBLE",
-    "stands": null,
-    "covers": null,
-    "opening": {
-     "rows": [
-      {
-       "label": "Kvam Interiør AS",
-       "value": 36.61818181818182,
-       "text": "36.62 days"
-      },
-      {
-       "label": "Sande Marine AS",
-       "value": 31.26923076923077,
-       "text": "31.27 days"
-      },
-      {
-       "label": "Sande Revisjon AS",
-       "value": 24.186813186813186,
-       "text": "24.19 days"
-      },
-      {
-       "label": "Lien Eiendom AS",
-       "value": 5.75,
-       "text": "5.75 days"
-      },
-      {
-       "label": "Myhre Marine AS",
-       "value": 4.875,
-       "text": "4.88 days"
-      }
-     ],
-     "about": "Average days late",
-     "rest": "35 others.",
-     "total": null,
-     "where": "As of 1 December 2026."
-    },
-    "told": null,
-    "yours": null,
-    "span": null,
-    "previous_span": null,
-    "held": null,
-    "held_before": null,
-    "also": [],
-    "comparison": null,
-    "top": {
-     "label": "Kvam Interiør AS",
-     "value": 36.61818181818182,
-     "lowest": false,
-     "metric": "average_days_late"
-    },
-    "periods": [],
-    "unit": "days",
-    "picture": {
-     "x": "customer_name",
-     "grain": null,
-     "order": "desc",
-     "by": "average_days_late",
-     "names": 40,
-     "adds": false,
-     "whole": null,
-     "form": "bars",
-     "shown": 10,
-     "rest": false,
-     "ends": null,
-     "left": null,
-     "series": [
-      {
-       "name": "average_days_late",
-       "metric": "average_days_late",
-       "unit": "days",
-       "type": "DOUBLE",
-       "panel": 0,
-       "mark": "column",
-       "rest": false,
-       "label": "Average days late"
-      }
-     ],
-     "rows": [
-      [
-       "Kvam Interiør AS",
-       36.61818181818182
-      ],
-      [
-       "Sande Marine AS",
-       31.26923076923077
-      ],
-      [
-       "Sande Revisjon AS",
-       24.186813186813186
-      ],
-      [
-       "Lien Eiendom AS",
-       5.75
-      ],
-      [
-       "Myhre Marine AS",
-       4.875
-      ],
-      [
-       "Tangen Maskin AS",
-       4.333333333333333
-      ],
-      [
-       "Hagen Bygg AS",
-       3.3333333333333335
-      ],
-      [
-       "Bakke Maskin AS",
-       2.7777777777777777
-      ],
-      [
-       "Dahl Eiendom AS",
-       2.388888888888889
-      ],
-      [
-       "Haugen Trykkeri AS",
-       2.0
-      ]
-     ],
-     "all": {
-      "x": "customer_name",
-      "grain": null,
-      "order": "desc",
-      "by": "average_days_late",
-      "names": 40,
-      "adds": false,
-      "whole": null,
-      "form": "bars",
-      "shown": 40,
-      "rest": false,
-      "ends": null,
-      "left": null,
-      "series": [
-       {
-        "name": "average_days_late",
-        "metric": "average_days_late",
-        "unit": "days",
-        "type": "DOUBLE",
-        "panel": 0,
-        "mark": "column",
-        "rest": false
-       }
-      ],
-      "rows": [
-       [
-        "Kvam Interiør AS",
-        36.61818181818182
-       ],
-       [
-        "Sande Marine AS",
-        31.26923076923077
-       ],
-       [
-        "Sande Revisjon AS",
-        24.186813186813186
-       ],
-       [
-        "Lien Eiendom AS",
-        5.75
-       ],
-       [
-        "Myhre Marine AS",
-        4.875
-       ],
-       [
-        "Tangen Maskin AS",
-        4.333333333333333
-       ],
-       [
-        "Hagen Bygg AS",
-        3.3333333333333335
-       ],
-       [
-        "Bakke Maskin AS",
-        2.7777777777777777
-       ],
-       [
-        "Dahl Eiendom AS",
-        2.388888888888889
-       ],
-       [
-        "Haugen Trykkeri AS",
-        2.0
-       ],
-       [
-        "Fjell Trykkeri AS",
-        1.7692307692307692
-       ],
-       [
-        "Holm Maling AS",
-        1.6666666666666667
-       ],
-       [
-        "Steen Ventilasjon AS",
-        1.6
-       ],
-       [
-        "Tangen Data AS",
-        1.6
-       ],
-       [
-        "Bråten Trykkeri AS",
-        1.1696428571428572
-       ],
-       [
-        "Aasen Bygg AS",
-        1.1111111111111112
-       ],
-       [
-        "Aasen Landskap AS",
-        0.9264069264069265
-       ],
-       [
-        "Holm Catering AS",
-        0.8695652173913043
-       ],
-       [
-        "Bråten Transport AS",
-        0.7850467289719626
-       ],
-       [
-        "Eide Catering AS",
-        0.75
-       ],
-       [
-        "Lie Eiendom AS",
-        0.6666666666666666
-       ],
-       [
-        "Tangen Eiendom AS",
-        0.6551724137931034
-       ],
-       [
-        "Steen Eiendom AS",
-        0.5
-       ],
-       [
-        "Haugen Bygg AS",
-        0.45161290322580644
-       ],
-       [
-        "Nordvik Revisjon AS",
-        0.3620689655172414
-       ],
-       [
-        "Bakke Maling AS",
-        0.24615384615384617
-       ],
-       [
-        "Moen Maling AS",
-        -0.16666666666666666
-       ],
-       [
-        "Kvam Landskap AS",
-        -0.1875
-       ],
-       [
-        "Nordvik Elektro AS",
-        -0.4375
-       ],
-       [
-        "Holm Revisjon AS",
-        -0.4666666666666667
-       ],
-       [
-        "Moen Catering AS",
-        -0.5
-       ],
-       [
-        "Nordvik Marine AS",
-        -0.5714285714285714
-       ],
-       [
-        "Lund Data AS",
-        -0.5806451612903226
-       ],
-       [
-        "Kvam Transport AS",
-        -0.8333333333333334
-       ],
-       [
-        "Aasen Marine AS",
-        -1.1111111111111112
-       ],
-       [
-        "Moen Trykkeri AS",
-        -1.2222222222222223
-       ],
-       [
-        "Berg Rør AS",
-        -1.5
-       ],
-       [
-        "Lie Revisjon AS",
-        -1.6666666666666667
-       ],
-       [
-        "Berg Transport AS",
-        -1.7142857142857142
-       ],
-       [
-        "Haugen Eiendom AS",
-        -2.0
-       ]
-      ]
-     }
-    },
-    "of": {
-     "kind": "all",
-     "count": 40,
-     "adds": false
-    },
-    "unfinished": null,
-    "lead": null,
-    "budget": null
-   }
-  },
-  "section": {
-   "nb": {
-    "slug": "days-late-per-customer",
-    "title": "Dager for sent betalt per kunde",
-    "kind": "as_of",
-    "metric": "average_days_late",
-    "label": "Dager for sent i snitt",
-    "called": "dager for sent i snitt",
-    "unit": "dager",
-    "value": 4.241666666666666,
-    "changes": [],
-    "as_of": "2026-10-31",
-    "held": null,
-    "held_before": null,
-    "period": null,
-    "period_end": true,
-    "stands": null,
-    "budget": null,
-    "problem": null,
-    "said": null
-   },
-   "en": {
-    "slug": "days-late-per-customer",
-    "title": "Days paid late per customer",
-    "kind": "as_of",
-    "metric": "average_days_late",
-    "label": "Average days late",
-    "called": "days late on average",
-    "unit": "days",
-    "value": 4.241666666666666,
-    "changes": [],
-    "as_of": "2026-10-31",
-    "held": null,
-    "held_before": null,
-    "period": null,
-    "period_end": true,
-    "stands": null,
-    "budget": null,
-    "problem": null,
-    "said": null
-   }
-  },
-  "facts": [
-   {
-    "metric": "average_days_late",
-    "name": null,
-    "period": null,
-    "value": 4.307017543859649
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Aasen Bygg AS",
-    "period": null,
-    "value": 1.1111111111111112
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Aasen Landskap AS",
-    "period": null,
-    "value": 0.9264069264069265
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Aasen Marine AS",
-    "period": null,
-    "value": -1.1111111111111112
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Bakke Maling AS",
-    "period": null,
-    "value": 0.24615384615384617
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Bakke Maskin AS",
-    "period": null,
-    "value": 2.7777777777777777
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Berg Rør AS",
-    "period": null,
-    "value": -1.5
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Berg Transport AS",
-    "period": null,
-    "value": -1.7142857142857142
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Bråten Transport AS",
-    "period": null,
-    "value": 0.7850467289719626
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Bråten Trykkeri AS",
-    "period": null,
-    "value": 1.1696428571428572
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Dahl Eiendom AS",
-    "period": null,
-    "value": 2.388888888888889
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Eide Catering AS",
-    "period": null,
-    "value": 0.75
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Fjell Trykkeri AS",
-    "period": null,
-    "value": 1.7692307692307692
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Hagen Bygg AS",
-    "period": null,
-    "value": 3.3333333333333335
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Haugen Bygg AS",
-    "period": null,
-    "value": 0.45161290322580644
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Haugen Eiendom AS",
-    "period": null,
-    "value": -2.0
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Haugen Trykkeri AS",
-    "period": null,
-    "value": 2.0
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Holm Catering AS",
-    "period": null,
-    "value": 0.8695652173913043
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Holm Maling AS",
-    "period": null,
-    "value": 1.6666666666666667
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Holm Revisjon AS",
-    "period": null,
-    "value": -0.4666666666666667
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Kvam Interiør AS",
-    "period": null,
-    "value": 36.61818181818182
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Kvam Landskap AS",
-    "period": null,
-    "value": -0.1875
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Kvam Transport AS",
-    "period": null,
-    "value": -0.8333333333333334
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Lie Eiendom AS",
-    "period": null,
-    "value": 0.6666666666666666
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Lie Revisjon AS",
-    "period": null,
-    "value": -1.6666666666666667
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Lien Eiendom AS",
-    "period": null,
-    "value": 5.75
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Lund Data AS",
-    "period": null,
-    "value": -0.5806451612903226
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Moen Catering AS",
-    "period": null,
-    "value": -0.5
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Moen Maling AS",
-    "period": null,
-    "value": -0.16666666666666666
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Moen Trykkeri AS",
-    "period": null,
-    "value": -1.2222222222222223
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Myhre Marine AS",
-    "period": null,
-    "value": 4.875
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Nordvik Elektro AS",
-    "period": null,
-    "value": -0.4375
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Nordvik Marine AS",
-    "period": null,
-    "value": -0.5714285714285714
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Nordvik Revisjon AS",
-    "period": null,
-    "value": 0.3620689655172414
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Sande Marine AS",
-    "period": null,
-    "value": 31.26923076923077
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Sande Revisjon AS",
-    "period": null,
-    "value": 24.186813186813186
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Steen Eiendom AS",
-    "period": null,
-    "value": 0.5
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Steen Ventilasjon AS",
-    "period": null,
-    "value": 1.6
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Tangen Data AS",
-    "period": null,
-    "value": 1.6
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Tangen Eiendom AS",
-    "period": null,
-    "value": 0.6551724137931034
-   },
-   {
-    "metric": "average_days_late",
-    "name": "Tangen Maskin AS",
-    "period": null,
-    "value": 4.333333333333333
-   },
-   {
-    "metric": "average_days_late",
-    "names": 40
-   }
-  ]
- },
  "how-customers-pay": {
   "title": {
    "nb": "Slik betaler kundene",
@@ -2753,6 +1779,980 @@
    },
    {
     "metric": "days_since_payment",
+    "names": 40
+   }
+  ]
+ },
+ "days-late-per-customer": {
+  "title": {
+   "nb": "Dager for sent betalt per kunde",
+   "en": "Days paid late per customer"
+  },
+  "columns": [
+   "customer_name",
+   "average_days_late"
+  ],
+  "headline": {
+   "nb": {
+    "value": 4.307017543859649,
+    "metric": "average_days_late",
+    "label": "Dager for sent i snitt",
+    "grain": null,
+    "period": null,
+    "previous": null,
+    "previous_period": null,
+    "count": 40,
+    "impossible": false,
+    "share": null,
+    "called": "dager for sent i snitt",
+    "among": null,
+    "look": null,
+    "as_of": "2026-12-01",
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "type": "DOUBLE",
+    "stands": null,
+    "covers": null,
+    "opening": {
+     "rows": [
+      {
+       "label": "Kvam Interiør AS",
+       "value": 36.61818181818182,
+       "text": "36,6 dager"
+      },
+      {
+       "label": "Sande Marine AS",
+       "value": 31.26923076923077,
+       "text": "31,3 dager"
+      },
+      {
+       "label": "Sande Revisjon AS",
+       "value": 24.186813186813186,
+       "text": "24,2 dager"
+      },
+      {
+       "label": "Lien Eiendom AS",
+       "value": 5.75,
+       "text": "5,8 dager"
+      },
+      {
+       "label": "Myhre Marine AS",
+       "value": 4.875,
+       "text": "4,9 dager"
+      }
+     ],
+     "about": "Dager for sent i snitt",
+     "rest": "35 andre.",
+     "total": null,
+     "where": "Per 1. desember 2026."
+    },
+    "told": null,
+    "yours": null,
+    "span": null,
+    "previous_span": null,
+    "held": null,
+    "held_before": null,
+    "also": [],
+    "comparison": null,
+    "top": {
+     "label": "Kvam Interiør AS",
+     "value": 36.61818181818182,
+     "lowest": false,
+     "metric": "average_days_late"
+    },
+    "periods": [],
+    "unit": "dager",
+    "picture": {
+     "x": "customer_name",
+     "grain": null,
+     "order": "desc",
+     "by": "average_days_late",
+     "names": 40,
+     "adds": false,
+     "whole": null,
+     "form": "bars",
+     "shown": 10,
+     "rest": false,
+     "ends": null,
+     "left": null,
+     "series": [
+      {
+       "name": "average_days_late",
+       "metric": "average_days_late",
+       "unit": "dager",
+       "type": "DOUBLE",
+       "panel": 0,
+       "mark": "column",
+       "rest": false,
+       "label": "Dager for sent i snitt"
+      }
+     ],
+     "rows": [
+      [
+       "Kvam Interiør AS",
+       36.61818181818182
+      ],
+      [
+       "Sande Marine AS",
+       31.26923076923077
+      ],
+      [
+       "Sande Revisjon AS",
+       24.186813186813186
+      ],
+      [
+       "Lien Eiendom AS",
+       5.75
+      ],
+      [
+       "Myhre Marine AS",
+       4.875
+      ],
+      [
+       "Tangen Maskin AS",
+       4.333333333333333
+      ],
+      [
+       "Hagen Bygg AS",
+       3.3333333333333335
+      ],
+      [
+       "Bakke Maskin AS",
+       2.7777777777777777
+      ],
+      [
+       "Dahl Eiendom AS",
+       2.388888888888889
+      ],
+      [
+       "Haugen Trykkeri AS",
+       2.0
+      ]
+     ],
+     "all": {
+      "x": "customer_name",
+      "grain": null,
+      "order": "desc",
+      "by": "average_days_late",
+      "names": 40,
+      "adds": false,
+      "whole": null,
+      "form": "bars",
+      "shown": 40,
+      "rest": false,
+      "ends": null,
+      "left": null,
+      "series": [
+       {
+        "name": "average_days_late",
+        "metric": "average_days_late",
+        "unit": "dager",
+        "type": "DOUBLE",
+        "panel": 0,
+        "mark": "column",
+        "rest": false
+       }
+      ],
+      "rows": [
+       [
+        "Kvam Interiør AS",
+        36.61818181818182
+       ],
+       [
+        "Sande Marine AS",
+        31.26923076923077
+       ],
+       [
+        "Sande Revisjon AS",
+        24.186813186813186
+       ],
+       [
+        "Lien Eiendom AS",
+        5.75
+       ],
+       [
+        "Myhre Marine AS",
+        4.875
+       ],
+       [
+        "Tangen Maskin AS",
+        4.333333333333333
+       ],
+       [
+        "Hagen Bygg AS",
+        3.3333333333333335
+       ],
+       [
+        "Bakke Maskin AS",
+        2.7777777777777777
+       ],
+       [
+        "Dahl Eiendom AS",
+        2.388888888888889
+       ],
+       [
+        "Haugen Trykkeri AS",
+        2.0
+       ],
+       [
+        "Fjell Trykkeri AS",
+        1.7692307692307692
+       ],
+       [
+        "Holm Maling AS",
+        1.6666666666666667
+       ],
+       [
+        "Steen Ventilasjon AS",
+        1.6
+       ],
+       [
+        "Tangen Data AS",
+        1.6
+       ],
+       [
+        "Bråten Trykkeri AS",
+        1.1696428571428572
+       ],
+       [
+        "Aasen Bygg AS",
+        1.1111111111111112
+       ],
+       [
+        "Aasen Landskap AS",
+        0.9264069264069265
+       ],
+       [
+        "Holm Catering AS",
+        0.8695652173913043
+       ],
+       [
+        "Bråten Transport AS",
+        0.7850467289719626
+       ],
+       [
+        "Eide Catering AS",
+        0.75
+       ],
+       [
+        "Lie Eiendom AS",
+        0.6666666666666666
+       ],
+       [
+        "Tangen Eiendom AS",
+        0.6551724137931034
+       ],
+       [
+        "Steen Eiendom AS",
+        0.5
+       ],
+       [
+        "Haugen Bygg AS",
+        0.45161290322580644
+       ],
+       [
+        "Nordvik Revisjon AS",
+        0.3620689655172414
+       ],
+       [
+        "Bakke Maling AS",
+        0.24615384615384617
+       ],
+       [
+        "Moen Maling AS",
+        -0.16666666666666666
+       ],
+       [
+        "Kvam Landskap AS",
+        -0.1875
+       ],
+       [
+        "Nordvik Elektro AS",
+        -0.4375
+       ],
+       [
+        "Holm Revisjon AS",
+        -0.4666666666666667
+       ],
+       [
+        "Moen Catering AS",
+        -0.5
+       ],
+       [
+        "Nordvik Marine AS",
+        -0.5714285714285714
+       ],
+       [
+        "Lund Data AS",
+        -0.5806451612903226
+       ],
+       [
+        "Kvam Transport AS",
+        -0.8333333333333334
+       ],
+       [
+        "Aasen Marine AS",
+        -1.1111111111111112
+       ],
+       [
+        "Moen Trykkeri AS",
+        -1.2222222222222223
+       ],
+       [
+        "Berg Rør AS",
+        -1.5
+       ],
+       [
+        "Lie Revisjon AS",
+        -1.6666666666666667
+       ],
+       [
+        "Berg Transport AS",
+        -1.7142857142857142
+       ],
+       [
+        "Haugen Eiendom AS",
+        -2.0
+       ]
+      ]
+     }
+    },
+    "of": {
+     "kind": "all",
+     "count": 40,
+     "adds": false
+    },
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   },
+   "en": {
+    "value": 4.307017543859649,
+    "metric": "average_days_late",
+    "label": "Average days late",
+    "grain": null,
+    "period": null,
+    "previous": null,
+    "previous_period": null,
+    "count": 40,
+    "impossible": false,
+    "share": null,
+    "called": "days late on average",
+    "among": null,
+    "look": null,
+    "as_of": "2026-12-01",
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "type": "DOUBLE",
+    "stands": null,
+    "covers": null,
+    "opening": {
+     "rows": [
+      {
+       "label": "Kvam Interiør AS",
+       "value": 36.61818181818182,
+       "text": "36.6 days"
+      },
+      {
+       "label": "Sande Marine AS",
+       "value": 31.26923076923077,
+       "text": "31.3 days"
+      },
+      {
+       "label": "Sande Revisjon AS",
+       "value": 24.186813186813186,
+       "text": "24.2 days"
+      },
+      {
+       "label": "Lien Eiendom AS",
+       "value": 5.75,
+       "text": "5.8 days"
+      },
+      {
+       "label": "Myhre Marine AS",
+       "value": 4.875,
+       "text": "4.9 days"
+      }
+     ],
+     "about": "Average days late",
+     "rest": "35 others.",
+     "total": null,
+     "where": "As of 1 December 2026."
+    },
+    "told": null,
+    "yours": null,
+    "span": null,
+    "previous_span": null,
+    "held": null,
+    "held_before": null,
+    "also": [],
+    "comparison": null,
+    "top": {
+     "label": "Kvam Interiør AS",
+     "value": 36.61818181818182,
+     "lowest": false,
+     "metric": "average_days_late"
+    },
+    "periods": [],
+    "unit": "days",
+    "picture": {
+     "x": "customer_name",
+     "grain": null,
+     "order": "desc",
+     "by": "average_days_late",
+     "names": 40,
+     "adds": false,
+     "whole": null,
+     "form": "bars",
+     "shown": 10,
+     "rest": false,
+     "ends": null,
+     "left": null,
+     "series": [
+      {
+       "name": "average_days_late",
+       "metric": "average_days_late",
+       "unit": "days",
+       "type": "DOUBLE",
+       "panel": 0,
+       "mark": "column",
+       "rest": false,
+       "label": "Average days late"
+      }
+     ],
+     "rows": [
+      [
+       "Kvam Interiør AS",
+       36.61818181818182
+      ],
+      [
+       "Sande Marine AS",
+       31.26923076923077
+      ],
+      [
+       "Sande Revisjon AS",
+       24.186813186813186
+      ],
+      [
+       "Lien Eiendom AS",
+       5.75
+      ],
+      [
+       "Myhre Marine AS",
+       4.875
+      ],
+      [
+       "Tangen Maskin AS",
+       4.333333333333333
+      ],
+      [
+       "Hagen Bygg AS",
+       3.3333333333333335
+      ],
+      [
+       "Bakke Maskin AS",
+       2.7777777777777777
+      ],
+      [
+       "Dahl Eiendom AS",
+       2.388888888888889
+      ],
+      [
+       "Haugen Trykkeri AS",
+       2.0
+      ]
+     ],
+     "all": {
+      "x": "customer_name",
+      "grain": null,
+      "order": "desc",
+      "by": "average_days_late",
+      "names": 40,
+      "adds": false,
+      "whole": null,
+      "form": "bars",
+      "shown": 40,
+      "rest": false,
+      "ends": null,
+      "left": null,
+      "series": [
+       {
+        "name": "average_days_late",
+        "metric": "average_days_late",
+        "unit": "days",
+        "type": "DOUBLE",
+        "panel": 0,
+        "mark": "column",
+        "rest": false
+       }
+      ],
+      "rows": [
+       [
+        "Kvam Interiør AS",
+        36.61818181818182
+       ],
+       [
+        "Sande Marine AS",
+        31.26923076923077
+       ],
+       [
+        "Sande Revisjon AS",
+        24.186813186813186
+       ],
+       [
+        "Lien Eiendom AS",
+        5.75
+       ],
+       [
+        "Myhre Marine AS",
+        4.875
+       ],
+       [
+        "Tangen Maskin AS",
+        4.333333333333333
+       ],
+       [
+        "Hagen Bygg AS",
+        3.3333333333333335
+       ],
+       [
+        "Bakke Maskin AS",
+        2.7777777777777777
+       ],
+       [
+        "Dahl Eiendom AS",
+        2.388888888888889
+       ],
+       [
+        "Haugen Trykkeri AS",
+        2.0
+       ],
+       [
+        "Fjell Trykkeri AS",
+        1.7692307692307692
+       ],
+       [
+        "Holm Maling AS",
+        1.6666666666666667
+       ],
+       [
+        "Steen Ventilasjon AS",
+        1.6
+       ],
+       [
+        "Tangen Data AS",
+        1.6
+       ],
+       [
+        "Bråten Trykkeri AS",
+        1.1696428571428572
+       ],
+       [
+        "Aasen Bygg AS",
+        1.1111111111111112
+       ],
+       [
+        "Aasen Landskap AS",
+        0.9264069264069265
+       ],
+       [
+        "Holm Catering AS",
+        0.8695652173913043
+       ],
+       [
+        "Bråten Transport AS",
+        0.7850467289719626
+       ],
+       [
+        "Eide Catering AS",
+        0.75
+       ],
+       [
+        "Lie Eiendom AS",
+        0.6666666666666666
+       ],
+       [
+        "Tangen Eiendom AS",
+        0.6551724137931034
+       ],
+       [
+        "Steen Eiendom AS",
+        0.5
+       ],
+       [
+        "Haugen Bygg AS",
+        0.45161290322580644
+       ],
+       [
+        "Nordvik Revisjon AS",
+        0.3620689655172414
+       ],
+       [
+        "Bakke Maling AS",
+        0.24615384615384617
+       ],
+       [
+        "Moen Maling AS",
+        -0.16666666666666666
+       ],
+       [
+        "Kvam Landskap AS",
+        -0.1875
+       ],
+       [
+        "Nordvik Elektro AS",
+        -0.4375
+       ],
+       [
+        "Holm Revisjon AS",
+        -0.4666666666666667
+       ],
+       [
+        "Moen Catering AS",
+        -0.5
+       ],
+       [
+        "Nordvik Marine AS",
+        -0.5714285714285714
+       ],
+       [
+        "Lund Data AS",
+        -0.5806451612903226
+       ],
+       [
+        "Kvam Transport AS",
+        -0.8333333333333334
+       ],
+       [
+        "Aasen Marine AS",
+        -1.1111111111111112
+       ],
+       [
+        "Moen Trykkeri AS",
+        -1.2222222222222223
+       ],
+       [
+        "Berg Rør AS",
+        -1.5
+       ],
+       [
+        "Lie Revisjon AS",
+        -1.6666666666666667
+       ],
+       [
+        "Berg Transport AS",
+        -1.7142857142857142
+       ],
+       [
+        "Haugen Eiendom AS",
+        -2.0
+       ]
+      ]
+     }
+    },
+    "of": {
+     "kind": "all",
+     "count": 40,
+     "adds": false
+    },
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   }
+  },
+  "section": {
+   "nb": {
+    "slug": "days-late-per-customer",
+    "title": "Dager for sent betalt per kunde",
+    "kind": "as_of",
+    "metric": "average_days_late",
+    "label": "Dager for sent i snitt",
+    "called": "dager for sent i snitt",
+    "unit": "dager",
+    "value": 4.241666666666666,
+    "changes": [],
+    "as_of": "2026-10-31",
+    "held": null,
+    "held_before": null,
+    "period": null,
+    "period_end": true,
+    "stands": null,
+    "budget": null,
+    "problem": null,
+    "said": null
+   },
+   "en": {
+    "slug": "days-late-per-customer",
+    "title": "Days paid late per customer",
+    "kind": "as_of",
+    "metric": "average_days_late",
+    "label": "Average days late",
+    "called": "days late on average",
+    "unit": "days",
+    "value": 4.241666666666666,
+    "changes": [],
+    "as_of": "2026-10-31",
+    "held": null,
+    "held_before": null,
+    "period": null,
+    "period_end": true,
+    "stands": null,
+    "budget": null,
+    "problem": null,
+    "said": null
+   }
+  },
+  "facts": [
+   {
+    "metric": "average_days_late",
+    "name": null,
+    "period": null,
+    "value": 4.307017543859649
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Aasen Bygg AS",
+    "period": null,
+    "value": 1.1111111111111112
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Aasen Landskap AS",
+    "period": null,
+    "value": 0.9264069264069265
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Aasen Marine AS",
+    "period": null,
+    "value": -1.1111111111111112
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Bakke Maling AS",
+    "period": null,
+    "value": 0.24615384615384617
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Bakke Maskin AS",
+    "period": null,
+    "value": 2.7777777777777777
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Berg Rør AS",
+    "period": null,
+    "value": -1.5
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Berg Transport AS",
+    "period": null,
+    "value": -1.7142857142857142
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Bråten Transport AS",
+    "period": null,
+    "value": 0.7850467289719626
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Bråten Trykkeri AS",
+    "period": null,
+    "value": 1.1696428571428572
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Dahl Eiendom AS",
+    "period": null,
+    "value": 2.388888888888889
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Eide Catering AS",
+    "period": null,
+    "value": 0.75
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Fjell Trykkeri AS",
+    "period": null,
+    "value": 1.7692307692307692
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Hagen Bygg AS",
+    "period": null,
+    "value": 3.3333333333333335
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Haugen Bygg AS",
+    "period": null,
+    "value": 0.45161290322580644
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Haugen Eiendom AS",
+    "period": null,
+    "value": -2.0
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Haugen Trykkeri AS",
+    "period": null,
+    "value": 2.0
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Holm Catering AS",
+    "period": null,
+    "value": 0.8695652173913043
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Holm Maling AS",
+    "period": null,
+    "value": 1.6666666666666667
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Holm Revisjon AS",
+    "period": null,
+    "value": -0.4666666666666667
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Kvam Interiør AS",
+    "period": null,
+    "value": 36.61818181818182
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Kvam Landskap AS",
+    "period": null,
+    "value": -0.1875
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Kvam Transport AS",
+    "period": null,
+    "value": -0.8333333333333334
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Lie Eiendom AS",
+    "period": null,
+    "value": 0.6666666666666666
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Lie Revisjon AS",
+    "period": null,
+    "value": -1.6666666666666667
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Lien Eiendom AS",
+    "period": null,
+    "value": 5.75
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Lund Data AS",
+    "period": null,
+    "value": -0.5806451612903226
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Moen Catering AS",
+    "period": null,
+    "value": -0.5
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Moen Maling AS",
+    "period": null,
+    "value": -0.16666666666666666
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Moen Trykkeri AS",
+    "period": null,
+    "value": -1.2222222222222223
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Myhre Marine AS",
+    "period": null,
+    "value": 4.875
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Nordvik Elektro AS",
+    "period": null,
+    "value": -0.4375
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Nordvik Marine AS",
+    "period": null,
+    "value": -0.5714285714285714
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Nordvik Revisjon AS",
+    "period": null,
+    "value": 0.3620689655172414
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Sande Marine AS",
+    "period": null,
+    "value": 31.26923076923077
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Sande Revisjon AS",
+    "period": null,
+    "value": 24.186813186813186
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Steen Eiendom AS",
+    "period": null,
+    "value": 0.5
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Steen Ventilasjon AS",
+    "period": null,
+    "value": 1.6
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Tangen Data AS",
+    "period": null,
+    "value": 1.6
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Tangen Eiendom AS",
+    "period": null,
+    "value": 0.6551724137931034
+   },
+   {
+    "metric": "average_days_late",
+    "name": "Tangen Maskin AS",
+    "period": null,
+    "value": 4.333333333333333
+   },
+   {
+    "metric": "average_days_late",
     "names": 40
    }
   ]

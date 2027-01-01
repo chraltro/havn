@@ -30,6 +30,7 @@ from typing import Any, Callable
 
 import duckdb
 
+from havn.engine.client_gone import gone
 from havn.engine.governance import catalog
 from havn.engine.governed_query import QueryIdentity
 from havn.engine.utils import quote_identifier
@@ -154,7 +155,8 @@ def get(key: str | None) -> Any | None:
 
 
 def put(key: str | None, value: Any) -> None:
-    if key is None:
+    # Queries stop when the one who asked has left, so a page made for nobody may have holes in it.
+    if key is None or gone():
         return
     with _lock:
         _stored[key] = (time.monotonic(), copy.deepcopy(value))

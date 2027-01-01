@@ -5,6 +5,8 @@ All notable changes to havn are documented in this file.
 ## [Unreleased]
 
 ### Changed
+- A dashboard opens in less than half the time after the numbers have been updated, where its answers are about what
+  customers owe or other numbers that stand at a day.
 - "Bank balance per month" says how long the money lasts in a sentence, and leads to the cash flow for the coming weeks.
   It used to be a chart with a hole in every month the balance had risen. It also says how much of the balance is tax
   withheld from wages. Answers that are saved already have it too.
@@ -12,6 +14,13 @@ All notable changes to havn are documented in this file.
 ### Fixed
 - A further number that is missing in many of the periods is no longer drawn as loose ends of a line under the chart. A
   line under the chart says which number it is, and the table still has it.
+- Two who opened the front page at the same moment could get an error instead of what has moved in the numbers.
+- Somebody who leaves a page while it loads no longer fills the log with errors, and what was read of that page is never
+  kept for the next one.
+- A list with several numbers after each name has a heading over each of them. They used to stand together in grey.
+- The lines of an income statement have no sorting number on the front page, and have English names on an English page.
+- An average in days has one decimal, and the numbers in a list have the same number of decimals.
+- Paying early is no longer shown in red.
 
 ## [0.9.6] - 2027-01-01
 

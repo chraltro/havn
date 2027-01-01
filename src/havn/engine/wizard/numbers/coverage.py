@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from havn.engine.ai.spec import OrderTerm
+from havn.engine.client_gone import gone
 from havn.engine.utils import quote_identifier
 from havn.engine.wizard.numbers.compare import day_or_none
 from havn.engine.wizard.numbers.periods import MONTHS_IN, add_months
@@ -86,6 +87,8 @@ def of(conn, metric: Any, user: dict, project_dir: Path | None) -> Coverage | No
     try:
         found = [c for c in (_read(conn, *o, user) for o in dated_columns(conn, metric, user, project_dir)) if c]
     except Exception:  # noqa: BLE001 - the numbers still show; the reason is logged for the engineer
+        if gone():
+            raise
         logger.warning("What the data behind %s covers could not be read", metric.name, exc_info=True)
         return None
     if not found:

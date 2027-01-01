@@ -38,7 +38,8 @@ function needed(values: number[], most: number): number {
 /**
  * The decimals numbers read together get, the same for each of them. An amount has two, and none when one of them is a
  * thousand or more or all are whole. A percentage has one, or two when all of them are less than one. A count of
- * something else has as many as it needs, and so has one with an empty unit. `how` is "ore" where somebody asked for every decimal.
+ * something else has as many as it needs, and so has one with an empty unit. An average goes on for ever, and has one
+ * where a number is ten or more. `how` is "ore" where somebody asked for every decimal.
  * In thousands or millions a number has one, and none from ten thousand and from a milliard up.
  */
 export function places(values: (number | null | undefined)[], unit?: string | null, how?: string | null): 0 | 1 | 2 {
@@ -53,7 +54,10 @@ export function places(values: (number | null | undefined)[], unit?: string | nu
   }
   const money = unit === null || unit === undefined || MONEY.test(unit);
   if (how === "ore") return money ? 2 : least;
-  return large || !least ? 0 : money ? 2 : least;
+  if (large || !least || money) return large || !least ? 0 : 2;
+  // 47.25 hours are what somebody wrote down. 40.333 days are an average, and its hundredths say nothing.
+  const endless = known.some((v) => rounded(v, 2) !== rounded(v, 9));
+  return endless && known.some((v) => Math.abs(v) >= 10) ? 1 : least;
 }
 
 /** A unit that stands somewhere else on the page, to go by when the number is written: 47.5 hours are no amount of money. */

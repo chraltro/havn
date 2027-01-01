@@ -49,7 +49,8 @@ def places(values: Iterable[Any], unit: str | None = None, how: str | None = Non
 
     An amount has two, and none when one of them is a thousand or more or all are whole. A percentage has one, or two
     when all of them are less than one. A count of something else has as many as it needs, and so has one with an
-    empty unit. ``how`` is ``"ore"`` where somebody asked for every decimal. In thousands or millions a number has one,
+    empty unit. An average goes on for ever, and has one where a number is ten or more.
+    ``how`` is ``"ore"`` where somebody asked for every decimal. In thousands or millions a number has one,
     and none from ten thousand and from a milliard up.
     """
     known = [exact(v) for v in values if v is not None]
@@ -66,7 +67,11 @@ def places(values: Iterable[Any], unit: str | None = None, how: str | None = Non
         return 2 if money else _needed(known, 2)
     if any(abs(v) >= WHOLE_FROM for v in known) or not (needed := _needed(known, 2)):
         return 0
-    return 2 if money else needed
+    if money:
+        return 2
+    # 47.25 hours are what somebody wrote down. 40.333 days are an average, and its hundredths say nothing.
+    endless = any(rounded(v, 2) != rounded(v, 9) for v in known)
+    return 1 if endless and any(abs(v) >= 10 for v in known) else needed
 
 
 def unsaid(unit: str | None) -> str | None:

@@ -1140,11 +1140,10 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 .sv-present .hv-bars { --hv-bar-text: calc(22 * var(--u)); }
 .sv-present .hv-bars .hv-bars-of { font-size: calc(20 * var(--u)); }
 .sv-present .hv-bars ol { display: grid; grid-template-columns: fit-content(calc(256 * var(--u))) 1fr auto; column-gap: calc(16 * var(--u)); }
-.sv-present .hv-bars-two ol { grid-template-columns: fit-content(calc(256 * var(--u))) 1fr auto auto; }
+.sv-present .hv-bars-two ol { grid-template-columns: fit-content(calc(256 * var(--u))) 1fr auto repeat(var(--hv-asides, 1), auto); }
 .sv-present .hv-bars li { grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 0; min-height: calc(37 * var(--u)); }
 .sv-present .hv-bars .hv-bar-track { grid-column: 2; grid-row: 1; height: calc(16 * var(--u)); }
 .sv-present .hv-bars .hv-bar-value { grid-column: 3; }
-.sv-present .hv-bars .hv-bar-aside { grid-column: 4; }
 /* The rows of bars share the height there is. */
 .sv-present:not(.sv-present-list) .hv-bars { display: flex; flex-direction: column; flex: 1 0 auto; }
 .sv-present:not(.sv-present-list) .hv-bars ol { flex: 1 0 auto; grid-auto-rows: minmax(calc(37 * var(--u)), auto); }
@@ -1180,11 +1179,10 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 .sv-present-list header { padding-right: 40px; }
 .sv-present-screen { animation: sv-turn 400ms var(--sv-ease); }
 @keyframes sv-turn { from { opacity: 0; } }
-.sv-present-list .hv-bars-two ol { grid-template-columns: minmax(0, 1fr) auto minmax(52px, auto); }
+.sv-present-list .hv-bars-two ol { grid-template-columns: minmax(0, 1fr) auto repeat(var(--hv-asides, 1), minmax(52px, auto)); }
 .sv-present-list .hv-bars-two li { padding-block: 4px; }
 .sv-present-list .hv-bars-two .hv-bar-track { grid-column: 1 / -1; grid-row: auto; height: 6px; }
 .sv-present-list .hv-bars-two .hv-bar-value { grid-column: 2; }
-.sv-present-list .hv-bars-two .hv-bar-aside { grid-column: 3; }
 .sv-present-list footer { justify-content: flex-start; height: auto; }
 
 /* ── Meeting reports ── */
@@ -1532,4 +1530,5 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 .sv :is(.sv-dashlist, .sv-source-title) .sv-more { position: relative; }
 .sv .sv-dashlist .sv-more > button { padding: 10px 0; }
 .sv :is(.sv-dashlist, .sv-source-title) .sv-more .sv-menu-list { left: auto; right: 0; }
+.sv-judge > h1 { margin-bottom: var(--sv-4); }
 .sv-judge { --hv-judge-top: calc(56px + env(safe-area-inset-top)); }

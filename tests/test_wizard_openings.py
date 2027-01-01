@@ -260,3 +260,27 @@ def test_the_weeks_of_a_month_are_those_with_their_thursday_in_it():
 def test_a_stretch_without_figures_has_no_period_to_open_with():
     spec = {"metrics": ["n"], "dimensions": [], "grain": "month", "order_by": []}
     assert openings.of_many({"goal": "Salg per måned i 2020", "spec": spec, "period": "2020-01-01"}, MONTHS, [1] * 24, 1) is None
+
+
+def test_an_average_has_one_decimal_and_a_list_has_the_same_for_all():
+    from havn.engine.wizard.numbers.openings import amount
+
+    late = [40.333333333333336, 31.8125, 4.2]
+    assert [amount(v, "dager", "nb", None, late) for v in late] == ["40,3\xa0dager", "31,8\xa0dager", "4,2\xa0dager"]
+    # What somebody wrote down is not rounded, and an amount goes by its own rule.
+    assert amount(47.25, "timer", "nb", None, [47.25, 7.5]) == "47,25\xa0timer"
+    assert amount(765912.5, "kr", "nb", None, [765912.5, 3]) == "765\xa0913\xa0kr"
+
+
+def test_the_lines_of_an_income_statement_have_english_names_and_no_sorting_number():
+    from havn.engine.wizard.flows.question.result import table_payload
+    from havn.server.routes.simple.home import _preview
+
+    got = {"columns": ["account_line", "result"], "column_types": ["VARCHAR", "DOUBLE"], "row_count": 2, "truncated": False,
+           "rows": [["1 Salgsinntekt", 5.0], ["3 Varekostnad", -2.0]]}
+    column = table_payload(got, None, ["account_line"], "en")["columns"][0]
+    assert column["names"] == {"1 Salgsinntekt": "Sales revenue", "3 Varekostnad": "Cost of goods sold"}
+    card = _preview(got, {"numbered": ["account_line"]}, "nb")
+    assert card["names"] == {"1 Salgsinntekt": "Salgsinntekt", "3 Varekostnad": "Varekostnad"}
+    assert card["rows"][0][0] == "1 Salgsinntekt"
+    assert _preview({**got, "masked": ["account_line"]}, {"numbered": ["account_line"]}, "nb")["names"] == {}

@@ -203,17 +203,19 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
   if (p.form === "bars") {
     const alike = series.filter((s) => s.panel === 0).length;
     if (series.length === 1 || alike < series.length) {
-      // Five more numbers after every name are a table, which the answer has.
-      const others = series.slice(1, series.length > 5 ? 2 : undefined);
+      // Four more numbers after every name are a table, which the answer has.
+      const others = series.slice(1, series.length > 4 ? 2 : undefined);
       // The currency stands with the name, once, and the other units after each number.
       const [first, ...beside] = [series[0], ...others].map((s) => headingOf(locale, { name: s.name, label: s.name, unit: cellUnit(s.unit) ? null : s.unit } as Column));
       const all = others.map((_, i) => p.rows.flatMap((r) => (r[i + 2] === null ? [] : [r[i + 2] as number])));
+      // Each in a column of its own, where there is room to say over it what it is.
+      const apart = (said: string[]) => (caption ? said.join(" · ") : said);
       return (
         <Bars
           rows={rows.map((r) => [r[0], r[1]])}
           under={p.beside}
-          aside={others.length ? p.rows.map(([, , ...values]) => others.map((s, i) => (values[i] === null ? "" : measured(locale, values[i], cellUnit(s.unit), all[i]))).join(" · ")) : undefined}
-          heads={others.length === 1 && !caption ? [first, beside[0]] : undefined}
+          aside={others.length ? p.rows.map(([, , ...values]) => apart(others.map((s, i) => (values[i] === null ? "" : measured(locale, values[i], cellUnit(s.unit), all[i]))))) : undefined}
+          heads={others.length && !caption ? [first, ...beside] : undefined}
           caption={caption ?? (others.length ? t("chart.beside", { first, others: beside.join(", ") }) : undefined)}
           // Eight times "dager" says no more than once in the figure above.
           unit={unsaid(series[0].unit)}

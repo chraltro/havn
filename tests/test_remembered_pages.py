@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import duckdb
 import pytest
 
+from havn.engine import client_gone
 from havn.engine.dashboards import remembered
 from havn.engine.governance import catalog
-from havn.engine.governed_query import QueryIdentity
+from havn.engine.governed_query import GovernedQueryError, QueryIdentity
+from havn.engine.query_governor import QueryTimeoutError
+from havn.engine.wizard import warehouse
+from havn.engine.wizard.numbers import past_balances
 from havn.engine.wizard.saved import answers
+from havn.server import disconnect
 from havn.server.routes.simple import answers as simple
 from havn.server.routes.simple import dashboards as simple_dashboards
 from havn.server.routes.simple import home as home_routes
@@ -395,3 +402,69 @@ def test_a_warehouse_too_large_to_hash_is_kept_by_the_state_of_its_file(tmp_path
     conn.execute("INSERT INTO _havn.audit_log VALUES (2)")
     assert remembered._pages_state(conn) != by_file
     conn.close()
+
+
+def test_a_page_somebody_left_halfway_is_not_kept_and_is_no_error(c, monkeypatch, caplog):
+    d = made(c, "revenue", "per-customer")
+    whole = seen(c, d)
+    remembered.clear()
+    left = client_gone.Reads()
+    real = simple_dashboards.shown_page
+
+    def leaves(*args):
+        token = client_gone.current_reads.set(left)
+        left.stop()
+        try:
+            return real(*args)
+        finally:
+            client_gone.current_reads.reset(token)
+
+    monkeypatch.setattr(simple_dashboards, "shown_page", leaves)
+    with pytest.raises((QueryTimeoutError, GovernedQueryError)):
+        c.get(f"/api/simple/dashboards/{d}")
+    assert "does not run" not in caplog.text
+    monkeypatch.setattr(simple_dashboards, "shown_page", real)
+    assert seen(c, d) == whole
+
+    token = client_gone.current_reads.set(left)
+    try:
+        remembered.put("a key", {"tiles": "with holes"})
+    finally:
+        client_gone.current_reads.reset(token)
+    assert remembered.get("a key") is None
+    # The reader is gone: nobody gets an error. A query that was stopped for another reason is one.
+    stopped = QueryTimeoutError("Query was cancelled")
+    with pytest.raises(QueryTimeoutError):
+        disconnect.nobody_waits(None, stopped)
+    token = client_gone.current_reads.set(left)
+    try:
+        assert disconnect.nobody_waits(None, stopped).status_code == disconnect.CLIENT_LEFT
+    finally:
+        client_gone.current_reads.reset(token)
+
+
+def test_two_who_open_the_front_page_at_once_clear_away_the_same_rows(tmp_path):
+    with duckdb.connect(str(tmp_path / "w.duckdb")) as conn:
+        conn.execute("CREATE SCHEMA _havn")
+        conn.execute("CREATE TABLE _havn.numbers_seen AS SELECT 'kari' AS username, 'old' AS slug")
+        other = conn.cursor()
+        other.execute("BEGIN")
+        warehouse.forget_seen_numbers(other, ["new"], but_keep=True)
+        warehouse.forget_seen_numbers(conn, ["new"], but_keep=True)
+        other.execute("COMMIT")
+        assert conn.execute("SELECT count(*) FROM _havn.numbers_seen").fetchone() == (0,)
+
+
+def test_the_books_of_a_day_are_read_once_for_a_page(tmp_path):
+    day = date(2026, 3, 31)
+    with past_balances.on(tmp_path, day):
+        past_balances._at.get()[2]["holds"] = True
+    with past_balances.one_page():
+        with past_balances.on(tmp_path, day):
+            past_balances._at.get()[2]["holds"] = True
+        with past_balances.on(tmp_path, day):
+            assert past_balances._at.get()[2] == {"holds": True}
+        with past_balances.on(tmp_path, date(2026, 2, 28)):
+            assert past_balances._at.get()[2] == {}
+    with past_balances.on(tmp_path, day):
+        assert past_balances._at.get()[2] == {}

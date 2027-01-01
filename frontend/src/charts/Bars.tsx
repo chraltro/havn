@@ -19,10 +19,10 @@ export interface BarsProps {
   rows: [name: string | null, value: number | null][];
   /** What stands small under a name, such as its address. */
   under?: Record<string, string>;
-  /** What else there is to say of each name, after its number: "34,5 %". */
-  aside?: string[];
+  /** What else there is to say of each name, after its number: "34,5 %". Several things have a column each. */
+  aside?: (string | string[])[];
   /** What the number and `aside` are, over their columns. */
-  heads?: [string, string];
+  heads?: string[];
   /** What the bars are of, where the page has not said it. */
   caption?: string;
   /** What the numbers are, where the title does not say it. */
@@ -81,6 +81,8 @@ export default function Bars({ rows, under, aside, heads, caption, measure, unit
   const loss = (v: number | null) => lossColor({ losses, seriesColors: colors }, v);
   const isRest = (i: number) => !!rest && i === rows.length - 1 && rows[i][0] === rest;
   const follows = byValue({ valueColors: scaled }, rows.map((r, i) => (isRest(i) ? null : r[1])));
+  const besides = (i: number) => (aside ? [aside[i]].flat() : []);
+  const several = besides(0).length > 1;
   const exact = chosen?.exact ?? ((v: number) => exactText(locale, v, unit));
   const stopOf = (i: number): Stop => {
     const [label, v] = rows[i];
@@ -91,7 +93,7 @@ export default function Bars({ rows, under, aside, heads, caption, measure, unit
       head: shown[i],
       lines: [
         { value: v === null ? word(locale, "no_number") : exact(v), ...(total > 0 && v !== null ? { share: shareText(locale, v / total, null) } : {}) },
-        ...(aside?.[i] ? [{ name: "", value: aside[i] }] : []),
+        ...besides(i).flatMap((value, at) => (value ? [{ name: several ? (heads?.[at + 1] ?? "") : "", value }] : [])),
       ],
       raw: isRest(i) ? undefined : label,
       inside: isRest(i) ? insideOf({ locale, rest, left }, 0, num, total, true) : undefined,
@@ -109,14 +111,16 @@ export default function Bars({ rows, under, aside, heads, caption, measure, unit
     setHeld({ at: i, name: rows[i][0], focus: keyboard });
   };
   return (
-    <figure className={aside ? "hv-chart hv-bars hv-bars-two" : "hv-chart hv-bars"} style={scaledText(scale)} aria-label={name}>
+    <figure className={aside ? `hv-chart hv-bars hv-bars-two${several ? " hv-bars-several" : ""}` : "hv-chart hv-bars"} style={scaledText(scale)} aria-label={name}>
       {measure && <p className="hv-measure">{measure}</p>}
       {caption && <p className={heads ? "hv-sr" : "hv-bars-of"}>{caption}</p>}
-      <ol ref={list} style={{ "--hv-rows": rows.length + (heads ? 1 : 0) } as CSSProperties} onPointerDown={(e) => (finger.current = e.pointerType !== "mouse" && !!e.pointerType)}>
+      <ol ref={list} style={{ "--hv-rows": rows.length + (heads ? 1 : 0), ...(several && { "--hv-asides": besides(0).length }) } as CSSProperties} onPointerDown={(e) => (finger.current = e.pointerType !== "mouse" && !!e.pointerType)}>
         {heads && (
           <li className="hv-bars-heads" aria-hidden="true">
             <span className="hv-bar-value">{heads[0]}</span>
-            <span className="hv-bar-aside">{heads[1]}</span>
+            {heads.slice(1).map((head, at) => (
+              <span key={at} className="hv-bar-aside">{head}</span>
+            ))}
           </li>
         )}
         {rows.map(([label, v], i) => {
@@ -159,7 +163,9 @@ export default function Bars({ rows, under, aside, heads, caption, measure, unit
                 {under?.[whole] && <small>{under[whole]}</small>}
               </span>
               <span className="hv-bar-value">{v === null ? word(locale, "no_number") : said(v)}</span>
-              {aside && <span className="hv-bar-aside">{aside[i]}</span>}
+              {besides(i).map((said, at) => (
+                <span key={at} className="hv-bar-aside">{said}</span>
+              ))}
               <span className="hv-bar-track" aria-hidden="true">
                 <span
                   className={(v ?? 0) < 0 ? (loss(v) ? "hv-bar-below hv-bar-loss" : "hv-bar-below") : undefined}

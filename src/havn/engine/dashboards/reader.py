@@ -14,6 +14,7 @@ from typing import Any
 
 from havn.engine import differences
 from havn.engine.ai.spec import OrderTerm, QuerySpec, spec_of
+from havn.engine.client_gone import gone
 from havn.engine.dashboards import naming, numbered, relations, subtotals, totals
 from havn.engine.dashboards.forms import cut, ends
 from havn.engine.dashboards.windows import Range
@@ -61,9 +62,13 @@ def guarded(name: str, read, day: _dt.date | None = None, project_dir: Path | No
     except (MaskedColumnAccessError, Unreadable):
         return None, "hidden"
     except GovernedQueryError as e:
+        if gone():
+            raise
         logger.info("%s does not run on a dashboard: %s", name, e)
         return None, "hidden" if e.status_code == 403 and not e.does_not_fit else "failed"
     except Exception:  # noqa: BLE001 - shown on the tile, logged for the engineer
+        if gone():
+            raise  # nobody waits for the rest of the tiles either
         logger.warning("%s does not run on a dashboard", name, exc_info=True)
         return None, "failed"
 

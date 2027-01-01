@@ -101,7 +101,7 @@ function LooseTables({ tables, canDecide }: { tables: SourceTable[]; canDecide: 
           const name = `${table.schema}.${table.name}`;
           return (
             <li key={name}>
-              <span className="sv-col">{name}</span>
+              <span className="sv-col" title={name}>{tables.some((other) => other !== table && other.label === table.label) ? name : table.label}</span>
               <span className="sv-line">
                 <Mark tone={table.undecided ? "warn" : "pass"} />
                 <span>{t(table.undecided ? "sources.loose_undecided" : "sources.loose_decided", {
@@ -113,7 +113,7 @@ function LooseTables({ tables, canDecide }: { tables: SourceTable[]; canDecide: 
                 <ButtonLink
                   small
                   href={`/simple/sources?columns=${encodeURIComponent(name)}`}
-                  aria-label={t("sources.columns_named", { source: name })}
+                  aria-label={t("sources.columns_named", { source: table.label })}
                 >
                   {t("sources.columns")}
                 </ButtonLink>

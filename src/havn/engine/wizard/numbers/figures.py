@@ -95,11 +95,13 @@ _FAR = Decimal("0.05")
 _CENT = Decimal("0.01")
 
 
-def say(value: Any, unit: str | None = None, locale: str = "nb", *, signed: bool = False) -> str | None:
-    """``value`` as a person writes it: whole from a thousand up, one decimal for a percentage."""
+def say(value: Any, unit: str | None = None, locale: str = "nb", *, signed: bool = False,
+        digits: int | None = None) -> str | None:
+    """``value`` as a person writes it: whole from a thousand up, one decimal for a percentage.
+    Give ``digits`` for one that stands beside others."""
     if value is None or isinstance(value, bool):
         return None
-    digits = places([value], unit)
+    digits = places([value], unit) if digits is None else digits
     v = rounded(value, digits)
     text = f"{abs(v):,.{digits}f}"
     if locale == "nb":

@@ -89,7 +89,7 @@ from havn.engine.semantic import DimensionFilter, load_metrics
 from havn.engine.sql_analysis.refs import fetch_column_catalog
 from havn.engine.wizard import house
 from havn.engine.wizard.config import WizardConfigError, load_wizard_config
-from havn.engine.wizard.numbers import coverage, hidden, money, small_groups
+from havn.engine.wizard.numbers import coverage, hidden, money, past_balances, small_groups
 from havn.engine.wizard.numbers.hidden import page_snapshot
 from havn.engine.wizard.numbers.periods import MONTHS_IN, add_months
 from havn.engine.wizard.plans.plan import caveat
@@ -971,7 +971,8 @@ class DashboardRun:
         shown = self.period
         years = list(dict.fromkeys(m[:4] for m in months))
         quarters = list(dict.fromkeys(f"{m[:4]}-Q{(int(m[5:]) + 2) // 3}" for m in months))
-        tiles = [t for w in store.in_reading_order(self.dashboard) if (t := self.tile(w)) is not None]
+        with past_balances.one_page():
+            tiles = [t for w in store.in_reading_order(self.dashboard) if (t := self.tile(w)) is not None]
         return {"period": _plain({"id": shown.id, "kind": shown.kind, "start": shown.range.start, "end": shown.range.end,
                                   "first": first, "last": newest, "months": months, "quarters": quarters,
                                   "years": years}), "tiles": tiles}

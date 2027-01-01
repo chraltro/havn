@@ -13,7 +13,7 @@ import { nameOf, readable } from "../../charts/columns";
 import TimeChart from "../../charts/TimeChart";
 import { CountedIn } from "../../charts/Tooltip";
 import { periodText, spanText, valueText } from "../../charts/format";
-import { places as placesOf, sizeOf } from "../../charts/rounding";
+import { places as placesOf, sizeOf, unsaid } from "../../charts/rounding";
 import { counted } from "../../table/cellSum";
 import { numbersIn, ofTable, withoutText } from "../../table/differences";
 import { withSums } from "../../table/subtotals";
@@ -531,7 +531,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
           <Bars
             rows={bars}
             // Eight times "dager" says no more than once in the figure above.
-            unit={tile.unit === "%" ? "%" : null}
+            unit={unsaid(tile.unit)}
             name={name}
             color={Array.isArray(own?.palette) ? own.palette[0] : undefined}
             colors={tile.look?.seriesColors}

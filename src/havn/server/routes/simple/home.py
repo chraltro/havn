@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from havn import parts
 from havn.engine.ai.gate import speaks_of_people
-from havn.engine.dashboards import remembered
+from havn.engine.dashboards import numbered, remembered
 from havn.engine.governance.catalog import pinned
 from havn.engine.governed_query import QueryIdentity
 from havn.engine.no_python import is_no_python
@@ -283,6 +283,17 @@ def _about(session) -> str | None:
     return (words if len(words) <= 80 else words[:79].rstrip() + "…") or None
 
 
+def _preview(got: dict, a: dict, locale: str) -> dict:
+    """The first rows, and how the names in the first column are shown where that is another way."""
+    first, rows = got["columns"][:1], got["rows"][:PREVIEW_ROWS]
+    called = {}
+    if first and first[0] not in (got.get("masked") or []):
+        texts = [r[0] for r in got["rows"] if isinstance(r[0], str)]
+        called = numbered.names(texts, first[0] in (a.get("numbered") or []), locale, first[0])
+    return {"columns": got["columns"], "rows": [[as_json(v) for v in r] for r in rows],
+            "names": {r[0]: called[r[0]] for r in rows if r and r[0] in called}}
+
+
 def _home(conn, user: dict, locale: str, numbers: bool = True) -> dict:
     """The sources and the answers with their numbers: what stays the same until the data or the rules change."""
     from havn.engine.ingest_sources import project_sources
@@ -337,8 +348,7 @@ def _home(conn, user: dict, locale: str, numbers: bool = True) -> dict:
             a = over_time_of(conn, small_groups.guard(conn, project_dir, a, user), metrics, user, locale)
             item["time"] = (a.get("over") or {}).get("label")
             got = answers.read_answer(conn, a, metrics, user, locale, partial(read_for, locale=locale))
-            item["preview"] = {"columns": got["columns"],
-                               "rows": [[as_json(v) for v in r] for r in got["rows"][:PREVIEW_ROWS]]}
+            item["preview"] = _preview(got, a, locale)
             item["headline"], item["bars"] = on_a_card(headline_of(conn, a, metrics, user, got, locale))
             item["chart"] = a.get("chart")
         except Exception:  # noqa: BLE001 - shown as a failed answer, logged for the engineer

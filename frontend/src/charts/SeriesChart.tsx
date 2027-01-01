@@ -6,6 +6,7 @@ import type { Left } from "./fold";
 import Frame from "./Frame";
 import { useScale, useSteadyOrder } from "./onPage";
 import type { Input } from "./plot";
+import { isShare } from "../table/totals";
 import { useDressed } from "./brand";
 import { coin, colorsOf, slotsOf, numbersOf, restColor, usualText } from "./style";
 import type { ChartConfig } from "./types";
@@ -137,7 +138,8 @@ export default function SeriesChart({ rows: asked, series: parts, kind, grain, s
               .map((s) => {
                 const { unit } = series[drawn.indexOf(s)];
                 const said = unit === "%" ? unit : (coin(look) ?? unit);
-                return s.name + (said && !s.name.includes(said) ? ` (${said})` : "");
+                const has = said && (s.name.includes(said) || (said === "%" && isShare(s.name)));
+                return s.name + (said && !has ? ` (${said})` : "");
               })
               .join(", ");
           return {

@@ -10,6 +10,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from havn.engine.currency import project_currency
+from havn.engine.dashboards.store import all_or_nothing
 from havn.engine.wizard import warehouse
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.numbers import money, small_groups
@@ -58,7 +59,9 @@ def what_moved(
                 now["rights"] = rights
             unit = money.first(a, metrics, locale, get_project_dir())
             least = moved_since.LEAST_MONEY if unit == currency else moved_since.LEAST
-            found = moved_since.look(conn, username, slug, now, only_new=new, least=least) if now else None
+            # The same person may have the page open twice.
+            look = partial(moved_since.look, conn, username, slug, now, only_new=new, least=least)
+            found = all_or_nothing(conn, look) if now else None
         except HTTPException:
             continue
         except Exception:  # noqa: BLE001 - the answer itself says what is wrong with it

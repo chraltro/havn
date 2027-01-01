@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useCopy } from "../context";
-import { cell, decimals, headingOf, isNumeric, whole } from "../format";
+import { cell, decimals, headingOf, isNumeric, isTime, whole } from "../format";
 import { found, grouping, groups, pressed, sorted, sumsOf, totalOf, type Order } from "../rowsOf";
 import { roundsApart } from "../roundingNote";
 import { columnLabel, type StringId } from "../strings";
@@ -281,7 +281,7 @@ export default function DataTable({ table: given, label, hiddenWords = "table.hi
                         key={c.name}
                         data-opens={byIt ? "" : undefined}
                         onClick={byIt ? () => onOpen(row, openColumn) : undefined}
-                        className={isNumeric(c.type) && Number(row[j]) < 0 && !stops.length ? `${classOf(c.type, j)} sv-minus` : classOf(c.type, j)}
+                        className={isNumeric(c.type) && Number(row[j]) < 0 && !stops.length && !isTime(c) ? `${classOf(c.type, j)} sv-minus` : classOf(c.type, j)}
                         {...counted(c.name, isNumeric(c.type), row[j], codes[j], table.written ? cellSize(table.written.columnFormats?.[c.name] ?? { format: table.written.numberFormat, units: table.written.displayUnits }) : 1)}
                       >
                         {text === "" && (row[j] === null || row[j] === undefined) ? (

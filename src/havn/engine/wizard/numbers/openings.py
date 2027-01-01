@@ -16,12 +16,13 @@ kind: its figure is what it opens with. Nothing here reads the warehouse.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from havn.engine.ai.spec import QuerySpec, spec_of
-from havn.engine.rounding import places, rounded, size_of
+from havn.engine.rounding import places, rounded, size_of, unsaid
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.numbers import money
 from havn.engine.wizard.numbers.compare import bucket
@@ -154,10 +155,13 @@ def asked_first(answer: dict, got: dict) -> dict:
 _SIZED: dict[str | None, dict[str, str]] = {"thousand": {"nb": "tusen", "en": "thousand"}, "million": {"nb": "mill.", "en": "million"}}
 
 
-def amount(value: Any, unit: str | None, locale: str, how: str | None = None) -> str:
+def amount(value: Any, unit: str | None, locale: str, how: str | None = None, beside: Iterable[Any] = ()) -> str:
     """"−101 482 kr", with spaces that never break over two lines. Whole from ten kroner up, and from a thousand of anything else, as the page writes them.
-    ``how`` is what the page writes its amounts in (:mod:`havn.engine.rounding`): "2 685 tusen kr"."""
+    ``how`` is what the page writes its amounts in (:mod:`havn.engine.rounding`): "2 685 tusen kr".
+    ``beside`` are the numbers it is read together with, where what is counted is no amount."""
     v = Decimal(str(value))
+    if unit and (beside := list(beside)) and unsaid(unit) is not None:
+        return (say(v, unit, locale, digits=places(beside, unit)) or "").replace("-", "\u2212", 1).replace(" ", SAME)
     if unit and unit.lower() in CURRENCY_CODES and (size := size_of(how, unit)) > 1:
         text = f"{rounded(v / size, places([v], unit, how)):,}"
         text = f"{text if locale == 'en' else text.replace(',', ' ').replace('.', ',')} {_SIZED[how][locale]} {unit}"
@@ -262,10 +266,11 @@ def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, 
         count += 1
     shown, left = listed[:count], listed[count:]
     missing = t("open.nameless", locale)
+    beside = [r[value] for r in shown]
 
     def short(v: Any) -> str:
         # "2 stopp", and not "574 719 ordrebeløp i alt": several words stand over the numbers.
-        return " ".join(filter(None, [amount(v, unit, locale, amounts), None if " " in (word or "") else word]))
+        return " ".join(filter(None, [amount(v, unit, locale, amounts, beside), None if " " in (word or "") else word]))
 
     def row(r: list) -> dict:
         name = (names or {}).get(r[label], r[label])

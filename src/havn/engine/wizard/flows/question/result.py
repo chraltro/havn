@@ -14,6 +14,7 @@ from havn.engine.ai.spec import QuerySpec, spec_of
 from havn.engine.currency import project_currency
 from havn.engine.dashboards import forms, look
 from havn.engine.dashboards.forms import adds_up, metrics_of
+from havn.engine.dashboards import numbered as sorted_names
 from havn.engine.dashboards.numbered import is_numbered
 from havn.engine.semantic import TIME_GRAINS, load_metrics
 from havn.engine.utils import error_place
@@ -79,7 +80,8 @@ def table_payload(got: dict, labels: dict[str, str] | None = None, numbered: lis
     """What :func:`.answers.read_rows` returned, as the client gets it; ``labels`` from :func:`.plan.column_labels`.
 
     A column whose names start with a number for the sorting (``numbered`` are those the plan wrote so) says so. The
-    values stay as they are: the rows behind one are found by it. So do accounts, which in English come with ``names``.
+    values stay as they are: the rows behind one are found by it. So do accounts and the lines
+    of an income statement, which in English come with ``names``.
     ``adds`` are the columns whose rows can be added up, ``units`` the currency of those that hold amounts, and ``whole`` in ``got`` the
     shares of all of them.
     """
@@ -99,10 +101,8 @@ def table_payload(got: dict, labels: dict[str, str] | None = None, numbered: lis
     summed = {n.lower() for n in adds} - {n.lower() for n in masked} if not few else set()
     whole = got.get("whole") or {}
     english = {
-        n: {
-            v: name if n in sorting else f"{name} ({v})"
-            for v, name in account_names.names([row[i] for row in got["rows"]], locale, n).items()
-        }
+        n: sorted_names.names([row[i] for row in got["rows"]], True, locale, n) if n in sorting else
+        {v: f"{name} ({v})" for v, name in account_names.names([row[i] for row in got["rows"]], locale, n).items()}
         for i, n in enumerate(got["columns"])
         if locale == "en" and n not in masked
     }

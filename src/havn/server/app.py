@@ -521,9 +521,7 @@ async def branch_switch_middleware(request, call_next):
 
 
 # Last added, so outermost: it must be the one that reads from the connection.
-from havn.server.disconnect import StopReadsWhenClientLeaves  # noqa: E402
-
-app.add_middleware(StopReadsWhenClientLeaves)
+disconnect.add_to(app)
 
 # ---------------------------------------------------------------------------
 # Include all route modules
