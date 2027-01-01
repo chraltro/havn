@@ -196,3 +196,21 @@ def test_the_odd_postings_come_with_the_books_and_stay_as_edited(project, provid
         # Disconnecting takes the views havn wrote, not a model somebody has changed.
         body = step_to(c, start(c, "remove_source", source="tripletex"), "remove", expect="removed")
     assert body and model.is_file() and not (project / "transform/bronze/acc_ledger_posting.sql").exists()
+
+
+def test_the_odd_postings_are_open_to_people_when_their_text_is_hidden_from_the_model(project, provider, fake):  # noqa: F811
+    with client_for(project) as c:
+        connect_tripletex(c, credentials(c))
+        [waits] = c.get("/api/simple/home?locale=en").json()["judge"]
+        name = f"/api/judgements/{waits['model']}"
+        body = c.get(name).json()
+        text = [x["name"] for x in body["columns"]].index("about")
+        assert body["rows"] and not body["masked"] and not any("***" in str(r["cells"][text]) for r in body["rows"])
+        assert [x["model"] for x in c.get("/api/judgements").json()] == [waits["model"]]
+        flag = body["rows"][0]["flag"]
+        after = c.post(name, json={"flags": [flag], "answer": "fine", "reason": "Known"}).json()
+        assert next(r for r in after["rows"] if r["flag"] == flag)["judgement"]["answer"] == "fine"
+        # Whoever asks for a coding agent is told no more than it is anywhere else.
+        assert c.get(name, headers={"X-Havn-Agent": "1"}).status_code == 403
+        r = c.post("/api/wizard/sessions", json={"kind": "look_through", "locale": "en", "source": waits["model"]})
+        assert r.status_code == 200, r.text

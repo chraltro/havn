@@ -25,6 +25,7 @@ from havn.engine.ai.config import AIConfigError
 from havn.engine.ai.gate import find_values, put_back, result_rows, table_context
 from havn.engine.dashboards.windows import workspace_today
 from havn.engine.descriptions import READ
+from havn.engine.masking_rewriter import MaskedColumnAccessError
 from havn.engine.transform.discovery import discover_all_models
 from havn.engine.utils import error_place, quote_identifier, quote_text
 from havn.engine.wizard import rules, warehouse
@@ -235,17 +236,23 @@ def _through_the_gate(ctx: Ctx, cur: Any, model: Any, key: str, flags: list[str]
         return {}
     newest = f"{quote_identifier(day)} DESC, " if day else ""
     named = ", ".join(map(quote_text, flags))
-    got = result_rows(
-        cur, f"SELECT * FROM {model.full_name} WHERE CAST({quote_identifier(key)} AS VARCHAR) IN ({named}) "
-        f"ORDER BY {newest}{quote_identifier(key)}",
-        ctx.user, project_dir=ctx.rt.project_dir, stand_ins=seen.names, limit=most)
-    if got.withheld or got.shown(key) != "value":
+    try:
+        got = result_rows(
+            cur, f"SELECT * FROM {model.full_name} WHERE CAST({quote_identifier(key)} AS VARCHAR) IN ({named}) "
+            f"ORDER BY {newest}{quote_identifier(key)}",
+            # Which rows are asked for is the list's own doing, and says nothing of what a hidden name is.
+            ctx.user, project_dir=ctx.rt.project_dir, stand_ins=seen.names, limit=most, asked=True)
+    except MaskedColumnAccessError:  # what names the rows is hidden from everybody
         return {}
+    if got.withheld or got.shown(key) == "hidden" or all(c["shown"] != "value" for c in got.columns):
+        return {}
+    # A name that is hidden from the model is the same stand-in for the same row, and is not among the cells it is told.
+    flag_of = {str(f if got.shown(key) == "value" else seen.names.token(key, f)): f for f in flags}
     told = got.payload(most)
     at = next(i for i, c in enumerate(told["columns"]) if c["name"].lower() == key.lower())
     shown = [i for i, c in enumerate(told["columns"]) if i != at and c.get("shown") != "hidden"]
     columns = [told["columns"][i] for i in shown]
-    return {f"r{n}": {"flag": str(row[at]), "cells": {c["name"]: row[i] for c, i in zip(columns, shown)},
+    return {f"r{n}": {"flag": flag_of[str(row[at])], "cells": {c["name"]: row[i] for c, i in zip(columns, shown)},
                       "sent": got.sent, "told": {"columns": columns, "rows": [[row[i] for i in shown]]}}
             for n, row in enumerate(told["rows"], 1)}
 

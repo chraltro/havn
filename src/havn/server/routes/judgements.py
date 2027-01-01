@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from havn.clock import stamp
 from havn.engine import judgements
 from havn.engine.dashboards.windows import workspace_today
+from havn.engine.governance.viewer import on_page
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, run_governed_query
 from havn.engine.ingest_sources import project_sources
 from havn.engine.judgements import Rule, RulesError
@@ -73,6 +74,17 @@ def _model_or_404(conn, name: str) -> Any:
     if found is None:
         raise HTTPException(404, f"{name} has no rows to judge")
     return found
+
+
+def _reading(conn, user: dict, model: Any) -> dict:
+    """``user`` as the one who reads the rows of ``model``, in either view.
+
+    What is hidden from the language model only is not hidden from people, and the simple view's pages show it. So
+    somebody the engineer view keeps a column from reads the rows as they do there. A coding agent does not.
+    """
+    if user.get("agent") or not answers.is_limited(conn, get_project_dir(), [model.full_name], user):
+        return user
+    return on_page(user)
 
 
 def _standing(conn, model: Any, columns: list[str]) -> dict[str, dict]:
@@ -222,7 +234,8 @@ def check_can_look(name: str, user: dict) -> None:
     with ServerRuntime().read_cursor() as conn:
         if conn is None:
             raise HTTPException(404, f"{name} has no rows to judge")
-        _rows(conn, user, _model_or_404(conn, name))
+        model = _model_or_404(conn, name)
+        _rows(conn, _reading(conn, user, model), model)
 
 
 def waiting(conn, user: dict) -> list[dict]:
@@ -249,6 +262,12 @@ def _values(held: str) -> str:
     return held.removeprefix("[").removesuffix("]")
 
 
+def _asked(conn, request: Request, name: str, permission: str) -> tuple[dict, Any]:
+    """Who asks, and for which list."""
+    user, model = require_permission(request, permission), _model_or_404(conn, name)
+    return _reading(conn, user, model), model
+
+
 @router.get("/api/judgements")
 def lists(request: Request, conn: DbConnReadOnly) -> list[dict]:
     """The lists of rows to judge, and how many wait in each. One that ``user`` may not read is left out."""
@@ -260,7 +279,7 @@ def _counted(conn, user: dict) -> list[dict]:
     for model in _lists(conn):
         named = {"model": model.full_name, "about": model.description}
         try:
-            rows = _rows(conn, user, model)["rows"]
+            rows = _rows(conn, _reading(conn, user, model), model)["rows"]
         except HTTPException as e:
             if e.status_code == 409:
                 out.append({**named, "open": None, "rows": None, "problem": e.detail})
@@ -271,8 +290,7 @@ def _counted(conn, user: dict) -> list[dict]:
 
 @router.get("/api/judgements/{name}")
 def one_list(request: Request, name: str, conn: DbConnReadOnly) -> dict:
-    user = require_permission(request, "read")
-    model = _model_or_404(conn, name)
+    user, model = _asked(conn, request, name, "read")
     body = {"model": model.full_name, "about": model.description, "can_judge": _can_judge(user),
             **_advised(conn, user, model, _rows(conn, user, model))}
     return {**body, "asks": _asks(user, body), "put_right": _put_right(conn, user, model, body),
@@ -311,8 +329,7 @@ def _as_advised(conn, user: dict, model: Any, flags: list[str]) -> list[str]:
 @router.post("/api/judgements/{name}")
 def judge(request: Request, name: str, req: Judged, conn: DbConn) -> dict:
     """Say of some rows that they are fine, that they are wrong, or that nobody has judged them after all."""
-    user = require_permission(request, "write")
-    model = _model_or_404(conn, name)
+    user, model = _asked(conn, request, name, "write")
     _seen(conn, user, model, req.flags)
     if req.answer == "advised":
         done = _as_advised(conn, user, model, req.flags)
@@ -326,8 +343,7 @@ def judge(request: Request, name: str, req: Judged, conn: DbConn) -> dict:
 @router.put("/api/judgements/{name}/after-loads")
 def after_loads(request: Request, name: str, req: AfterLoads, conn: DbConn) -> dict:
     """Have the language model look into what is new after every scheduled load, as ``user``, or stop that."""
-    user = require_permission(request, "write")
-    model = _model_or_404(conn, name)
+    user, model = _asked(conn, request, name, "write")
     _rows(conn, user, model)
     row_advice.ask_for(get_project_dir(), model.full_name, str(user.get("username") or "local") if req.on else None)
     audit(conn, request, user, "rows_looked_into_after_loads", model.full_name, "on" if req.on else "off")
@@ -337,8 +353,7 @@ def after_loads(request: Request, name: str, req: AfterLoads, conn: DbConn) -> d
 @router.post("/api/judgements/{name}/rules")
 def add_rule(request: Request, name: str, req: RuleLike, conn: DbConn) -> dict:
     """Say the same of every row like this one, also those that come later."""
-    user = require_permission(request, "write")
-    model = _model_or_404(conn, name)
+    user, model = _asked(conn, request, name, "write")
     _seen(conn, user, model, [req.flag])
     try:
         when = judgements.rule_like(conn, model, req.flag, req.same, req.month_of)
@@ -355,8 +370,7 @@ def add_rule(request: Request, name: str, req: RuleLike, conn: DbConn) -> dict:
 
 @router.delete("/api/judgements/{name}/rules")
 def remove_rule(request: Request, name: str, when: str, conn: DbConn) -> dict:
-    user = require_permission(request, "write")
-    model = _model_or_404(conn, name)
+    user, model = _asked(conn, request, name, "write")
     try:
         gone = judgements.remove_rule(get_project_dir(), model.full_name, when)
     except RulesError as e:
