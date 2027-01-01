@@ -97,8 +97,13 @@ jobs:
         with:
           python-version: "3.12"
 
+      # uv's Python is the one where the times of the files follow the clock that is set.
+      # Else a file just made is months old, and is tidied away.
       - name: Install dependencies
-        run: pip install -e ".[dev]" && sudo apt-get install -y faketime
+        run: |
+          pip install uv && sudo apt-get install -y faketime
+          uv venv --python-preference only-managed --python 3.12 ahead
+          uv pip install --python ahead -e ".[dev]"
 
       - name: Run tests
         env:
@@ -106,7 +111,7 @@ jobs:
           DATE: ${{ matrix.date }}
         run: |
           files=$(find tests -name 'test_*.py' | sort | awk -v part="$PART" 'NR % 4 == part')
-          faketime "$DATE" pytest $files -n auto
+          PATH="$PWD/ahead/bin:$PATH" faketime "$DATE" python -m pytest $files -n auto
 
   python-lint:
     runs-on: ubuntu-latest
