@@ -3,6 +3,8 @@ export interface AuthStatus {
   needs_setup?: boolean;
   /** Creating the first account also takes the code the server was started with. */
   setup_code_required?: boolean;
+  /** Whoever makes the first account also says what the workspace is called. */
+  names_workspace?: boolean;
 }
 
 export interface UserInfo {

@@ -9,6 +9,8 @@ interface Brought {
   ReportShare?: ComponentType<any>;
   OwnPassword?: ComponentType;
   People?: ComponentType<any>;
+  /** The end of the settings: deleting everything, where the server can start over. */
+  DeleteWorkspace?: ComponentType;
 }
 
 const found = Object.values(import.meta.glob<{ default: Brought }>("../together/simple/index.ts", { eager: true }))[0];

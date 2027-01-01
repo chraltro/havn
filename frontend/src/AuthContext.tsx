@@ -11,6 +11,8 @@ interface AuthState {
   authEnabled: boolean;
   needsSetup: boolean;
   setupCodeRequired: boolean;
+  /** Whoever makes the first account also names the workspace. */
+  namesWorkspace: boolean;
   currentUser: UserInfo | null;
   /** The server did not say whether anyone must sign in. It is asked again until it does. */
   unreachable: boolean;
@@ -101,6 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authEnabled, setAuthEnabled] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [setupCodeRequired, setSetupCodeRequired] = useState(false);
+  const [namesWorkspace, setNamesWorkspace] = useState(false);
   const [currentUser, setCurrentUser] = useState<UserInfo | null>(null);
   const [unreachable, setUnreachable] = useState(false);
 
@@ -119,6 +122,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (status.needs_setup) {
         setNeedsSetup(true);
         setSetupCodeRequired(!!status.setup_code_required);
+        setNamesWorkspace(!!status.names_workspace);
         setAuthRequired(true);
         setAuthChecked(true);
         return;
@@ -207,7 +211,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ authChecked, authRequired, authEnabled, needsSetup, setupCodeRequired, currentUser, unreachable, retry: checkAuth, handleLogin, handleLogout, left, isAuthenticated, can }}
+      value={{ authChecked, authRequired, authEnabled, needsSetup, setupCodeRequired, namesWorkspace, currentUser, unreachable, retry: checkAuth, handleLogin, handleLogout, left, isAuthenticated, can }}
     >
       {children}
     </AuthContext.Provider>

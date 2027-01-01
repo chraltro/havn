@@ -24,7 +24,7 @@ import { useLoad } from "./useLoad";
 import { brought } from "../brought";
 
 export default function Settings() {
-  const { OwnPassword, People } = brought();
+  const { OwnPassword, People, DeleteWorkspace } = brought();
   const { locale, t } = useCopy();
   const look = useLookChoice();
   const contrast = useHighContrast();
@@ -94,6 +94,7 @@ export default function Settings() {
                 </Link>
               </p>
             )}
+            {DeleteWorkspace && <DeleteWorkspace />}
           </>
         )
       )}
