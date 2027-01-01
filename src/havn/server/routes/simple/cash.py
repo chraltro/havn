@@ -62,9 +62,13 @@ def add_line(body: NewLine, request: Request, conn: DbConn) -> dict:
     text, amount = body.text.strip(), round(body.amount * 100)
     if not text or not amount:
         raise HTTPException(400, "Write what it is, and an amount")
-    books = _books(conn, user, locale)
-    if books and body.day <= books.start:
-        raise HTTPException(400, t("cash.day_passed", locale, day=_said(books.start, locale)))
+    page = _page(conn, user, locale)
+    if page["problem"]:
+        # Nothing is shown to this reader that it could be added to, and the page says why.
+        return page
+    start = _dt.date.fromisoformat(page["start"])
+    if body.day <= start:
+        raise HTTPException(400, t("cash.day_passed", locale, day=_said(start, locale)))
     own.add(conn, body.day, amount, text, name_of_person(user))
     _log(conn, user, "added")
     return _page(conn, user, locale)

@@ -98,7 +98,10 @@ def test_what_is_hidden_is_not_counted_from(c, world):  # noqa: F811
     assert hide("acc_ledger_posting", "voucher_number")["problem"] == "hidden"
     got = hide("acc_ledger_posting", "amount")
     assert got["problem"] == "hidden" and "weeks" not in got and "balance" not in got
-    assert ask(c, h(world, "admin"))["problem"] is None
+    given = {"day": "2099-01-01", "amount": 5, "text": "x"}
+    assert c.post(f"{URL}/lines", json=given, headers=h(world, "ed")).json()["problem"] == "hidden"
+    got = ask(c, h(world, "admin"))
+    assert got["problem"] is None and got["own"] == []
 
 
 def test_without_enough_books_it_says_so(c, world):  # noqa: F811
