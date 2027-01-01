@@ -446,12 +446,15 @@ def _around(r: Range, page: Window, grain: str, week_starts: int) -> Range:
 
 
 def _left_out(late: Range, grain: str, locale: str) -> str:
-    """Which months of the period the figure is without, and why: "Desember 2025 er ikke med, fordi ..."."""
+    """Which months or days of the period the figure is without: "Desember 2025 er ikke med, fordi ..."."""
     from havn.engine.wizard.copy import t
 
-    first, last = named(late.start, "month", locale), named(add_months(late.end, -1), "month", locale)
+    day = _dt.timedelta(days=1)
+    unit, ends = ("day", late.end - day) if grain == "week" else ("month", add_months(late.end, -1))
+    first, last = named(late.start, unit, locale), named(ends, unit, locale)
     months = first if first == last else t("covers.span", locale, first=first, last=last)
-    said = t("covers.before", locale, months=months, period=named(late.start, grain, locale))
+    said = t("covers.before", locale, months=months,
+             period=named(late.end - 7 * day if grain == "week" else late.start, grain, locale))
     return said[:1].upper() + said[1:]
 
 

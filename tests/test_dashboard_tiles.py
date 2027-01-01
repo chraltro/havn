@@ -2045,3 +2045,12 @@ def test_row_policies_and_masks_reach_every_view(c, shop, policies):
 
     batch = ok(c.post(f"/api/dashboards/{d}/query-batch", json={}, headers=vi))["results"]
     assert sum(r[1] for r in batch[w["revenue"]]["rows"]) == some
+
+
+def test_the_days_before_the_first_whole_week_are_said_as_days():
+    from havn.engine.dashboards.figure import _left_out
+    from havn.engine.dashboards.windows import Range
+
+    late = Range(dt.date(2026, 1, 1), dt.date(2026, 1, 5))
+    said = "1. januar 2026 til 4. januar 2026 er ikke med, fordi perioden bare har en del av uken fra 29. desember 2025."
+    assert _left_out(late, "week", "nb") == said
