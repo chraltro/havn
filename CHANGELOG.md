@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.9.5.1] - 2027-01-01
+
 ### Fixed
 - The list of odd postings opens for everybody who may see the books. With the columns havn suggests keeping from Claude, which include the text on the vouchers, the front page said how many were waiting and the list answered that there was no access. Only administrators of a server with logins could open it.
 - Claude can look through the odd postings when the voucher text is hidden from it. It gets the rows with stand-ins for what is hidden, and used to get none.
