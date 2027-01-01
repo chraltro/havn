@@ -4,6 +4,9 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- On an iPhone and an iPad the page gives a little when it is pulled past its top or its bottom, and springs back.
+
 ## [0.9.4] - 2027-01-01
 
 ### Added
