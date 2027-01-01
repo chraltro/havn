@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.9.5] - 2027-01-01
+
 ### Changed
 - "Tidy up" has a page of its own under Build in the engineer view, and a button on the Tables page. It was the last of eight tabs under Quality.
 - The models to choose between, in the agent panel and for the simple view's answers, are those Claude Code on the server says it has. A new model is there when Claude Code has it, and not when havn has a new version.

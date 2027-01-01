@@ -1,5 +1,0 @@
-.hv-build {
-  position: fixed; z-index: 999; top: max(1px, calc(env(safe-area-inset-top) - 14px)); right: calc(env(safe-area-inset-right) + 8px);
-  color: var(--havn-text-dim); font: 10px/1.2 var(--havn-font-mono, monospace); padding: 0 3px; border-radius: 3px; background: var(--havn-bg); pointer-events: none; user-select: none;
-}
-@media print { .hv-build { display: none; } }
