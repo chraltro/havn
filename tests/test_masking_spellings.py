@@ -22,6 +22,7 @@ from havn.engine.governance import catalog
 from havn.engine.governance.lineage import trace_columns
 from havn.engine.masking import create_policy
 from havn.engine.row_policies import create_row_policy
+from havn.engine.transform import run_transform
 
 NAMES = {"d": "w", "s": "landing", "t": "people", "c": "name", "n": "salary", "o": "city"}
 QUERIES = spellings.queries(NAMES)
@@ -448,8 +449,6 @@ def test_an_error_does_not_quote_the_row_policy(filtered, still):
 
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
-    from havn.engine.transform import run_transform
-
     path = tmp_path_factory.mktemp("built")
     db = warehouse(path)
     for name, text in BUILT.items():
@@ -555,3 +554,69 @@ def test_the_time_limit_is_for_the_whole_statement_not_for_each_batch(masked, st
         assert len(took) > 1 and sorted(took)[len(took) // 2] < 0.4
     finally:
         cur.close()
+
+
+CLOCKS = ["CURRENT_DATE", "current_timestamp", "CURRENT_TIME", "localtime", "LOCALTIMESTAMP"]
+PEOPLE = {"landing.people": ["id", "name"]}
+
+
+@pytest.mark.parametrize("clock", CLOCKS)
+def test_the_time_it_is_is_not_a_column_nobody_followed(clock):
+    record = trace_columns(f"SELECT id, {clock} AS at, name FROM landing.people WHERE {clock} IS NOT NULL", PEOPLE)
+    assert record["traced"]
+    assert record["columns"]["at"]["sources"] == []
+    assert record["columns"]["name"]["sources"] == [["landing.people", "name"]]
+
+
+@pytest.mark.parametrize("clock", CLOCKS)
+@pytest.mark.parametrize("sql, columns", [
+    # DuckDB reads the column where there is one.
+    ("SELECT {0} AS x FROM landing.people", {"landing.people": ["id", "{0}"]}),
+    ("SELECT {0} AS x FROM (SELECT name AS {0} FROM landing.people)", PEOPLE),
+    ("WITH p AS (SELECT name AS {0} FROM landing.people) SELECT {0} AS x FROM p", PEOPLE),
+    ("WITH p({0}) AS (SELECT name FROM landing.people) SELECT {0} AS x FROM p", PEOPLE),
+    ("SELECT x FROM (SELECT p.id, (SELECT {0}) AS x FROM landing.people AS p(id, {0}))", PEOPLE),
+    # And nobody knows whether there is.
+    ("SELECT {0} AS x FROM landing.people, landing.unknown", PEOPLE),
+    ("SELECT {0} AS x FROM landing.people, read_csv('people.csv')", PEOPLE),
+])
+def test_a_column_named_like_the_time_is_never_taken_for_it(clock, sql, columns):
+    name = clock.lower()
+    record = trace_columns(sql.format(name), {t: [c.format(name) for c in of] for t, of in columns.items()})
+    assert not record["traced"] or ["landing.people", "name"] in record["columns"]["x"]["sources"]
+
+
+def test_a_table_with_todays_date_in_it_is_open_but_for_what_is_hidden(tmp_path):
+    db = warehouse(tmp_path)
+    mask(db)
+    db.execute("CREATE SCHEMA IF NOT EXISTS gold")
+    db.execute("CREATE VIEW gold.ages AS SELECT id, city, name, CURRENT_DATE - DATE '2020-01-01' AS days FROM landing.people")
+    got, text = run((tmp_path, db), "SELECT * FROM gold.ages", VIEWER)
+    assert got is not None and not leaks(text), text
+    assert "Oslo" in text
+    db.execute('CREATE VIEW gold.named AS SELECT id, "current_date" AS day FROM '
+               '(SELECT id, name AS "current_date" FROM landing.people)')
+    assert not leaks(run((tmp_path, db), "SELECT * FROM gold.named", VIEWER)[1])
+    db.close()
+
+
+def test_a_table_an_older_havn_could_not_follow_opens_without_being_built_again(tmp_path):
+    db = warehouse(tmp_path)
+    mask(db)
+    file = tmp_path / "transform" / "silver" / "dated.sql"
+    file.parent.mkdir(parents=True)
+    file.write_text("@config materialized=table, schema=silver\n\nSELECT id, city, name, CURRENT_DATE AS day "
+                    "FROM landing.people\n", encoding="utf-8")
+    run_transform(db, tmp_path / "transform", force=True)
+    [(raw,)] = db.execute("SELECT lineage FROM _havn.model_lineage WHERE model_path = 'silver.dated'").fetchall()
+    old = {**json.loads(raw), "columns": {}, "traced": False}
+    db.execute("UPDATE _havn.model_lineage SET lineage = ? WHERE model_path = 'silver.dated'", [json.dumps(old)])
+    catalog.clear_cache()
+    got, text = run((tmp_path, db), "SELECT * FROM silver.dated", VIEWER)
+    assert got is not None and not leaks(text) and "Oslo" in text
+    # Another SQL than the one it was built with says nothing of what is in it.
+    file.write_text("@config materialized=table, schema=silver\n\nSELECT id, city, 'x' AS name, CURRENT_DATE AS day "
+                    "FROM landing.people\n", encoding="utf-8")
+    catalog.clear_cache()
+    assert not leaks(run((tmp_path, db), "SELECT * FROM silver.dated", VIEWER)[1])
+    db.close()

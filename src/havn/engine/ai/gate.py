@@ -65,7 +65,7 @@ from havn.engine.database import ensure_meta_table
 from havn.engine.governance import origins
 from havn.engine.governance.catalog import get_snapshot, pinned, project_models
 from havn.engine.governance.relations import called_functions
-from havn.engine.governance.trace import fully_read, spell_out
+from havn.engine.governance.trace import column_names, fully_read, spell_out
 from havn.engine.governance.viewer import Viewer, viewer_from_user
 from havn.engine.governed_query import QueryIdentity, default_project_dir
 from havn.engine.masking import SIMPLE_VIEW, create_policy, delete_policy, get_policy, load_policies, update_policy
@@ -1360,7 +1360,7 @@ class _Query:
         self.reads: set[str] = set()
         try:
             tree = spell_out(sqlglot.parse_one(sql, read="duckdb"))
-            read = fully_read(sql, tree)
+            read = fully_read(sql, tree, column_names(tree, sees.columns))
         except (sqlglot.errors.SqlglotError, RecursionError):
             self.withheld = "not_followed"
             return

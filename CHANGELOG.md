@@ -25,6 +25,7 @@ All notable changes to havn are documented in this file.
 
 ### Fixed
 - A visit opens the view the project is set to. Going to the engineer view once made it open there ever after in that browser. Now that lasts as long as the tab.
+- A model with `CURRENT_DATE` or `CURRENT_TIMESTAMP` in it can be opened when something in the project is hidden. havn took the word for a column it could not follow, and closed the whole table to everybody. Tables that are built already open without being built again.
 
 ## [0.9.5.1] - 2027-01-01
 

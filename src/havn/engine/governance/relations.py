@@ -12,7 +12,7 @@ from sqlglot import exp
 from sqlglot.tokens import TokenType
 
 from .lineage import READS_ANYTHING
-from .trace import fully_read, function_name, spell_out
+from .trace import CLOCK, fully_read, function_name, spell_out
 
 Key = tuple[str, str]  # (schema, name), lowercased, current database only
 
@@ -48,6 +48,8 @@ class CatalogInfo:
         self.macros: dict[str, MacroInfo] = {}
         #: ``(schema, table, column)`` of the columns whose type is a list of values (ENUM).
         self.listed: set[tuple[str, str, str]] = set()
+        #: Names DuckDB has for the time it is that a column somewhere has as well.
+        self.clock_names: set[str] = set()
         self._names: dict[str, set[Key]] = {}
 
     # -- loading ---------------------------------------------------------
@@ -81,6 +83,8 @@ class CatalogInfo:
                 "WHERE database_name = current_database() AND data_type LIKE '%ENUM(%'"
             ).fetchall()
         }
+        info.clock_names = {str(r[0]).lower() for r in conn.execute("SELECT DISTINCT column_name FROM duckdb_columns()")
+                            .fetchall()} & CLOCK.keys()
         view_rows = conn.execute(
             "SELECT schema_name, view_name, sql FROM duckdb_views() "
             "WHERE database_name = current_database() AND NOT internal AND NOT temporary"
@@ -117,7 +121,7 @@ class CatalogInfo:
             view.columns = [c.name.lower() for c in target.expressions if isinstance(c, exp.Identifier) or hasattr(c, "name")]
         body = spell_out(parsed.expression)
         text = _view_body(view.sql)
-        if text is None or not fully_read(text, body):
+        if text is None or not fully_read(text, body, self.clock_names):
             view.query = None
             return
         search = (view.key[0], "main")

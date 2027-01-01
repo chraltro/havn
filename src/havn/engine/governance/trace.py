@@ -163,18 +163,42 @@ def _names_something(name: exp.Identifier) -> bool:
     return parts is None or name.arg_key in parts
 
 
-def fully_read(sql: str, tree: exp.Expression) -> bool:
-    """Whether every column DuckDB's parser finds in ``sql`` is one in ``tree``, which :func:`spell_out` has been over.
+#: What DuckDB reads as a column when there is one of that name, and otherwise as the time it is.
+#: An older sqlglot has no word of its own for some of them, and they are then columns to it as well.
+CLOCK = {name: getattr(exp, kind) for name, kind in (
+    ("current_date", "CurrentDate"), ("current_timestamp", "CurrentTimestamp"), ("current_time", "CurrentTime"),
+    ("localtime", "Localtime"), ("localtimestamp", "Localtimestamp")) if hasattr(exp, kind)}
 
-    True as well when DuckDB does not write its tree out (a statement other
-    than SELECT): there is nothing to compare with then.
+
+def column_names(tree: exp.Expression, columns: dict[str, list[str]]) -> set[str] | None:
+    """The names of the columns in the tables ``tree`` reads. None when those of one of them are not known.
+
+    ``columns`` is ``{"schema.table": [column, ...]}``.
     """
-    try:
-        found = parse_tree(sql)
-    except RecursionError:
-        return False
-    if found is None:
-        return True
+    own = {c.alias_or_name.lower() for c in tree.find_all(exp.CTE)}
+    known: dict[str, set[str]] = {}
+    for key, names in columns.items():
+        for name in (key.lower(), key.lower().rpartition(".")[2]):
+            known.setdefault(name, set()).update(str(c).lower() for c in names)
+    found: set[str] = set()
+    for table in tree.find_all(exp.Table):
+        name = f"{table.db}.{table.name}".lower() if table.db else table.name.lower()
+        if name in own:
+            continue
+        if not isinstance(table.this, exp.Identifier) or not known.get(name):
+            return None
+        found |= known[name]
+    return found
+
+
+def _told_by_the_clock(tree: exp.Expression, columns: set[str]) -> Counter:
+    """How often ``tree`` asks for the time under a name that nothing it reads, and nothing in it, is called."""
+    named = columns | {i.name.lower() for i in tree.find_all(exp.Identifier)}
+    return Counter({name: sum(1 for _ in tree.find_all(kind)) for name, kind in CLOCK.items() if name not in named})
+
+
+def _names_in(found: Any) -> Counter:
+    """The names DuckDB's parser takes for columns, from the tree it writes out."""
     theirs: dict[tuple, str] = {}
     stack: list = [found]
     while stack:
@@ -192,11 +216,31 @@ def fully_read(sql: str, tree: exp.Expression) -> bool:
                 continue
             # A CASE on a column repeats it for every branch, from one place in the text.
             theirs[(node.get("query_location"), name.lower())] = name.lower()
+    return Counter(n for n in theirs.values() if n)
+
+
+def fully_read(sql: str, tree: exp.Expression, columns: set[str] | None = None) -> bool:
+    """Whether every column DuckDB's parser finds in ``sql`` is one in ``tree``, which :func:`spell_out` has been over.
+
+    ``columns`` are the names of the columns there are in what it reads (:func:`column_names`). Without them nobody
+    can tell whether ``CURRENT_DATE`` is the day or a column of that name.
+
+    True as well when DuckDB does not write its tree out (a statement other
+    than SELECT): there is nothing to compare with then.
+    """
+    try:
+        found = parse_tree(sql)
+    except RecursionError:
+        return False
+    if found is None:
+        return True
     ours = Counter(c.name.lower() for c in tree.find_all(exp.Column))
     ours.update(i.name.lower() for i in tree.find_all(exp.Identifier) if isinstance(i.parent, (exp.Dot, exp.Lambda)) or _is_parameter(i))
-    missing = Counter(n for n in theirs.values() if n) - ours
+    missing = _names_in(found) - ours
     # "elem" is what DuckDB calls the item of a list comprehension with an IF.
     missing.pop("elem", None)
+    if columns is not None:
+        missing -= _told_by_the_clock(tree, columns)
     if missing:
         logger.debug("DuckDB reads names that were not followed: %s", ", ".join(missing))
     return not missing

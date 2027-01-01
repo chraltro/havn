@@ -58,7 +58,7 @@ def trace_columns(
     """
     from havn.engine.sql_analysis import SKIP_SCHEMAS, disambiguate, parse_sql, table_fqn
 
-    from .trace import Tracer, fully_read, function_name, resolve, spell_out
+    from .trace import Tracer, column_names, fully_read, function_name, resolve, spell_out
 
     parsed = parse_sql(query)
     if parsed is None or not isinstance(parsed, exp.Query):
@@ -71,7 +71,7 @@ def trace_columns(
     })
     calls = sorted({function_name(f) for f in parsed.find_all(exp.Func)})
     record: dict[str, Any] = {"columns": {}, "reads": tables, "traced": False, "calls": calls, "rows": [], "v": VERSION}
-    if not fully_read(query, parsed):
+    if not fully_read(query, parsed, column_names(parsed, column_catalog or {})):
         return record
     found = resolve(parsed, column_catalog or {}, reads or [])
     if found is None:

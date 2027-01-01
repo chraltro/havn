@@ -12,7 +12,7 @@ from havn.engine.sql_analysis import fetch_column_catalog
 
 from .lineage import READS_ANYTHING, VERSION, load_model_lineage, named_in_code, trace_columns, with_inlined
 from .relations import CatalogInfo, Key, ViewInfo, called_functions, key_of
-from .trace import fully_read, spell_out
+from .trace import column_names, fully_read, spell_out
 
 #: What havn adds to a snapshot model's rows that says nothing of their values.
 _SNAPSHOT_COLUMNS = frozenset({"valid_from", "valid_to", "is_current", "is_deleted"})
@@ -101,12 +101,21 @@ class Origins:
             if model is None or model.content_hash != record["content_hash"]:
                 return {**record, "columns": {}, "traced": False}
             record = None
+        elif record is not None and not record.get("traced") and self._still(model, record):
+            # What havn could not follow when it was built it may have learned to since.
+            return self._of_model(model)
         return record if record is not None or model is None else self._of_model(model)
+
+    @staticmethod
+    def _still(model: Any, record: dict) -> bool:
+        """Whether a table is what the model's SQL makes now."""
+        return (model is not None and getattr(model, "python", None) is None
+                and model.content_hash == record["content_hash"])
 
     def _of_model(self, model: Any) -> dict:
         try:
             tree = sqlglot.parse_one(model.query, read="duckdb")
-            known = fully_read(model.query, spell_out(tree))
+            known = fully_read(model.query, spell_out(tree), column_names(tree, self.columns))
             self.catalog.canonicalize(tree, search=("main",))
             record = trace_columns(tree.sql(dialect="duckdb"), self.columns, list(model.depends_on)) if known else None
         except Exception:
