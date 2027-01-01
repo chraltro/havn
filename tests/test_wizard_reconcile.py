@@ -404,7 +404,7 @@ def test_an_answer_over_two_sources_passes(conn):
     assert "Accounting" in got["sources"]["detail"] and "webshop" in got["sources"]["detail"]
     assert got["link_1"]["label"] == "Link between webshop and Accounting"
     assert got["link_1"]["detail"].startswith(f"{int(orders) - 3} of {int(orders)} ordrer found en kunde i regnskapet.")
-    assert "Amount without a match" in got["link_1"]["detail"]
+    assert "Sum of the rows without a match" in got["link_1"]["detail"]
 
 
 def test_rows_that_find_no_partner_are_a_warning(conn):

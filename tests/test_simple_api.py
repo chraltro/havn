@@ -241,7 +241,8 @@ def test_answer_and_check(world):
 
         r = c.post(f"/api/simple/answers/{SLUG}/check", headers=h(world, "vi"))
         assert r.status_code == 200, r.text
-        assert {ch["id"] for ch in r.json()["checks"]} == {"answer_runs", "drill_sums_match", "control_ledger_revenue"}
+        assert {ch["id"] for ch in r.json()["checks"]} == {"answer_runs", "drill_sums_match", "control_invoiced",
+                                            "control_ledger_revenue"}
         assert (world["project"] / f".havn/wizard/checks/{SLUG}.json").is_file()
 
 

@@ -1123,7 +1123,7 @@ COPY: dict[str, dict[str, str]] = {
     "links.finds": {"nb": "treff i {source}", "en": "a match in {source}"},
     "check.link": {"nb": "Kobling mellom {left} og {right}", "en": "Link between {left} and {right}"},
     "check.link_found": {"nb": "{found} av {all} {rows} fant {finds}.", "en": "{found} of {all} {rows} found {finds}."},
-    "check.link_lost": {"nb": "Beløp uten treff: {value}.", "en": "Amount without a match: {value}."},
+    "check.link_lost": {"nb": "Sum på radene uten treff: {value}.", "en": "Sum of the rows without a match: {value}."},
     "check.link_back": {
         "nb": "Motsatt vei har {found} av {all} rader treff.",
         "en": "The other way, {found} of {all} rows have a match.",

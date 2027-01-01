@@ -122,9 +122,18 @@ def no_amount(column: str) -> bool:
     return bool(_SAID.search(CONDITION.sub(" ", column)) or _words(column) & _OTHER)
 
 
+def _cost_of(label: str) -> str:
+    """``label`` without what the cost is of: "Kostnad timer" and "Hours cost" are amounts, "Kostnad i timer" is not."""
+    words = label.split()
+    ends = {w.lower() for w in (words[:1] + words[-1:])}
+    if not any(w in _HEADS or _is_kost(w) for w in ends) or {w.lower() for w in words} & {"i", "in", "per", "pr"}:
+        return label
+    return " ".join(w for w in words if w.lower() not in _OF_WHAT)
+
+
 def is_money(metric: Any, label: str | None, currency: str | None) -> bool:
     """Whether ``metric`` adds up money. False where its names leave a doubt: no unit is better than a wrong one."""
-    if _SAID.search(CONDITION.sub(" ", _TAKEN_OFF.sub("", label or ""))):
+    if _SAID.search(CONDITION.sub(" ", _cost_of(_TAKEN_OFF.sub("", label or "")))):
         return False
     tree = expression(str(getattr(metric, "measure", "") or ""))
     if tree is None or tree.find(exp.Count) and not tree.find(exp.Sum):

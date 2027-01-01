@@ -232,7 +232,8 @@ class TestReady:
             body = step_to(c, body, "build", expect="result")
             checks = {ch["id"]: ch for ch in body["step"]["props"]["checks"]}
             assert {ch["status"] for ch in checks.values()} == {"pass"}, checks
-            assert set(checks) == {"answer_runs", "drill_sums_match", "control_ledger_revenue"}
+            assert set(checks) == {"answer_runs", "drill_sums_match", "control_invoiced",
+                                  "control_ledger_revenue"}
             table = body["step"]["props"]["table"]
             assert [col["name"] for col in table["columns"]] == ["month", "customer_name", "customer_revenue"]
             assert table["row_count"] > 100

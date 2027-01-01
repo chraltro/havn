@@ -41,6 +41,10 @@ def metric(measure: str, name: str = "m") -> MetricDef:
     ("SUM(hours_per_cost_center)", None, False),
     ("SUM(revenue) - SUM(labour_cost)", "Igjen etter timer og materialer", True),
     ("SUM(hours) - SUM(absence)", "Igjen etter kostnader", False),
+    ("SUM(hours_cost)", "Kostnad timer", True),
+    ("SUM(hours_cost)", "Hours cost", True),
+    ("SUM(hours_cost)", "Kostnad i timer", False),
+    ("SUM(hours)", "Kostnad timer", False),
     ("SUM(revenue)", "Antall etter rabatt", False),
 ])
 def test_an_amount_is_told_from_what_is_counted(measure, label, said):
