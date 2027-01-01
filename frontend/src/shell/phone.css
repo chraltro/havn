@@ -144,6 +144,7 @@
   .havn-page { padding: 16px 12px !important; }
   .havn-one-col { grid-template-columns: minmax(0, 1fr) !important; }
   .havn-cards { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  .havn-cards > * { min-width: 0; overflow-wrap: anywhere; hyphens: auto; }
   .havn-two-col { grid-template-columns: 1fr 1fr !important; }
   .havn-one-pane { flex: 1 1 auto !important; width: 100% !important; min-width: 0 !important; border-right: none !important; }
   .havn-one-pane button { min-height: 44px; }

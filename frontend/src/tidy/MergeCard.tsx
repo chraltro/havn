@@ -94,8 +94,8 @@ function Rule({ text, locale }: { text: string; locale: Locale }) {
 interface Props {
   id: string;
   locale: Locale;
-  /** Something is in place, taken back or closed, so the list is out of date. */
-  onChanged: () => void;
+  /** Something is in place, taken back or closed, so the list is out of date. ``built`` when there are other tables too. */
+  onChanged: (built: boolean) => void;
 }
 
 /** One merge from it is asked for until it is closed. The server does the work, and this follows it. */
@@ -140,8 +140,9 @@ export default function MergeCard({ id, locale, onChanged }: Props) {
     const was = before.current;
     before.current = state;
     if (was && was !== state && state && ["done", "undone", "closed", "cancelled"].includes(state)) {
-      if (state === "done" || state === "undone") notifyFilesChanged([]);
-      onChanged();
+      const built = state === "done" || state === "undone";
+      if (built) notifyFilesChanged([]);
+      onChanged(built);
     }
   }, [state, onChanged]);
 

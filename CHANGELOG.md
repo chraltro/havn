@@ -6,6 +6,7 @@ All notable changes to havn are documented in this file.
 
 ### Fixed
 - On an iPhone and an iPad the page gives a little when it is pulled past its top or its bottom, and springs back.
+- After a merge, an undo or a removal under "Tidy up models", the list of tables and the number of models on the page follow at once.
 
 ## [0.9.4] - 2027-01-01
 

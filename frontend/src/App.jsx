@@ -539,7 +539,7 @@ function AppContent() {
             {shownTab === "Schema drift" && <ErrorBoundary name="Schema drift"><SentinelPanel /></ErrorBoundary>}
             {shownTab === "Diff" && <ErrorBoundary name="Diff"><DiffPanel api={api} addOutput={addOutput} /></ErrorBoundary>}
             {shownTab === "Docs" && <ErrorBoundary name="Docs"><DocsPanel /></ErrorBoundary>}
-            {shownTab === "Quality" && <ErrorBoundary name="Quality"><QualityPanel onNavigate={navigateToTab} addOutput={addOutput} onQuery={showRows} onOpenFile={openFile} /></ErrorBoundary>}
+            {shownTab === "Quality" && <ErrorBoundary name="Quality"><QualityPanel onModelsChanged={refreshAll} onNavigate={navigateToTab} addOutput={addOutput} onQuery={showRows} onOpenFile={openFile} /></ErrorBoundary>}
             {shownTab === "Unit Tests" && <ErrorBoundary name="Unit Tests"><UnitTestsPanel /></ErrorBoundary>}
             {shownTab === "Performance" && <ErrorBoundary name="Performance"><PerformancePanel /></ErrorBoundary>}
             {shownTab === "Live" && <ErrorBoundary name="Live"><LivePanel /></ErrorBoundary>}

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { notifyFilesChanged } from "../filesChanged";
 import Waiting from "../Waiting";
 import { whole } from "../simple/format";
 import { problem } from "../simple/problems";
@@ -49,7 +50,7 @@ interface Of {
 }
 
 /** A group and its merge. When the merge is there the group is gone, and the card stays the same one: a press on it is not lost. */
-function Place({ group, session, data, onChanged, ...of }: Of & { group?: Group; session?: string; data: Tidy; onChanged: () => void }) {
+function Place({ group, session, data, onChanged, ...of }: Of & { group?: Group; session?: string; data: Tidy; onChanged: (built: boolean) => void }) {
   return (
     <section className="hv-tidy-group" aria-label={group && listed(of.locale, group.models.map((m) => m.name))}>
       {group && <Alike group={group} data={data} {...of} />}
@@ -97,7 +98,7 @@ function Alike({ group, data, t, locale, busy, act }: Of & { group: Group; data:
   );
 }
 
-function Nobody({ model, t, locale, busy, act }: { model: Unused; t: Say; locale: Locale; busy: boolean; act: Act }) {
+function Nobody({ model, t, locale, busy, act, remove }: Of & { model: Unused; remove: (model: string) => Promise<void> }) {
   const [sure, setSure] = useState(false);
   return (
     <li>
@@ -109,7 +110,7 @@ function Nobody({ model, t, locale, busy, act }: { model: Unused; t: Say; locale
         <span className="hv-tidy-acts" role="group" aria-label={t("tidy.remove_sure", { model: model.name })}>
           <span>{t("tidy.remove_sure", { model: model.name })}</span>
           <button type="button" className="hv-looks-btn" autoFocus disabled={busy} onClick={() => setSure(false)}>{t("tidy.keep")}</button>
-          <button type="button" className="hv-looks-btn hv-tidy-danger" disabled={busy} onClick={() => act(() => tidy.remove(model.name))}>{t("tidy.remove_yes")}</button>
+          <button type="button" className="hv-looks-btn hv-tidy-danger" disabled={busy} onClick={() => act(() => remove(model.name))}>{t("tidy.remove_yes")}</button>
         </span>
       ) : (
         <button type="button" className="hv-looks-btn" aria-label={`${t("tidy.remove")} ${model.name}`} disabled={busy} onClick={() => setSure(true)}>{t("tidy.remove")}</button>
@@ -118,8 +119,14 @@ function Nobody({ model, t, locale, busy, act }: { model: Unused; t: Say; locale
   );
 }
 
+interface Props {
+  locale: Locale;
+  /** There are other models and tables than before, and the page shows both elsewhere. */
+  onBuilt?: () => void;
+}
+
 /** Models that could be one, and models nobody reads (engine/tidy). */
-export default function TidyPanel({ locale }: { locale: Locale }) {
+export default function TidyPanel({ locale, onBuilt }: Props) {
   const t: Say = useCallback((id, values) => tr(locale, id, values), [locale]);
   const [data, setData] = useState<Tidy>();
   const [error, setError] = useState<string>();
@@ -134,6 +141,17 @@ export default function TidyPanel({ locale }: { locale: Locale }) {
     load().catch((e) => setError(problem(locale, e)));
   }, [load, locale]);
   useEffect(again, [again]);
+  const tell = useRef(onBuilt);
+  tell.current = onBuilt;
+  const changed = useCallback((built: boolean) => {
+    again();
+    if (built) tell.current?.();
+  }, [again]);
+  const remove = async (model: string) => {
+    await tidy.remove(model);
+    notifyFilesChanged([]);
+    tell.current?.();
+  };
 
   const act: Act = async (doing) => {
     setBusy(true);
@@ -151,7 +169,7 @@ export default function TidyPanel({ locale }: { locale: Locale }) {
   if (!data) return error ? <p role="alert" className="hv-tidy-error">{error}</p> : <Waiting label={t("tidy.title")} lines={6} />;
   const groups = data.groups.filter((g) => !g.apart || g.session);
   const apart = data.groups.filter((g) => g.apart && !g.session);
-  const of = { t, locale, busy, act, data, onChanged: again };
+  const of = { t, locale, busy, act, data, onChanged: changed };
   const places = [
     ...data.sessions.map((s) => ({ key: groups.some((g) => g.id === was[s.id]) ? s.id : (was[s.id] ?? s.id), session: s.id, group: undefined })),
     ...groups.map((g) => ({ key: g.id, session: g.session?.id, group: g })),
@@ -181,7 +199,7 @@ export default function TidyPanel({ locale }: { locale: Locale }) {
           <h3 id="hv-tidy-unused">{t("tidy.unused")}</h3>
           <p className="hv-tidy-lead">{t("tidy.unused_text")}</p>
           <ul className="hv-tidy-list">
-            {data.unused.map((m) => <Nobody key={m.name} model={m} t={t} locale={locale} busy={busy} act={act} />)}
+            {data.unused.map((m) => <Nobody key={m.name} model={m} t={t} locale={locale} busy={busy} act={act} remove={remove} />)}
           </ul>
         </section>
       )}

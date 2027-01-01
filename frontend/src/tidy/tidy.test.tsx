@@ -119,7 +119,8 @@ describe("what is found", () => {
   it("asks before a model nobody reads is deleted", async () => {
     const user = userEvent.setup();
     found = { ...FOUND, groups: [], unused: [{ name: "gold.old", about: "", rows: 1 }, { name: "gold.new", about: "", rows: null }] };
-    render(<TidyPanel locale="en" />);
+    const built = vi.fn();
+    render(<TidyPanel locale="en" onBuilt={built} />);
     await screen.findByText("1 row");
     expect(screen.getByText("not built")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Remove gold.old" }));
@@ -127,6 +128,7 @@ describe("what is found", () => {
     expect(sent()).toEqual([]);
     await user.click(screen.getByRole("button", { name: "Delete" }));
     expect(sent()).toEqual([["/tidy/remove", { model: "gold.old" }]]);
+    expect(built).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -134,7 +136,8 @@ describe("a merge", () => {
   it("is asked for with what was decided, followed, approved and undone", async () => {
     const user = userEvent.setup();
     steps = [step("writing", { pending: true }, null), step("proposal", { actions: PROPOSAL.actions }, { moved: [{ model: "gold.read", rows_before: 1200, rows_after: 131 }], rule: "Only open bills count.", kept: { "silver.unpaid": "dashboard" } })];
-    render(<TidyPanel locale="en" />);
+    const built = vi.fn();
+    render(<TidyPanel locale="en" onBuilt={built} />);
     await user.selectOptions(await screen.findByRole("combobox"), "to all the models");
     await user.click(screen.getByRole("button", { name: "Suggest a merge" }));
     expect(sent()[0]).toEqual(["/tidy/merge", { models: ["silver.bill", "silver.unpaid"], choices: { c1: "everywhere" }, locale: "en" }]);
@@ -151,10 +154,13 @@ describe("a merge", () => {
     await user.click(screen.getByRole("button", { name: "Merge" }));
     await user.click(await screen.findByRole("button", { name: "Add the rule" }));
     await screen.findByText(/The rule is added/);
+    // The tables beside the page, and the count over it, are other ones now. So they are when it is undone.
+    expect(built).toHaveBeenCalledTimes(1);
     expect(sent()[sent().length - 1]).toEqual(["/simple/notes?locale=en", { whose: "everyone", text: "Only open bills count." }]);
     found = FOUND;
     await user.click(screen.getByRole("button", { name: "Undo" }));
     await screen.findByRole("button", { name: "Suggest a merge" });
+    expect(built).toHaveBeenCalledTimes(2);
   });
 
   it("remembers that the rule was added when the list is read again after it", async () => {

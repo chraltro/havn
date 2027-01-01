@@ -38,7 +38,7 @@ function freshLabel(m) {
   return "FRESH";
 }
 
-export default function QualityPanel({ addOutput: addOutputProp, onNavigate, onQuery, onOpenFile } = {}) {
+export default function QualityPanel({ addOutput: addOutputProp, onNavigate, onQuery, onOpenFile, onModelsChanged } = {}) {
   const pipeline = usePipeline();
   const can = useCan();
   const canRun = can('execute');
@@ -389,7 +389,7 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate, onQ
       </div>
       <div style={s.content} ref={scroller}>
         {/* It has its own reading, and goes on while the rest is read again after a build. */}
-        {tab === 'Tidy up models' && <TidyPanel locale={$locale()} />}
+        {tab === 'Tidy up models' && <TidyPanel locale={$locale()} onBuilt={() => { onModelsChanged?.(); loadAll(); }} />}
         {tab === 'Tidy up models' ? null : loading ? <p style={{ color: 'var(--havn-text-secondary)' }}><Waiting label={`Loading ${awaited.join(", ") || "quality data"}`} /></p> : (
           <>
             {tabFailures.map(([what, message]) => (

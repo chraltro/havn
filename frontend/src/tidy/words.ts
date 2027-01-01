@@ -62,7 +62,7 @@ export const TIDY_STRINGS = {
   },
   "tidy.unused": { nb: "Modeller ingen leser", en: "Models nobody reads" },
   "tidy.unused_text": {
-    nb: "Ingen modell, svar, dashbord eller fil i havn leser disse. havn kan ikke se om et regneark eller et BI-verktøy gjør det.",
+    nb: "Ingen modeller, svar, dashbord eller filer i havn leser disse. havn kan ikke se om et regneark eller et BI-verktøy gjør det.",
     en: "No model, answer, dashboard or file in havn reads these. havn cannot see whether a spreadsheet or a BI tool does.",
   },
   "tidy.not_built": { nb: "ikke bygget", en: "not built" },
