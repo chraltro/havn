@@ -50,6 +50,7 @@ from havn.engine.wizard.numbers import (
     hidden,
     money,
     openings,
+    own_words,
     past_balances,
     shown_period,
     small_groups,
@@ -353,7 +354,7 @@ def _picture(conn, answer: dict, metrics: dict, user: dict, locale: str, grain: 
     from havn.engine.dashboards.reader import Reader, day_after, to_day
 
     form = forms.default_form(answer, metrics)
-    if form in ("figure", "table") or (form in ("line", "column") and len(forms.metrics_of(answer)) < 2):
+    if form in ("figure", "table") or (form in ("line", "column") and len(forms.drawn_metrics(answer)) < 2):
         # One number over time is drawn from the headline's own periods.
         return None
     reader, r = Reader(conn, answer, metrics, user, locale=locale), None
@@ -421,6 +422,7 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale:
         out["lead"] = None
     elif out["grain"] == "day" and out["value"] is not None:
         _of_the_day(conn, out, answer, metrics, user, locale, project_dir)
+    own_words.tell(conn, out, answer, metrics, user, locale, project_dir, out["period"])
     out["yours"] = who_sees.said(conn, project_dir, answer, user, locale, out["value"] is None and not table["rows"])
     if has_permission(user.get("role", ""), "write") and money.without_currency(answer, metrics, locale, project_dir):
         out["asks_currency"] = True

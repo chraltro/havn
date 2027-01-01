@@ -390,6 +390,13 @@ Overdue days are counted to the latest invoice date in the data, not to today,
 so the number and the control it is compared with stay the same between two
 loads.
 
+"Bank balance per month" says in a sentence how long the money lasts at the pace of the last six months, or that the
+balance is higher than it was six months ago. It leads to [the cash flow](#cash-flow-for-the-coming-weeks), which also
+counts unpaid invoices and bills. Where some of the balance is tax withheld from wages (account 1950), it says how much.
+
+In any answer over time, a second number that is missing in many of the months is not drawn. A line under the chart says
+so, and the number is in the table.
+
 ### The income statement
 
 "Income statement" adds up the general ledger line by line, with the same days a year earlier beside

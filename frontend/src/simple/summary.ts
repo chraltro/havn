@@ -321,6 +321,7 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[],
         : alsoText(locale, a, value),
     );
   }
+  beside.push(...(h.told?.lines ?? []));
   // What is of all of them stands before the one that is named.
   parts.splice(all, 0, ...beside);
   return parts.join(" ");

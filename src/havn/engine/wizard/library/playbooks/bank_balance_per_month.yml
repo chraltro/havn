@@ -14,6 +14,44 @@ examples:
     - Bank balance per month
     - How long will the money last?
     - How much do we have in the bank?
+sentences:
+  - metric: months_left
+    page: cash
+    sql: >-
+      SELECT CASE
+          WHEN balance <= 0 OR fall_per_month IS NULL THEN NULL
+          WHEN fall_per_month < 0 THEN 'higher'
+          WHEN months_left IS NULL THEN 'long'
+          WHEN months_left < 1 THEN 'soon'
+          WHEN ROUND(months_left) = 1 THEN 'one'
+          ELSE 'some'
+        END AS said, ROUND(months_left) AS months
+      FROM gold.bank_balance_by_month WHERE balance_month = CAST($period AS DATE)
+    texts:
+      some:
+        nb: I samme tempo som det siste halvåret rekker dette i omtrent {value} måneder.
+        en: At the pace of the last six months, this lasts about {value} months.
+      one:
+        nb: I samme tempo som det siste halvåret rekker dette i omtrent én måned.
+        en: At the pace of the last six months, this lasts about one month.
+      soon:
+        nb: I samme tempo som det siste halvåret rekker dette i mindre enn én måned.
+        en: At the pace of the last six months, this lasts less than a month.
+      long:
+        nb: I samme tempo som det siste halvåret rekker dette i mer enn tre år.
+        en: At the pace of the last six months, this lasts more than three years.
+      higher:
+        nb: Saldoen er høyere enn for et halvt år siden.
+        en: The balance is higher than it was six months ago.
+  - amount: true
+    sql: >-
+      SELECT CASE WHEN SUM(amount) > 0 THEN 'some' END AS said, SUM(amount) AS withheld
+      FROM silver.bank_postings
+      WHERE account_number BETWEEN 1950 AND 1959 AND posting_month <= CAST($period AS DATE)
+    texts:
+      some:
+        nb: "{value} av dette er skattetrekk fra lønn, som ikke kan brukes til annet."
+        en: "{value} of this is tax withheld from wages, which cannot be used for anything else."
 plan:
   title: {nb: Banksaldo per måned, en: Bank balance per month}
   summary:
@@ -114,8 +152,8 @@ plan:
     spec: {metrics: [bank_balance, months_left], dimensions: [], grain: month, filters: [], start: null, end: null, order_by: [], limit: 5000}
     chart: {type: line, x: month, y: bank_balance, series: null}
     labels:
-      nb: {month: Måned, bank_balance: Banksaldo, months_left: Rekker i antall måneder, posting_date: Dato, voucher_number: Bilag, description: Tekst, amount: Inn og ut}
-      en: {month: Month, bank_balance: Bank balance, months_left: Lasts for months, posting_date: Date, voucher_number: Voucher, description: Text, amount: In and out}
+      nb: {month: Måned, bank_balance: Banksaldo, months_left: Måneder saldoen rekker, posting_date: Dato, voucher_number: Bilag, description: Tekst, amount: Inn og ut}
+      en: {month: Month, bank_balance: Bank balance, months_left: Months the balance lasts, posting_date: Date, voucher_number: Voucher, description: Text, amount: In and out}
   drill:
     sql: >-
       SELECT posting_date, voucher_number, description, amount

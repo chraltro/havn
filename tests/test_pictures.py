@@ -40,6 +40,7 @@ metrics:
   - {name: cost, model: gold.sales, measure: SUM(cost), dimensions: [grp, area], time_dimension: month}
   - {name: result, model: gold.sales, measure: SUM(income - cost), dimensions: [grp, area], time_dimension: month}
   - {name: margin_percent, model: gold.sales, measure: 100 * SUM(income - cost) / SUM(income), dimensions: [grp, area], time_dimension: month}
+  - {name: now_and_then, model: gold.sales, measure: 'CASE WHEN MONTH(MAX(month)) IN (1, 2, 5, 11) THEN SUM(cost) / SUM(income) END', dimensions: [grp], time_dimension: month}
   - {name: orders, model: gold.sales, measure: COUNT(*), dimensions: [grp, area], time_dimension: month}
   - {name: spent, model: gold.costs, measure: SUM(spent), dimensions: [account], time_dimension: month}
   - {name: people, model: gold.ages, measure: SUM(people), dimensions: [band]}
@@ -72,6 +73,15 @@ def head(shop, metrics, dims=(), grain=None, chart=None, order=(), **more):
 
 def names(p):
     return [s["name"] for s in p["series"]]
+
+
+def test_a_further_number_that_is_mostly_holes_is_named_and_not_drawn(shop):
+    chart = {"type": "line", "x": "month", "y": "income"}
+    p = head(shop, ["income", "now_and_then", "cost"], grain="month", chart=chart, labels={"en": {"now_and_then": "Now and then"}})["picture"]
+    assert names(p) == ["income", "cost"] and p["gaps"] == [{"metric": "now_and_then", "label": "Now and then"}]
+    assert {len(row) for row in p["rows"]} == {3}
+    own = head(shop, ["now_and_then", "cost"], grain="month", chart={**chart, "y": "now_and_then"})["picture"]
+    assert names(own) == ["now_and_then", "cost"] and "gaps" not in own, "what the question is about is always drawn"
 
 
 @pytest.mark.parametrize("measure,adds", [

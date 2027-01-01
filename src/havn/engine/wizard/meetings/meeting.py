@@ -216,7 +216,7 @@ def _picture(conn, answer: dict, metrics: dict, user: dict, p: Period | None, ch
     reader, r, grain = Reader(conn, answer, metrics, user, locale=locale), Range(p.start, p.end) if p else None, None
     reader.currency = project_currency(project_dir)
     if pictures.along_time(reader, form):
-        if chart is None or (form in ("line", "column") and len(forms.metrics_of(answer)) < 2):
+        if chart is None or (form in ("line", "column") and len(forms.drawn_metrics(answer)) < 2):
             return None
         r, grain = Range(chart["points"][0][0], p.end if p else None), chart["grain"]
     try:

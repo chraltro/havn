@@ -164,7 +164,12 @@ def fail_message(ctx: Ctx, key: str, failures: list[dict]) -> str:
 def answer_with_its_question(ctx: Ctx, plan: dict) -> dict:
     """The answer of a plan with what it is an answer to, as the answer file will have it."""
     return {**answers.from_plan(plan), "title": plan.get("title"), "goal": in_full(ctx), "models": plans.plan_models(plan),
-            "sources": plans.source_tables_read(plan)}
+            "sources": plans.source_tables_read(plan), "origin": origin(ctx)}
+
+
+def origin(ctx: Ctx) -> str:
+    """Where the answer's plan is from, as the answer file says it."""
+    return f"playbook:{ctx.data.get('playbook_id')}" if ctx.data.get("plan_source") == "playbook" else "model"
 
 
 def in_full(ctx: Ctx) -> str:

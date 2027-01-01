@@ -102,7 +102,7 @@ SQL_TILE_ROWS = 1000
 
 
 #: The number over a chart and what stands with it, the same in both views.
-_FIGURE = ("value", "of", "lead", "opening", "called", "among", "also", "share", "unfinished", "left_out", "mark", "fixed", "about", "as_of", "so_far", "over", "than_usual", "left", "held", "held_before", "apart")
+_FIGURE = ("value", "of", "lead", "opening", "called", "among", "also", "share", "unfinished", "left_out", "mark", "fixed", "about", "as_of", "so_far", "over", "than_usual", "left", "told", "held", "held_before", "apart")
 
 
 class SourceGone(LookupError):

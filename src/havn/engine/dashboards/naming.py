@@ -165,7 +165,7 @@ def metric_label(name: str, answer: dict, locale: str) -> str:
 def label(drawn: dict | None, answer: dict, locale: str) -> dict | None:
     """``drawn`` with the answer's own word on every series that is a number of its own."""
     if drawn and not drawn.get("split"):
-        for s in drawn["series"]:
+        for s in [*drawn["series"], *drawn.get("gaps", [])]:
             s["label"] = metric_label(s["metric"], answer, locale)
     if drawn and drawn.get("sorted_by"):
         drawn["sorted_label"] = column_labels(answer, locale).get(drawn["sorted_by"], drawn["sorted_by"])
@@ -244,6 +244,7 @@ def left_out(got: dict, locale: str) -> str | None:
         shown, total = len(table.get("rows") or []), table.get("row_count") or 0
         return words["picked"].format(n=shown, total=total) if shown < total else None
     drawn, said = _counts(got), [why] if (why := not_as_asked(got, locale)) else []
+    said += [t("form.gaps", locale, name=g["label"]) for g in drawn.get("gaps", [])]
     names, shown, along, places = (drawn.get(k) or 0 for k in ("names", "shown", "along", "along_shown"))
     if names > shown > 0:
         ends = None if drawn.get("split") else drawn.get("ends")

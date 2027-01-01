@@ -19,6 +19,7 @@ import Opening from "./Opening";
 import { Figure } from "./ResultView";
 import { Caveat } from "./Basis";
 import ToAnswer from "./ToAnswer";
+import Told from "./Told";
 
 /** Room for a year, and for the month the figure is about when that is further back. */
 const POINTS = 13;
@@ -48,7 +49,7 @@ export function SmallChart({ answer, height = 130 }: { answer: AnswerCard; heigh
           grain={headline.grain}
           unit={headline.unit}
           marked={at < 0 ? null : { start: points[at][0].slice(0, 10), end: points[at + 1]?.[0].slice(0, 10) ?? "9999-12-31" }}
-          name={columnLabel(locale, headline.metric).toLowerCase()}
+          name={columnLabel(locale, headline.metric, headline.label ?? undefined).toLowerCase()}
           config={ofOne(headline.look, headline.metric)}
           measure={measure}
           locale={locale}
@@ -110,6 +111,7 @@ export default function AnswerTile({ answer, pending, checking, tools }: { answe
             <Figure headline={headline} live />
             <p className="sv-cap">{headlineSentence(locale, headline, preview?.columns ?? [], true)}</p>
             {headline.left && <p className="sv-cap">{headline.left}</p>}
+            <Told of={headline.told} className="sv-cap" said />
           </>
         ) : (
           <p className="sv-cap">{headline?.yours && !preview?.rows.length ? headline.yours : headline?.period && !headline.impossible ? headlineSentence(locale, headline, []) : headline?.covers && headline.value === null && !headline.few && !headline.impossible ? headline.covers : t(headline?.few ? "tile.few" : headline?.impossible ? "figure.impossible" : preview ? "home.no_figure" : "home.unreadable")}</p>

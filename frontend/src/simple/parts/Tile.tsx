@@ -37,6 +37,7 @@ import { openTile } from "./openTile";
 import { pressedOf, wornBy } from "./pressed";
 import TableScroll from "./TableScroll";
 import ToAnswer from "./ToAnswer";
+import Told from "./Told";
 import { OnPageContext, useOnPage } from "../../charts/onPage";
 import { Marked, MarkContext, type MarkActions } from "../../charts/marks";
 import { doesNotFollow } from "../../relations/why";
@@ -471,6 +472,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
             .join(" ")}
         </p>
       )}
+      {has && <Told of={tile.told} className="sv-tile-change" away={!href} />}
       <Caveat text={tile.caveat} short={plain || fit} />
       {picture && picture.form !== form && (
         <p className="sv-tile-apart">

@@ -17,6 +17,9 @@ takes a number that can be added up; for a share or an average the rest is
 left out, and ``names`` against ``shown`` says so. How many are shown and what
 becomes of the rest can both be chosen, and a chosen number is never cut.
 
+Over time, a further number in a panel of its own that is missing here and there
+is not drawn, and ``gaps`` names it: loose ends of a line say nothing.
+
 ``left`` holds what the rest is made of, ``{"names", "rows", "more"}`` with a
 row per place along the axis, for the pages whose reader may open it.
 
@@ -33,11 +36,12 @@ from havn.engine.ai.spec import OrderTerm, QuerySpec, spec_of
 from havn.engine.dashboards.chart_rows import (
     EVERY,
     every_place,
+    full_of_gaps,
     panels,
     series_of,
     usable,
 )
-from havn.engine.dashboards.forms import SPLITS, adds_up, asked_rows, axes_of, form_named, metrics_of
+from havn.engine.dashboards.forms import SPLITS, adds_up, asked_rows, axes_of, drawn_metrics, form_named
 from havn.engine.dashboards.per_name import per_name
 from havn.engine.dashboards.reader import to_day
 from havn.engine.dashboards.split import split
@@ -161,11 +165,14 @@ def no_place_in(drawn: dict, way: str | None) -> bool:
 
 def over_time(reader, form: str, r, grain: str, together: bool = False) -> dict | None:
     """Every number of the answer per ``grain``."""
-    names = metrics_of(reader.answer)
+    names = drawn_metrics(reader.answer)
     got = reader.rows(reader.sql(r, metrics=names, dimensions=[], grain=grain, order_by=[OrderTerm(grain, "desc")]))
-    got["rows"] = [row for row in reversed(got["rows"]) if row[0] is not None]
+    got["rows"] = every_place([[to_day(row[0]), *row[1:]] for row in reversed(got["rows"]) if row[0] is not None], grain)
     values = usable(reader, got, names)
     drawn = panels([n for n in names if n in values and any(v is not None for v in values[n])], values, reader.units)
+    gaps = [] if together else [n for n, panel in drawn.items() if panel and full_of_gaps(values[n])]
+    if gaps:
+        drawn = panels([n for n in drawn if n not in gaps], values, reader.units)
     if not drawn or not got["rows"]:
         return None
     if form == "stacked" and (any(min((v for v in values[n] if v is not None), default=0) < 0 for n in drawn) or set(drawn.values()) != {0}):
@@ -182,4 +189,5 @@ def over_time(reader, form: str, r, grain: str, together: bool = False) -> dict 
         series.append(series_of(reader, name, panel=max(panel - 1, 0) if right else panel, **({"axis": "right"} if name in right else {}),
                               mark="line" if line else "stack" if form == "stacked" else "column"))
     return {"form": form, "x": grain, "grain": grain, "series": series, "names": None, "shown": None, "order": "own",
-            "rows": every_place([[to_day(row[0]), *(values[n][i] for n in drawn)] for i, row in enumerate(got["rows"])], grain)}
+            "rows": [[row[0], *(values[n][i] for n in drawn)] for i, row in enumerate(got["rows"])],
+            **({"gaps": [{"metric": n} for n in gaps]} if gaps else {})}

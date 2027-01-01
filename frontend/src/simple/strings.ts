@@ -1442,6 +1442,7 @@ export const STRINGS = {
   "chart.rest": { nb: "{top}. Resten er lagt sammen som Andre.", en: "{top}. The rest are added together as Other." },
   "chart.whole_time": { nb: "Størst regnet over hele tiden diagrammet viser.", en: "Largest over the whole time the chart shows." },
   "chart.gaps": { nb: "{count|punkt|punkter} mangler, fordi det ikke er noen rader i dataene for da.", en: "{count|point is|points are} missing, because the data has no rows for then." },
+  "chart.not_drawn": { nb: "{name} er ikke tegnet, fordi for mange av periodene er uten tall.", en: "{name} is not drawn, because too many of the periods have no number." },
   "chart.below": { nb: "{count|punkt er|punkter er} under null. Trykk på det for å se radene bak.", en: "{count|point is|points are} below zero. Press it to see the rows behind it." },
   "chart.other": { nb: "Andre", en: "Other" },
   "chart.beside": { nb: "{first}. I grått: {others}.", en: "{first}. In grey: {others}." },

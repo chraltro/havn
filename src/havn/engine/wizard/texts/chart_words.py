@@ -183,6 +183,8 @@ WORDS: dict[str, dict[str, str]] = {
     "form.bar": {"nb": "Søyler", "en": "Columns"},
     "form.waterfall": {"nb": "Fossefall", "en": "Waterfall"},
     "form.treemap": {"nb": "Trekart", "en": "Treemap"},
+    "form.gaps": {"nb": "{name} er ikke tegnet, fordi for mange av periodene er uten tall.",
+                  "en": "{name} is not drawn, because too many of the periods have no number."},
     "form.nowhere": {"nb": "Ingen av navnene ble funnet på kartet, så de vises som søyler",
                      "en": "None of the names were found on the map, so they are shown as bars"},
     "form.map": {"nb": "Kart", "en": "Map"},

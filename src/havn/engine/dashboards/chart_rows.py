@@ -6,6 +6,7 @@ Shared by a chart per name and over time (:mod:`.pictures`) and one with a serie
 from __future__ import annotations
 
 from decimal import Decimal
+from itertools import pairwise
 from typing import Any
 
 from havn.engine.wizard.numbers import money
@@ -48,6 +49,17 @@ def panels(names: list[str], values: dict[str, list], units: dict[str, str | Non
                 out[name] = len(held)
                 held.append((own, size, size))
     return out
+
+
+def full_of_gaps(values: list) -> bool:
+    """Whether a line of ``values`` would be loose ends: a third or more is missing here and there, between its first
+    and its last. A number that is there every third month is missing by its nature, and one that began late is whole.
+    """
+    at = [i for i, v in enumerate(values) if v is not None]
+    if len({b - a for a, b in pairwise(at)}) < 2:
+        return False
+    places = at[-1] - at[0] + 1
+    return 3 * (places - len(at)) >= places
 
 
 def order_of(reader, dim: str) -> tuple[str, str]:

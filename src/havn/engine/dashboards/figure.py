@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from havn.engine.dashboards import chart_rows, naming, numbered, pictures
-from havn.engine.dashboards.forms import SPLITS, adds_up, cut, default_form, ends, metrics_of, names_of
+from havn.engine.dashboards.forms import SPLITS, adds_up, cut, default_form, drawn_metrics, ends, metrics_of, names_of
 from havn.engine.dashboards.reader import TILE_ROWS, Reader, Unreadable, day_after, filled_in, those_inside
 from havn.engine.dashboards.windows import DAYS, Range, Window, applies, on_buckets, shown_in, widened, year_window
 from havn.engine.wizard.numbers import (
@@ -20,6 +20,7 @@ from havn.engine.wizard.numbers import (
     missing_budget,
     money,
     openings,
+    own_words,
     shown_period,
     small_groups,
 )
@@ -306,7 +307,9 @@ def _bars(reader: Reader, parts: list, rows: int | None, locale: str) -> tuple[d
 
 def _needs_picture(reader: Reader, form: str, chosen: dict) -> bool:
     """Whether the form is drawn from more than the points and the bars."""
-    if form in ("pie", "combo", *SPLITS) or (len(metrics_of(reader.answer)) > 1 and form in ("line", "column", "bars")):
+    if form in ("line", "column"):
+        return len(drawn_metrics(reader.answer)) > 1
+    if form in ("pie", "combo", *SPLITS) or (len(metrics_of(reader.answer)) > 1 and form == "bars"):
         return True
     if form != "bars":
         return False
@@ -370,6 +373,11 @@ def figure_of_tile(reader: Reader, form: str, history: list | None, period: Wind
         bars, shown_as = _bars(reader, parts, rows, locale)
         out.update(bars)
     out["also"] = beside(reader, r)
+    # A sentence is of the last month of the figure, as its number is.
+    end = r.end if r else None
+    newest = next((d for d, v in reversed(out["points"]) if v is not None and (end is None or d < end)), None)
+    own_words.tell(reader.conn, out, reader.answer, reader.metrics, reader.user, locale, project_dir,
+                   newest if out.get("grain") == reader.grain else None)
     out["share"] = pictures.all_or_none(out["value"], reader.answer)
     if _needs_picture(reader, form, chosen):
         # Along time a chart covers what its points do; per name it is what the figure is of.

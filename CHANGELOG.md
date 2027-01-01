@@ -4,6 +4,15 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- "Bank balance per month" says how long the money lasts in a sentence, and leads to the cash flow for the coming weeks.
+  It used to be a chart with a hole in every month the balance had risen. It also says how much of the balance is tax
+  withheld from wages. Answers that are saved already have it too.
+
+### Fixed
+- A further number that is missing in many of the periods is no longer drawn as loose ends of a line under the chart. A
+  line under the chart says which number it is, and the table still has it.
+
 ## [0.9.6] - 2027-01-01
 
 ### Added

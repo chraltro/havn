@@ -142,3 +142,18 @@ export interface Cash {
   /** What somebody has added. */
   own: { id: string; day: string; amount: number; text: string; created_by: string }[];
 }
+
+/** What a ready question says under its figure (engine/wizard/numbers/own_words.py), and the page that says more. */
+export interface Told {
+  lines: string[];
+  page?: "cash" | null;
+}
+
+/** The mail account e-mail is sent from (engine/wizard/meetings/mail_account.py). The password is never read back. */
+export interface MailAccount {
+  set_up: boolean;
+  kind?: "gmail" | "microsoft" | "other";
+  address?: string;
+  host?: string;
+  port?: number;
+}

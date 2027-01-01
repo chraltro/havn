@@ -2,11 +2,10 @@ import type { Without } from "../table/differences";
 import type { Per } from "../table/subtotals";
 import type { Left } from "../charts/fold";
 import type { ColumnFormat } from "../charts/cellFormat";
-import type { Source } from "./sourceTypes";
-import type { FailedLoad } from "./sourceTypes";
+import type { FailedLoad, Source, Told } from "./sourceTypes";
 import type { ChartConfig } from "../charts/types";
 
-export type { FoundVouchers, FailedLoad, MovedBy, Source, TableContents } from "./sourceTypes";
+export type { FoundVouchers, FailedLoad, MailAccount, MovedBy, Source, TableContents } from "./sourceTypes";
 
 export type Locale = "nb" | "en";
 
@@ -174,6 +173,7 @@ export interface Headline {
   than_usual?: string | null;
   /** What was left of the web shop's day, in a sentence. */
   left?: string | null;
+  told?: Told | null;
   /** The figure is of an earlier day than yesterday, because yesterday is not loaded yet. */
   late?: NotLoaded | null;
   /** Whether a day's amount is with VAT, in words. */
@@ -274,6 +274,8 @@ export interface Picture {
     /** Everything that is not shown on its own. */
     rest: boolean;
   }[];
+  /** Numbers that are missing here and there, and so are not drawn. */
+  gaps?: { metric: string; label?: string }[];
   /** How many names there are, and how many of them are shown. */
   names: number | null;
   shown: number | null;
@@ -471,15 +473,6 @@ export interface Morning {
 
 /** Yesterday's sales among the slugs of answers, for the e-mail in the morning. */
 export const YESTERDAY = "@yesterday";
-
-/** The mail account e-mail is sent from (engine/wizard/meetings/mail_account.py). The password is never read back. */
-export interface MailAccount {
-  set_up: boolean;
-  kind?: "gmail" | "microsoft" | "other";
-  address?: string;
-  host?: string;
-  port?: number;
-}
 
 /** What a person may do: see, ask as well, or also connect sources and invite others. */
 export type May = "see" | "ask" | "connect";

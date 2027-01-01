@@ -14,6 +14,7 @@ from typing import Any
 
 from havn.engine.ai.spec import spec_of
 from havn.engine.dashboards.widget import config_of
+from havn.engine.wizard.numbers import own_words
 from havn.engine.wizard.plans import parts
 from havn.engine.wizard.saved.answers import RESULT_ROW_CAP
 from havn.geo.gazetteer import level_of, looks_like_places
@@ -152,6 +153,12 @@ def metrics_of(shape: dict) -> list[str]:
     named = spec_of(shape).metrics
     first = [m for m in _names(_chart(shape).get("y")) if m in named]
     return [*dict.fromkeys(first), *(m for m in named if m not in first)]
+
+
+def drawn_metrics(answer: dict) -> list[str]:
+    """Those of :func:`metrics_of` a chart over time has: one that is told in a sentence is not drawn too."""
+    names = metrics_of(answer)
+    return [*names[:1], *(m for m in names[1:] if m not in own_words.told(answer))]
 
 
 def axes_of(shape: dict) -> tuple[str | None, str | None]:

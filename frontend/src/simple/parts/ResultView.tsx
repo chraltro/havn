@@ -25,6 +25,7 @@ import Mark from "./Mark";
 import Method, { Assumed, byModel, type MethodOf } from "./Method";
 import { wayName } from "../dashboards";
 import ResultChart from "./ResultChart";
+import Told from "./Told";
 
 /** `live` where it is read when it is shown, so that yesterday is called that. */
 export function Figure({ headline, live }: { headline: Headline; live?: boolean }) {
@@ -245,6 +246,7 @@ export default function ResultView({ title, company, headline, explained, caveat
           ) : (
             <Explanation {...explained} fallback={headlineSentence(locale, headline, table.columns.map((c) => c.name))} />
           )}
+          {!opening && <Told of={headline.told} className="sv-small sv-moved" said={!theirs} />}
         </>
       )}
       {headline?.asks_currency && onCurrency && <AskCurrency onSaved={onCurrency} />}

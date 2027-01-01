@@ -13,6 +13,7 @@ import { seen } from "./seen";
 import { type StringId } from "./strings";
 import type { Theme } from "./themes";
 import type { Check, FigureOf, Lead, Locale, OneName, Opening, Picture, Table, Unfinished } from "./types";
+import type { Told } from "./sourceTypes";
 
 export { WITH_THIS_MONTH, choosePeriod, chosenPeriod, forgetPeriod } from "../chosenPeriod";
 
@@ -209,6 +210,7 @@ export interface Tile {
   /** As in `Headline`. */
   than_usual?: string | null;
   left?: string | null;
+  told?: Told | null;
   /** The same against the year before, for a month or a quarter. */
   year_change?: TileChange | null;
   /** The figure is how far something is from its budget, which is not held against how far it was before. */

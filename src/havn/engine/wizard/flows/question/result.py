@@ -48,6 +48,7 @@ from havn.engine.wizard.flows.question.shared import (
     in_full,
     json_value,
     models_here,
+    origin,
     sources_behind,
     user_of,
 )
@@ -535,7 +536,7 @@ def confirm_answer(ctx: Ctx, *, replace: bool = False) -> None:
     built_files = [] if ctx.data.get("saved") else sorted(files_of_build(ctx.data.get("build") or {}))
     slug = answers.write_answer(
         ctx.rt.project_dir, plan,
-        origin=f"playbook:{ctx.data.get('playbook_id')}" if from_playbook else "model",
+        origin=origin(ctx),
         user=user_of(ctx), session_id=ctx.session.id,
         change_set_id=(ctx.data.get("build") or {}).get("cs"),
         models=plans.plan_models(plan), sources=sorted(sources),

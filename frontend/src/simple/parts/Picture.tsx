@@ -52,7 +52,7 @@ export function useLeftOut(p: Pick<PictureData, "names" | "shown" | "order"> & P
   const top = (order: "asc" | "desc" | "own" | "last", shown: number, total: number, ends?: PictureData["ends"]) =>
     sentence(t("chart.top", { which: whichOf(locale, order, shown, ends), total: whole(locale, total) }));
   const by = p.sorted_label && t("chart.sorted", { by: p.sorted_label.toLowerCase() });
-  const said: string[] = [];
+  const said: string[] = (p.gaps ?? []).map((g) => t("chart.not_drawn", { name: columnLabel(locale, g.metric, g.label) }));
   if (p.names && p.shown && p.names > p.shown) {
     const most = top(p.split_order ?? p.order, p.shown, p.names, p.split ? null : p.ends);
     const total = others?.total ?? null;

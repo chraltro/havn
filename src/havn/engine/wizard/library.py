@@ -146,9 +146,16 @@ class Playbook:
     plan: dict
     #: Where the question stands among the ready ones, lowest first.
     order: int = 1000
+    #: What is said under its figure (:mod:`.numbers.own_words`): ``sql`` gives which of the ``texts``, and its value.
+    sentences: list[dict] = field(default_factory=list)
 
     def title(self) -> dict:
         return dict(self.plan.get("title") or {})
+
+    def models(self) -> set[str]:
+        """The tables its files make."""
+        made = [Path(str(f["path"])) for f in self.plan.get("files") or []]
+        return {f"{p.parent.name}.{p.stem}".lower() for p in made if p.suffix == ".sql"}
 
 
 def _root():
@@ -217,7 +224,7 @@ def parse_playbook(raw: dict, file_name: str, where: str) -> Playbook:
     return Playbook(
         id=str(raw["id"]), version=int(raw["version"]), provider=raw.get("provider"),
         requires=list(raw["requires"]), examples=dict(raw["examples"] or {}), plan=dict(raw["plan"]),
-        order=int(raw.get("order") or 1000),
+        order=int(raw.get("order") or 1000), sentences=list(raw.get("sentences") or []),
     )
 
 
