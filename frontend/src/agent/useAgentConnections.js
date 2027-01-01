@@ -10,6 +10,7 @@ const UNCONFINED = "This server's system cannot close the warehouse file to the 
 /** One WebSocket per agent while the sidebar is open, and what each has said so far. */
 export function useAgentConnections({ isOpen, onFileChanged }) {
   const [availableAgents, setAvailableAgents] = useState(null);
+  const [models, setModels] = useState({});
   // Per-agent state: { messages, isConnected, isStreaming, permissionMode, selectedModel }
   const [agentStates, setAgentStates] = useState(() => {
     const init = {};
@@ -62,6 +63,9 @@ export function useAgentConnections({ isOpen, onFileChanged }) {
     api.listAgents()
       .then(setAvailableAgents)
       .catch(() => {});
+    api.listAgentModels()
+      .then(setModels)
+      .catch(() => {}); // the list in agents.js does
   }, []);
 
   const connectAgent = useCallback((agentId) => {
@@ -221,5 +225,5 @@ export function useAgentConnections({ isOpen, onFileChanged }) {
     };
   }, [isOpen, connectAgent]);
 
-  return { availableAgents, agentStates, socketsRef, onFileChangedRef, updateAgent };
+  return { availableAgents, models, agentStates, socketsRef, onFileChangedRef, updateAgent };
 }

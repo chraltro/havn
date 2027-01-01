@@ -88,6 +88,16 @@ describe("AgentSidebar", () => {
     expect(screen.getByText("Gemini CLI")).toBeInTheDocument();
   });
 
+  it("has the models the agent says it has, the older ones by themselves", async () => {
+    const claude = [{ id: "", name: "Opus 7.1", older: false }, { id: "opus", name: "Opus 7.1", older: false }, { id: "claude-opus-5-6", name: "Opus 5.6", older: true }];
+    global.fetch = vi.fn((url) => Promise.resolve({ ok: true, json: () => Promise.resolve(String(url).endsWith("/agents/models") ? { claude } : mockAgents) }));
+    render(<AgentSidebar isOpen={true} onToggle={() => {}} />);
+    const shown = () => [...screen.getByTitle("Model").options].map((o) => o.textContent);
+    expect(shown()).toEqual(["Default", "Opus", "Fable", "Sonnet", "Haiku"]);
+    await vi.waitFor(() => expect(shown()).toEqual(["Default (Opus 7.1)", "Opus 7.1", "Opus 5.6"]));
+    expect(screen.getByRole("group", { name: "Older" })).toHaveTextContent("Opus 5.6");
+  });
+
   it("shows empty state initially", () => {
     render(<AgentSidebar isOpen={true} onToggle={() => {}} />);
     expect(

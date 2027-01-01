@@ -59,6 +59,23 @@ describe("TablesPanel overview", () => {
     expect(screen.queryByRole("columnheader", { name: "Rows" })).toBeNull();
   });
 
+  it("has one table for every schema, so the numbers are in the same column", async () => {
+    render(<TablesPanel tables={TABLES} />);
+    await act(async () => {});
+    const table = (name) => screen.getByRole("button", { name }).closest("table");
+    expect(table("orders")).toBe(table("sales"));
+  });
+
+  it("leads to where models are tidied up, for those who may", async () => {
+    const onTidy = vi.fn();
+    const { rerender } = render(<TablesPanel tables={TABLES} onTidy={onTidy} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Tidy up models" }));
+    expect(onTidy).toHaveBeenCalled();
+    rerender(<TablesPanel tables={TABLES} />);
+    expect(screen.queryByRole("button", { name: "Tidy up models" })).toBeNull();
+  });
+
   it("shows system tables when the project has none of its own yet", async () => {
     render(<TablesPanel tables={TABLES.slice(0, 2)} />);
     await act(async () => {});

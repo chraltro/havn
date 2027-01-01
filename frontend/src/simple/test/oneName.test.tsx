@@ -31,7 +31,7 @@ it("says in one line that a name is two numbers, and shows them for the same dat
       ]}
     />,
   );
-  expect(screen.getByText("Salg står med 2 forskjellige tall.")).toBeInTheDocument();
+  expect(screen.getByText("Salg: svarene viser 2 ulike tall.")).toBeInTheDocument();
   expect(screen.queryByText("Resultat")).toBeNull();
   await user.click(screen.getByRole("button", { name: /Se hvorfor/ }));
   expect(screen.getByRole("link", { name: "Mot budsjett" })).toHaveAttribute("href", "/simple/a/shop");

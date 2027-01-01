@@ -28,7 +28,7 @@ from havn.engine.masking_rewriter import MaskedColumnAccessError
 from havn.engine.rounding import rounded
 from havn.engine.utils import quote_identifier
 from havn.engine.wizard import warehouse
-from havn.engine.wizard.copy import pick
+from havn.engine.wizard.copy import pick, t
 from havn.engine.wizard.numbers.coverage import named as said
 from havn.engine.wizard.numbers.periods import MONTHS_IN, add_months
 from havn.engine.wizard.plans.fixed_dates import window_of
@@ -74,8 +74,10 @@ def concept(label: str | None) -> str | None:
     return _CONCEPT.get(text)
 
 
-def named(key: str, locale: str) -> str:
-    return _WORDS[key][0 if locale == "nb" else 1]
+def named(key: str, locale: str, only: Iterable[str] = ()) -> str:
+    """The word of a concept, and what its numbers are ``only`` of: "Salg (Stavanger)"."""
+    word, kept = _WORDS[key][0 if locale == "nb" else 1], ", ".join(sorted(w.capitalize() for w in only))
+    return f"{word} ({kept})" if kept else word
 
 
 @dataclass
@@ -93,6 +95,23 @@ class Meaning:
     #: What the answer writes its amounts in: 1000 when it is thousands.
     scale: int = 1
     answer: dict = field(default_factory=dict, repr=False)
+    #: The words its rows are picked by: ``WHERE city = 'Stavanger'``.
+    picked: frozenset[str] = frozenset()
+
+    @property
+    def only(self) -> frozenset[str]:
+        """Those of ``picked`` in the title. "Sales in Stavanger" is no other opinion of what the sales were."""
+        titles = self.answer.get("title")
+        given = [str(x) for x in titles.values()] if isinstance(titles, dict) else [str(titles or "")]
+        # With another title over it, that is the only one a reader sees.
+        text = " ".join(given if self.title in given else [self.title]).casefold()
+        text = re.sub(rf"\b({_WORDS[self.concept][2]})\b", " ", text)
+        return frozenset(w for w in self.picked if re.search(rf"(?<!\w){re.escape(w)}", text))
+
+    @property
+    def about(self) -> tuple[str, frozenset[str]]:
+        """What a number has to share with another one to be held against it."""
+        return self.concept, self.only
 
 
 # ---------------------------------------------------------------------------
@@ -131,6 +150,16 @@ def _of(node: Any) -> Ranges:
     if len(ends) == 2:
         out.add((ends["low"], ends["high"]))
     return frozenset(out)
+
+
+def _words(node: Any) -> set[str]:
+    """The words a condition wants a column to be: ``city = 'Stavanger'``, ``kind IN ('a', 'b')``."""
+    out: set[str] = set()
+    for x in node.find_all(exp.EQ, exp.In, exp.Like, exp.ILike):
+        if not x.find_ancestor(exp.Not) and x.this.find(exp.Column):
+            wanted = x.expressions if isinstance(x, exp.In) else [x.expression]
+            out |= {e.name.strip("%").strip().casefold() for e in wanted if isinstance(e, exp.Literal) and e.is_string}
+    return {w for w in out if len(w) > 1}
 
 
 class Sql:
@@ -175,11 +204,22 @@ class Sql:
         where = frozenset().union(*(_of(w) for w in tree.find_all(exp.Where)), frozenset())
         ctes = {c.alias.lower() for c in tree.find_all(exp.CTE)}
         tables, below = set(), frozenset()
-        for table in {f"{t.db}.{t.name}".lower() for t in tree.find_all(exp.Table) if t.db or t.name.lower() not in ctes}:
+        for table in {f"{x.db}.{x.name}".lower() for x in tree.find_all(exp.Table) if x.db or x.name.lower() not in ctes}:
             read, accounts = self.behind(table, all_names, seen | {model})
             tables |= read
             below |= accounts
         return tables, frozenset(own) or where or below
+
+    def picked(self, model: str, seen: frozenset[str] = frozenset()) -> set[str]:
+        """The words that the rows of ``model`` are picked by, in it or in a model it reads."""
+        model = model.lower()
+        if model in seen or model not in self.queries or (tree := self.tree(model)) is None:
+            return set()
+        out = set().union(*(_words(w) for w in tree.find_all(exp.Where)),
+                          *(_words(j.args["on"]) for j in tree.find_all(exp.Join) if j.args.get("on")))
+        for table in tree.find_all(exp.Table):
+            out |= self.picked(f"{table.db}.{table.name}", seen | {model})
+        return out
 
     def groups(self, models: Iterable[str]) -> dict[str, Ranges]:
         """The accounts put under a word by a CASE: ``WHEN account IN (4300, 6100) THEN 'Varekostnad'``."""
@@ -208,7 +248,8 @@ class Reader:
         """The numbers of ``answer`` that have a name others use too."""
         given = column_labels(answer, self.locale)
         title, out = pick(answer.get("title"), self.locale) or "", []
-        names = spec_of(answer).metrics
+        spec = spec_of(answer)
+        names = spec.metrics
         for i, name in enumerate(names):
             metric = self.metrics.get(name)
             if metric is None:
@@ -221,16 +262,21 @@ class Reader:
             tables, accounts = self.sql.behind(str(metric.model), _names(str(metric.measure)))
             label = label if name.lower() in given else named(kind, self.locale)
             out.append(Meaning(str(answer["slug"]), title, name, label, kind, sorted(tables), accounts,
-                               1000 if _THOUSANDS.search(f"{label} {_unit(answer, name)}") else 1, answer))
+                               1000 if _THOUSANDS.search(f"{label} {_unit(answer, name)}") else 1, answer,
+                               self.picked(spec, metric)))
         for word, accounts in self.sql.groups(answer.get("models") or []).items():
             if (kind := concept(word)) in ("cost_of_goods", "wages") and not any(m.concept == kind for m in out):
                 out.append(Meaning(str(answer["slug"]), title, None, word, kind, [], accounts, 1, answer))
         return out
 
+    def picked(self, spec: Any, metric: Any) -> frozenset[str]:
+        """The words the rows of ``metric`` are picked by: in the answer's filters, its models or the measure itself."""
+        given = [f.value if isinstance(f.value, list) else [f.value] for f in spec.filters if f.op in ("=", "in")]
+        chosen = {v.casefold() for each in given for v in each if isinstance(v, str)}
+        return frozenset(chosen | self.sql.picked(str(metric.model)) | _measured_words(str(metric.measure)))
+
     def basis(self, m: Meaning) -> str:
         """Where the number comes from: "Tripletex (fakturaene)"."""
-        from havn.engine.wizard.copy import pick, t
-
         out: dict[str, None] = {}
         for table in m.tables:
             label = pick(self.found.names.get(self.found.source_of.get(table, "")) or {}, self.locale) or table
@@ -261,15 +307,11 @@ class Reader:
         return sorted(held(a.accounts) - held(b.accounts)) if a.accounts and b.accounts else []
 
     def says(self, m: Meaning) -> str:
-        from havn.engine.wizard.copy import t
-
         label = _bare(m.label)
         return t("names.is" if label.lower() not in m.title.lower() else "names.quoted", self.locale, title=m.title, label=label)
 
     def accounts_apart(self, a: Meaning, b: Meaning) -> list[str]:
         """The accounts in use that only one of the two counts, a sentence for each of them."""
-        from havn.engine.wizard.copy import t
-
         out = []
         for x, y in ((a, b), (b, a)):
             if more := self.only_in(x, y):
@@ -277,13 +319,18 @@ class Reader:
                 out.append(t("names.accounts" if len(more) > 1 else "names.account", self.locale, accounts=shown, a=self.says(x)))
         return out
 
+    def rows_apart(self, a: Meaning, b: Meaning) -> list[str]:
+        """That one of the two leaves rows out, or that they pick them differently."""
+        for x, y in ((a, b), (b, a)):
+            if x.picked > y.picked:
+                return [t("names.some_rows", self.locale, a=self.says(x))]
+        return [t("names.other_rows", self.locale, a=self.says(a), b=self.says(b))]
+
     def why(self, found: list[Meaning], everything: bool = False) -> list[str]:
         """What keeps numbers with one name apart: their time, their sources, their accounts, or the rows they take.
 
         ``everything``: they are not read for the same dates, but each for all it has.
         """
-
-        from havn.engine.wizard.copy import t
 
         by_basis: dict[str, list[Meaning]] = {}
         for m in found:
@@ -295,7 +342,7 @@ class Reader:
             out = [t("names.sources", self.locale)]
         for same in by_basis.values():
             for a, b in zip(same, same[1:]):
-                out += self.accounts_apart(a, b) or [t("names.other_rows", self.locale, a=self.says(a), b=self.says(b))]
+                out += self.accounts_apart(a, b) or self.rows_apart(a, b)
         return list(dict.fromkeys(out))
 
 
@@ -307,6 +354,13 @@ def _bare(label: str) -> str:
 def _names(measure: str) -> set[str]:
     try:
         return {c.name.lower() for c in sqlglot.parse_one(f"SELECT {measure}", read="duckdb").find_all(exp.Column)}
+    except sqlglot.errors.SqlglotError:
+        return set()
+
+
+def _measured_words(measure: str) -> set[str]:
+    try:
+        return _words(sqlglot.parse_one(f"SELECT {measure}", read="duckdb"))
     except sqlglot.errors.SqlglotError:
         return set()
 
@@ -334,9 +388,9 @@ def told_apart(reader: Reader, found: list[Meaning], value: Any, *, everything: 
     ``value(meaning)`` is its number for the dates they are compared over, or None.
     """
     out = []
-    for key in dict.fromkeys(m.concept for m in found):
+    for key, only in dict.fromkeys(m.about for m in found):
         kinds: list[tuple[Meaning, Any]] = []
-        for m in (m for m in found if m.concept == key and m.metric):
+        for m in (m for m in found if m.about == (key, only) and m.metric):
             got = value(m)
             got = None if got is None else float(got) * m.scale
             if got is not None and not any(_same(got, v) for _, v in kinds):
@@ -346,15 +400,15 @@ def told_apart(reader: Reader, found: list[Meaning], value: Any, *, everything: 
         (a, first), *rest = sorted(kinds, key=lambda k: -abs(k[1]))
         items = [{"slug": m.slug, "title": m.title, "label": m.label, "value": v, "from": reader.basis(m)} for m, v in [(a, first), *rest]]
         whole = key != "gross_margin"
-        out.append({"name": named(key, reader.locale), "count": len(kinds), "items": items, "why": reader.why([m for m, _ in kinds], everything),
+        name = named(key, reader.locale, only)
+        why = reader.why([m for m, _ in kinds], everything)
+        out.append({"name": name, "count": len(kinds), "items": items, "why": why,
                     "difference": float(rounded(first - rest[0][1], 2)) if len(rest) == 1 else None, "unit": None if whole else "%"})
     return out
 
 
 def _period(window: Any, locale: str) -> str:
     """The dates of a comparison in words, or that they are all there are."""
-
-    from havn.engine.wizard.copy import t
 
     start, end = window.start, window.end
     if start is None or end is None:
@@ -390,8 +444,8 @@ def on_dashboard(run: Any) -> list[dict]:
         if own := window_of(title or reader_title(answer, run.locale), run.today, run.today):
             fixed[answer["slug"]] = run.window(own).range
     out = []
-    for key in dict.fromkeys(m.concept for each in found.values() for m in each):
-        about = [m for each in found.values() for m in each if m.concept == key]
+    for key in dict.fromkeys(m.about for each in found.values() for m in each):
+        about = [m for each in found.values() for m in each if m.about == key]
         if len({m.slug for m in about}) < 2:
             continue
         readers = {m.slug: run.reader(m.answer, shown[m.slug]) for m in about}
@@ -430,7 +484,7 @@ def elsewhere(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, 
     if not mine:
         return out
     others = [m for a in saved
-              for m in reader.of(a) if m.concept == mine[0].concept and m.metric]
+              for m in reader.of(a) if m.about == mine[0].about and m.metric]
     # One line for each definition, from the answer that was made first.
     known = [mine[0]]
     for m in others:
@@ -469,8 +523,6 @@ def goods_apart(reader: Reader, first: list[Meaning], others: Iterable[list[Mean
     A gross margin says nothing of which accounts it takes off, so freight put under the cost of goods in one
     section went unnoticed in the margin beside it.
     """
-    from havn.engine.wizard.copy import t
-
     mine = _goods(reader, first)
     if mine is None:
         return None
@@ -495,8 +547,6 @@ def in_report(conn, project_dir: Path, shown: list[dict], metrics: dict, user: d
     ``shown`` is ``{"answer", "start", "end"}`` for each section. The amounts stand in the report already.
     """
     from havn.engine.dashboards.reader import Reader as Numbers
-    from havn.engine.wizard.copy import t
-
     reader = Reader(conn, project_dir, metrics, locale)
     read = [(s, reader.of(s["answer"])) for s in shown]
     out: dict[str, list[str]] = {}
@@ -505,7 +555,7 @@ def in_report(conn, project_dir: Path, shown: list[dict], metrics: dict, user: d
             out.setdefault(s["answer"]["slug"], []).extend(apart["why"])
         window = Range(s["start"], s["end"])
         for m in (m for m in mine if m.metric and m.concept != "gross_margin"):
-            before = [x for _, other in read[:i] for x in other if x.metric and x.concept == m.concept]
+            before = [x for _, other in read[:i] for x in other if x.metric and x.about == m.about]
             dated = all(metrics[x.metric].time_dimension and not x.answer.get("balance") for x in [m, *before])
 
             def value(x: Meaning) -> Any:
@@ -530,8 +580,6 @@ def reader_title(answer: dict, locale: str) -> str:
 
 def counted(conn, project_dir: Path, answer: dict, metrics: dict, locale: str) -> str | None:
     """Which accounts the answer's number counts, read from its models as they are now."""
-    from havn.engine.wizard.copy import t
-
     reader = Reader(conn, project_dir, metrics, locale)
     metric = metrics.get(spec_of(answer).metric)
     if metric is None:
@@ -545,8 +593,6 @@ def counted(conn, project_dir: Path, answer: dict, metrics: dict, locale: str) -
 
 
 def _and(items: list[str], locale: str) -> str:
-    from havn.engine.wizard.copy import t
-
     return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} {t('names.and', locale)} {items[-1]}"
 
 

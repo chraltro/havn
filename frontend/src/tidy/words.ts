@@ -7,7 +7,15 @@ export const TIDY_STRINGS = {
     nb: "Modellene i hver gruppe har rader om det samme, og kan være én. havn skriver sammenslåingen, bygger alt på begge måter og sammenligner hver rad. Ingenting endres før du godkjenner.",
     en: "The models in each group hold rows about the same thing, and could be one. havn writes the merge, builds everything both ways and compares every row. Nothing changes until you approve it.",
   },
-  "tidy.none": { nb: "Ingen modeller har de samme radene. Det er ingenting å slå sammen.", en: "No two models hold the same rows. There is nothing to merge." },
+  "tidy.none": { nb: "havn har sammenlignet {count} modeller. Ingen av dem har de samme radene, så det er ingenting å slå sammen.", en: "havn compared {count} models. No two hold the same rows, so there is nothing to merge." },
+  "tidy.nothing_yet": {
+    nb: "Det er ikke nok modeller å sammenligne ennå. havn ser på dem mellom bronze og gold.",
+    en: "There are not enough models to compare yet. havn looks at those between bronze and gold.",
+  },
+  "tidy.unclear": {
+    nb: "Ikke sammenlignet, fordi ingen kolonne skiller radene fra hverandre: {models}.",
+    en: "Not compared, because no column tells the rows apart: {models}.",
+  },
   "tidy.not_all": { nb: "Det er mange modeller, og havn rakk ikke å sammenligne alle.", en: "There are many models, and havn did not have time to compare them all." },
   "tidy.no_model": {
     nb: "Ingen språkmodell er koblet til, så havn kan ikke skrive sammenslåingen. Listen viser hva du kan slå sammen for hånd.",

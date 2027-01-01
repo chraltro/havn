@@ -23,12 +23,13 @@ import Hint from "./Hint";
 import { useHintTriggerFn } from "./HintSystem";
 import CommandPalette from "./CommandPalette";
 import { useAuth, useCan } from "./AuthContext";
+import { $locale } from "./words";
 import CompanyBrand from "./looks/CompanyBrand";
 import { WarehouseProvider, useWarehouse } from "./WarehouseContext";
 import { PipelineProvider, usePipeline } from "./PipelineContext";
 import { isModelFile, isRunnable, modelNameFromPath } from "./modelFiles";
 import { preloadAll, whenIdle, PanelFallback } from "./lazyLoad";
-import { preloadEverything, prepareSection, NewModelDialog, prepareTab, Editor, ShipPanel, DashboardsPage, NotebookPanel, ModelWorkbench, QueryPanel, TablesPanel, ReportsPanel, DataSourcesPanel, DAGPanel, GitReviewsPanel, OrchestrationPanel, SentinelPanel, DiffPanel, DocsPanel, QualityPanel, UnitTestsPanel, PerformancePanel, LivePanel, AskPanel, MaskingPanel, GovernancePanel, WikiPanel, HistoryPanel, ResourcePanel, SettingsPanel, AgentSidebar, ModelNotebookView } from "./shell/pages";
+import { preloadEverything, prepareSection, NewModelDialog, prepareTab, Editor, ShipPanel, DashboardsPage, NotebookPanel, ModelWorkbench, QueryPanel, TablesPanel, ReportsPanel, DataSourcesPanel, DAGPanel, GitReviewsPanel, OrchestrationPanel, SentinelPanel, DiffPanel, DocsPanel, QualityPanel, TidyPanel, UnitTestsPanel, PerformancePanel, LivePanel, AskPanel, MaskingPanel, GovernancePanel, WikiPanel, HistoryPanel, ResourcePanel, SettingsPanel, AgentSidebar, ModelNotebookView } from "./shell/pages";
 import { putAway } from "./runCard";
 import { styles } from "./shell/styles";
 import { useCellSum } from "./table/cellSum";
@@ -529,7 +530,7 @@ function AppContent() {
               )
             )}
             {shownTab === "Query" && <ErrorBoundary name="Query"><QueryPanel addOutput={addOutput} canDrop={!currentUser || currentUser.role === "admin"} showConfirm={showConfirm} onTablesChanged={refreshAll} onOpenModel={async (key) => { openFile(await resolveModelPath(key)); }} /></ErrorBoundary>}
-            {shownTab === "Tables" && <ErrorBoundary name="Tables"><TablesPanel waiting={!known.tables} loadError={loadErrors.tables} onRetry={refreshAll} selectedTable={selectedTable} onQueryTable={queryTable} tables={tables} onSelectTable={handleSelectTable} onShowAll={() => setSelectedTable(null)} /></ErrorBoundary>}
+            {shownTab === "Tables" && <ErrorBoundary name="Tables"><TablesPanel waiting={!known.tables} loadError={loadErrors.tables} onRetry={refreshAll} selectedTable={selectedTable} onQueryTable={queryTable} tables={tables} onSelectTable={handleSelectTable} onShowAll={() => setSelectedTable(null)} onTidy={can("write") ? () => navigateToTab("Tidy up models") : undefined} /></ErrorBoundary>}
             {shownTab === "Reports" && <ErrorBoundary name="Reports"><ReportsPanel showConfirm={showConfirm} onNavigate={navigateToTab} /></ErrorBoundary>}
             {shownTab === "Data Sources" &&<ErrorBoundary name="Data Sources"><DataSourcesPanel tables={tables} addOutput={addOutput} showConfirm={showConfirm} onDataChanged={refreshAll} /></ErrorBoundary>}
 
@@ -539,7 +540,8 @@ function AppContent() {
             {shownTab === "Schema drift" && <ErrorBoundary name="Schema drift"><SentinelPanel /></ErrorBoundary>}
             {shownTab === "Diff" && <ErrorBoundary name="Diff"><DiffPanel api={api} addOutput={addOutput} /></ErrorBoundary>}
             {shownTab === "Docs" && <ErrorBoundary name="Docs"><DocsPanel /></ErrorBoundary>}
-            {shownTab === "Quality" && <ErrorBoundary name="Quality"><QualityPanel onModelsChanged={refreshAll} onNavigate={navigateToTab} addOutput={addOutput} onQuery={showRows} onOpenFile={openFile} /></ErrorBoundary>}
+            {shownTab === "Quality" && <ErrorBoundary name="Quality"><QualityPanel onNavigate={navigateToTab} addOutput={addOutput} onQuery={showRows} onOpenFile={openFile} /></ErrorBoundary>}
+            {shownTab === "Tidy up models" && <ErrorBoundary name="Tidy up models"><div className="hv-tidy-page"><TidyPanel locale={$locale()} onBuilt={refreshAll} /></div></ErrorBoundary>}
             {shownTab === "Unit Tests" && <ErrorBoundary name="Unit Tests"><UnitTestsPanel /></ErrorBoundary>}
             {shownTab === "Performance" && <ErrorBoundary name="Performance"><PerformancePanel /></ErrorBoundary>}
             {shownTab === "Live" && <ErrorBoundary name="Live"><LivePanel /></ErrorBoundary>}

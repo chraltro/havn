@@ -18,7 +18,7 @@ const GROUP: Group = {
   conditions: [{ id: "c1", sql: "status = 'open'", in: ["silver.unpaid"], can_change: true }],
   own_rules: [], apart: null, session: null,
 };
-const FOUND: Tidy = { groups: [GROUP], unused: [], all_seen: true, sessions: [], can_merge: true, who: "Claude" };
+const FOUND: Tidy = { groups: [GROUP], unused: [], all_seen: true, compared: 4, unclear: [], sessions: [], can_merge: true, who: "Claude" };
 const MERGE: Merge = {
   shared: "silver.bill", members: ["silver.bill", "silver.unpaid"], gone: ["silver.unpaid"], kept: {}, compared: 5, answers: ["owed"],
   uses: [{ kind: "answer", name: "Owed", id: "owed" }], rule: null, moved: [], change_set: "cs1",
@@ -98,7 +98,7 @@ describe("what is found", () => {
   it("says so when there is nothing to do, and when it cannot be read", async () => {
     found = { ...FOUND, groups: [] };
     const { unmount } = render(<TidyPanel locale="nb" />);
-    await screen.findByText(/Det er ingenting å slå sammen/);
+    await screen.findByText(/det er ingenting å slå sammen/);
     unmount();
     api.request.mockRejectedValue(new Error("Error (403): Permission denied: requires write"));
     render(<TidyPanel locale="nb" />);
@@ -184,7 +184,7 @@ describe("a merge", () => {
     await user.click(await screen.findByRole("button", { name: "Add the rule" }));
     await screen.findByText(/The rule is added/);
     read();
-    await screen.findByText(/There is nothing to merge/);
+    await screen.findByText(/there is nothing to merge/);
     await screen.findByText(/The rule is added/);
     expect(screen.queryByRole("button", { name: "Add the rule" })).toBeNull();
   });

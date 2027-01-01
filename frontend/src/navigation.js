@@ -12,7 +12,7 @@ import { together } from "./parts";
 // tabs is a single page whose tab id is the section id.
 export const SECTIONS = [
   { id: "Overview", label: "Home", slug: "", icon: "home", tabs: [] },
-  { id: "Build", label: "Build", slug: "build", aliases: ["develop"], icon: "code", tabs: ["Editor", "Orchestration", "Git"] },
+  { id: "Build", label: "Build", slug: "build", aliases: ["develop"], icon: "code", tabs: ["Editor", "Orchestration", "Git", "Tidy up models"] },
   { id: "Data", label: "Data", slug: "data", aliases: ["explore"], icon: "data", tabs: ["Query", "Ask", "Tables", "DAG", "Docs", "Dashboards", "Reports", "Data Sources"] },
   { id: "Observe", label: "Observe", slug: "observe", icon: "pulse", tabs: ["Quality", "Performance", "Live", "Unit Tests", "Schema drift", "Diff", "Runs"] },
   { id: "Ship", label: "Ship", slug: "ship", icon: "ship", tabs: [] },
@@ -22,7 +22,7 @@ export const SECTIONS = [
 // What these pages are for takes more than reading. Somebody without the
 // permission is not shown the page: the server would refuse what it does.
 export const TAB_NEEDS = {
-  Orchestration: "execute", Git: "write", Reports: "write", "Data Sources": "execute", Ship: "write", Masking: "write",
+  Orchestration: "execute", Git: "write", "Tidy up models": "write", Reports: "write", "Data Sources": "execute", Ship: "write", Masking: "write",
 };
 
 // What each tab is called. "Reports" are the meeting reports of the simple view.
@@ -30,6 +30,7 @@ const CALLED = [
   { id: "Editor", label: "Editor" },
   { id: "Orchestration", label: "Orchestration" },
   { id: "Git", label: "Git" },
+  { id: "Tidy up models", label: "Tidy up" },
   { id: "Query", label: "Query" },
   { id: "Ask", label: "Ask" },
   { id: "Tables", label: "Tables" },
@@ -142,6 +143,7 @@ const ABOUT = {
   Editor: "the project's files: SQL models, scripts, notebooks",
   Orchestration: "jobs and their schedules",
   Git: "commits, branches and reviews",
+  "Tidy up models": "models that could be one, and models nobody reads",
   Query: "run SQL against the warehouse",
   Ask: "ask a question in plain words, answered from the defined metrics",
   Tables: "browse tables and views, their columns, a sample and a profile",

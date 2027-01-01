@@ -16,6 +16,7 @@ from typing import Any
 
 import duckdb
 import sqlglot
+from sqlglot import exp
 
 from havn.engine.diff import model_key
 from havn.engine.sql_analysis import extract_column_lineage
@@ -33,6 +34,9 @@ _READERS = ("export", "ingest", "notebooks", "tests", "contracts", "macros", "me
 _READ_BYTES = 2_000_000
 #: How long the tables may be held against each other before the rest is left for another time.
 SECONDS = 30.0
+#: The kinds of value that name a row. Two amounts or dates that are never the same are so by chance.
+_NAMES_A_ROW = {"VARCHAR", "UUID", "INTEGER", "BIGINT", "HUGEINT", "SMALLINT", "UINTEGER", "UBIGINT"}
+_FIRST_ROWS = 10_000
 
 
 @dataclass
@@ -41,6 +45,9 @@ class Found:
     unused: list[dict[str, Any]] = field(default_factory=list)
     #: Whether every pair was looked at.
     all_seen: bool = True
+    #: How many models were held against each other, and those that could not be.
+    compared: int = 0
+    unclear: list[str] = field(default_factory=list)
 
 
 def drafts(project_dir: Path) -> set[str]:
@@ -140,33 +147,85 @@ def _told_apart(conn, name: str, key: list[str]) -> int | None:
     return rows if rows == distinct else None
 
 
+def _each_different(conn, name: str, columns: list[str]) -> list[str]:
+    """The ``columns`` with a value in every row and no value twice. Most are ruled out by the first rows."""
+    table = quote_path(*name.split(".", 1))
+    for rows in (f"(SELECT * FROM {table} LIMIT {_FIRST_ROWS})", table):
+        if not columns:
+            break
+        counted = ", ".join(f"count(DISTINCT {quote_identifier(c)})" for c in columns)
+        total, *distinct = conn.execute(f"SELECT count(*), {counted} FROM {rows}").fetchone()
+        columns = [c for c, n in zip(columns, distinct, strict=True) if n == total]
+    return columns
+
+
+def _worked_out(sql: str) -> set[str]:
+    """The columns that are a sum, a highest or the like: the last invoice of a customer is not an invoice."""
+    try:
+        tree = sqlglot.parse_one(sql_body(sql), read="duckdb")
+    except sqlglot.errors.SqlglotError:
+        return set()
+    shown = (e for s in tree.find_all(exp.Select) for e in s.expressions)
+    return {e.alias_or_name.lower() for e in shown if e.find(exp.AggFunc)}
+
+
+def _shown_by_rows(conn, m: Any, made_of: dict[str, frozenset], columns: list[str]) -> list[str]:
+    """The columns that each tell the rows of a model apart. In a small table a town can be there once by chance, so
+    those that do it in the raw table too go first, and only those of one raw table.
+    """
+    name = m.full_name.lower()
+    types = {f"{s}.{t}.{c}".lower(): kind for s, t, c, kind in warehouse.every_column(conn)}
+    left_out = _worked_out(m.sql)
+    might = [
+        c for c in columns
+        if len(made_of.get(c, ())) == 1 and c not in left_out and types.get(f"{name}.{c}") in _NAMES_A_ROW
+    ]
+    different = _each_different(conn, name, might)
+    sure: list[tuple[str, str]] = []
+    for c in different:
+        ((table, raw),) = made_of[c]
+        if f"{table}.{raw}" in types and _each_different(conn, table, [raw]):
+            sure.append((table, c))
+    return [c for table, c in sure if table == sure[0][0]] or different[:1]
+
+
+def _keys(
+    conn, m: Any, config: Any, made_of: dict[str, frozenset], columns: list[str]
+) -> dict[tuple, list[str]]:
+    """``{the raw columns: the columns}`` that tell a model's rows apart: what it says itself, or what its rows show."""
+    said = [c.lower() for c in model_key(m, config) or []]
+    if not said:
+        possible = [[c] for c in _shown_by_rows(conn, m, made_of, columns)]
+    elif all(c in columns and made_of.get(c) for c in said) and _told_apart(conn, m.full_name, said):
+        possible = [said]
+    else:
+        possible = []
+    out: dict[tuple, list[str]] = {}
+    for key in possible:
+        paired = sorted((str(sorted(made_of[c])), c) for c in key)
+        out.setdefault(tuple(o for o, _ in paired), [c for _, c in paired])
+    return out
+
+
 def _candidates(
     conn, project_dir: Path, config: Any, models: dict[str, Any], columns: dict[str, list[str]]
-) -> list[dict]:
+) -> tuple[list[dict], list[str]]:
+    """The models to hold against each other, and those where nothing tells the rows apart."""
     not_yet = drafts(project_dir)
     made_of = _origins(models, columns)
-    out = []
+    out, unclear = [], []
     for name, m in sorted(models.items()):
         if m.schema.lower() in _NOT_MERGED or name in not_yet or name not in columns or not is_plain(m):
             continue
-        key = [c.lower() for c in model_key(m, config) or []]
-        origin = [made_of[name].get(c, frozenset()) for c in key]
-        if not key or not all(origin) or any(c not in columns[name] for c in key):
+        relation = quote_path(*name.split(".", 1))
+        rows = conn.execute(f"SELECT count(*) FROM {relation}").fetchone()[0]
+        if not rows:
             continue
-        rows = _told_apart(conn, name, key)
-        if rows:
-            paired = sorted(zip(map(sorted, origin), key, strict=True))
-            out.append(
-                {
-                    "model": name,
-                    "key": [k for _, k in paired],
-                    "origin": tuple(map(str, (o for o, _ in paired))),
-                    "rows": rows,
-                    "columns": columns[name],
-                    "relation": quote_path(*name.split(".", 1)),
-                }
-            )
-    return out
+        if keys := _keys(conn, m, config, made_of[name], columns[name]):
+            out.append({"model": name, "keys": keys, "rows": rows, "columns": columns[name], "relation": relation})
+        else:
+            unclear.append(m.full_name)
+    return out, unclear
 
 
 def _together(pairs: list[tuple[str, str]]) -> list[set[str]]:
@@ -208,11 +267,13 @@ def _alike(conn, there: list[dict], until: float) -> tuple[dict[tuple[str, str],
     """The pairs with rows in common, and whether there was time to look at every pair."""
     pairs: dict[tuple[str, str], dict] = {}
     for a, b in combinations(there, 2):
-        if a["origin"] != b["origin"]:
+        same = next((origin for origin in a["keys"] if origin in b["keys"]), None)
+        if same is None:
             continue
         if time.monotonic() > until:
             return pairs, False
         try:
+            a["key"], b["key"] = a["keys"][same], b["keys"][same]
             if how := _compare(conn, a, b):
                 pairs[a["model"], b["model"]] = how
         except duckdb.Error as e:
@@ -224,9 +285,9 @@ def find(conn, project_dir: Path, config: Any, models: dict[str, Any], *, second
     """The groups of models about one thing, and the models nobody reads."""
     until = time.monotonic() + seconds
     columns = _columns_of(conn, models)
-    there = _candidates(conn, project_dir, config, models, columns)
+    there, unclear = _candidates(conn, project_dir, config, models, columns)
     pairs, all_seen = _alike(conn, there, until)
-    found = Found(all_seen=all_seen)
+    found = Found(all_seen=all_seen, compared=len(there), unclear=unclear)
     seen_by = readers(project_dir, config, conn)
     of = {c["model"]: c for c in there}
     for group in _together(list(pairs)):

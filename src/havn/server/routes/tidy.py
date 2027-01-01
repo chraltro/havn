@@ -87,6 +87,8 @@ def what_to_tidy(request: Request, conn: DbConnReadOnly) -> dict[str, Any]:
         "groups": found.groups,
         "unused": found.unused,
         "all_seen": found.all_seen,
+        "compared": found.compared,
+        "unclear": found.unclear,
         # A merge that is done has no group any more, and can still be undone.
         "sessions": list(begun.values()),
         "can_merge": _can_write(),

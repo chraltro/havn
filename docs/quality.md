@@ -9,7 +9,7 @@ havn has four kinds of checks on data:
 
 Two more check the SQL itself, without looking at the data: the [bind pass](#validation-and-type-resolution) below, and [unit tests](unit-tests.md) on rows you write yourself.
 
-In the web UI, all of this is on the **Quality** page under **Observe**, with one view each for Freshness, Profiles, Assertions, Contracts and Anomalies, and one for [tidying up models](#tidying-up-models). The first view, **All checks**, lists every check of every kind, unit tests and [schema drift](sentinel.md) too: where it is written, when it is checked, and how it went the last time. **Check** in the **Run** menu runs validation, assertions and contracts at once.
+In the web UI, all of this is on the **Quality** page under **Observe**, with one view each for Freshness, Profiles, Assertions, Contracts and Anomalies. The first view, **All checks**, lists every check of every kind, unit tests and [schema drift](sentinel.md) too: where it is written, when it is checked, and how it went the last time. **Check** in the **Run** menu runs validation, assertions and contracts at once.
 
 ## Assertions
 
@@ -174,9 +174,9 @@ For the age of the data in tables from outside, see [Sources](sources.md#freshne
 
 ## Tidying Up Models
 
-**Tidy up models** under Quality lists models that could be one, and models nobody reads. It takes write access.
+**Tidy up** under **Build** lists models that could be one, and models nobody reads. The Tables page has a button for it too. It takes write access.
 
-Models are in the same group when they have the same key, made of the same raw columns, and have rows in common. For each group the page says how the rows go together, who reads each model, and which conditions only some of them have.
+Models are in the same group when they have the same key, made of the same raw columns, and have rows in common. The key is the one a model states, with `@grain` for instance. For a model that states none, havn looks for a column with a different value in every row. The page names the models where there is none; write `@grain` in them to have them compared. For each group the page says how the rows go together, who reads each model, and which conditions only some of them have.
 
 **Suggest a merge** has the language model write one model in place of the group, and point what reads the old ones at the new one: other models and saved answers. havn then builds all of it both ways in a scratch copy and compares every row. A suggestion that gives other rows goes back to the language model, three times at most, and is never shown as ready. Tests and contracts run too. You see what will happen and every changed file, and nothing is written until you press **Merge**.
 

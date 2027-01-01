@@ -29,6 +29,7 @@ export const ShipPanel = together.tabs?.Ship ?? lazyWithPreload(() => import("..
 export const SettingsPanel = lazyWithPreload(() => import("../SettingsPanel"));
 export const MaskingPanel = lazyWithPreload(() => import("../MaskingPanel"));
 export const GovernancePanel = together.tabs?.Governance;
+export const TidyPanel = lazyWithPreload(() => import("../tidy/TidyPanel"));
 export const QualityPanel = lazyWithPreload(() => import("../QualityPanel"));
 export const UnitTestsPanel = lazyWithPreload(() => import("../UnitTestsPanel"));
 export const PerformancePanel = lazyWithPreload(() => import("../PerformancePanel"));
@@ -61,6 +62,7 @@ const TAB_CHUNKS = {
   Masking: [MaskingPanel],
   ...(GovernancePanel && { Governance: [GovernancePanel] }),
   Quality: [QualityPanel],
+  "Tidy up models": [TidyPanel],
   "Unit Tests": [UnitTestsPanel],
   Performance: [PerformancePanel],
   Live: [LivePanel],

@@ -53,7 +53,7 @@ def test_only_the_name_of_a_model_is_taken(project, body):
 
 def test_a_model_nobody_listed_is_among_the_choices_and_another_service_has_none(project):
     (project / "project.yml").write_text("name: t\nai:\n  wizard:\n    builder_model: claude-new-9\n")
-    assert model_choice(load_project(project))["models"][-1] == {"id": "claude-new-9", "name": "claude-new-9"}
+    assert model_choice(load_project(project))["models"][-1] == {"id": "claude-new-9", "name": "New 9"}
     (project / "project.yml").write_text("name: t\nai:\n  provider: gemini\n  wizard:\n    builder_model: g-1\n")
     other = model_choice(load_project(project))
     assert (other["model"], other["models"]) == ("g-1", [])

@@ -1,13 +1,13 @@
 export const AGENTS = [
   {
     id: "claude", name: "Claude Code", install: "npm install -g @anthropic-ai/claude-code",
+    // Claude Code says itself which it has (useAgentConnections). Until then, the names that always are the newest.
     models: [
       { id: "", label: "Default" },
-      { id: "claude-opus-5-5", label: "Opus 5.5" },
-      { id: "claude-fable-5-1", label: "Fable 5.1" },
-      { id: "claude-sonnet-5-5", label: "Sonnet 5.5" },
-      { id: "claude-haiku-5-5", label: "Haiku 5.5" },
-      { id: "claude-haiku-4-5", label: "Haiku 4.5" },
+      { id: "opus", label: "Opus" },
+      { id: "fable", label: "Fable" },
+      { id: "sonnet", label: "Sonnet" },
+      { id: "haiku", label: "Haiku" },
     ],
   },
   {

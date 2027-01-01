@@ -1,9 +1,25 @@
 import { AGENTS, MODE_INFO } from "./agents";
 import { st } from "./styles";
+import { $t } from "../words";
+
+const option = (m) => <option key={m.id} value={m.id}>{m.label ?? (m.id ? m.name : `${$t("Default")} (${m.name})`)}</option>;
+
+/** The models the agent says it has (``given``), or those known here, with the older ones by themselves. */
+function ModelSelect({ given, agent, value, onChange }) {
+  const models = given?.length ? given : AGENTS.find((a) => a.id === agent)?.models ?? [];
+  if (models.length <= 1) return null;
+  const older = models.filter((m) => m.older);
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} style={st.modelSelect} title="Model">
+      {models.filter((m) => !m.older).map(option)}
+      {older.length > 0 && <optgroup label={$t("Older")}>{older.map(option)}</optgroup>}
+    </select>
+  );
+}
 
 export function AgentInput({
   selectedAgent, input, setInput, textareaRef, sendMessage, toggleMode, changeModel, isConnected,
-  isStreaming, permissionMode, selectedModel, refused,
+  isStreaming, permissionMode, selectedModel, refused, models,
 }) {
   return (
     <div style={st.inputArea}>
@@ -34,22 +50,7 @@ export function AgentInput({
           <span style={st.modeDot(permissionMode !== "ask")} />
           {MODE_INFO[permissionMode]?.label || "Review"}
         </button>
-        {(() => {
-          const agent = AGENTS.find((a) => a.id === selectedAgent);
-          if (!agent?.models || agent.models.length <= 1) return null;
-          return (
-            <select
-              value={selectedModel}
-              onChange={(e) => changeModel(e.target.value)}
-              style={st.modelSelect}
-              title="Model"
-            >
-              {agent.models.map((m) => (
-                <option key={m.id} value={m.id}>{m.label}</option>
-              ))}
-            </select>
-          );
-        })()}
+        <ModelSelect given={models} agent={selectedAgent} value={selectedModel} onChange={changeModel} />
         <button
           onClick={sendMessage}
           disabled={!isConnected || isStreaming || !input.trim()}

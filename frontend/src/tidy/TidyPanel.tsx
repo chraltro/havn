@@ -176,10 +176,11 @@ export default function TidyPanel({ locale, onBuilt }: Props) {
   ];
   return (
     <div className="hv-tidy">
-      <p className="hv-tidy-lead">{t(groups.length ? "tidy.lead" : "tidy.none")}</p>
+      <p className="hv-tidy-lead">{t(groups.length ? "tidy.lead" : data.compared > 1 ? "tidy.none" : "tidy.nothing_yet", { count: data.compared })}</p>
       {groups.length > 0 && !data.can_merge && <p className="hv-tidy-lead">{t("tidy.no_model")}</p>}
       {error && <p role="alert" className="hv-tidy-error">{error}</p>}
       {places.map(({ key, ...place }) => <Place key={key} {...place} {...of} />)}
+      {data.unclear.length > 0 && <p className="hv-tidy-soft">{t("tidy.unclear", { models: listed(locale, data.unclear) })}</p>}
       {!data.all_seen && <p className="hv-tidy-soft">{t("tidy.not_all")}</p>}
       {apart.length > 0 && (
         <details>

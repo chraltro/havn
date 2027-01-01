@@ -799,15 +799,13 @@ COPY: dict[str, dict[str, str]] = {
         "en": "{name} is not the same here as in {a}: here from {one}, there from {two}.",
     },
     "names.time": {"nb": "{a} gjelder bare tiden i navnet sitt.", "en": "{a} is only about the time in its name."},
-    "names.accounts": {
-        "nb": "Kontoene {accounts} er bare med i {a}.",
-        "en": "The accounts {accounts} are only counted in {a}.",
-    },
+    "names.accounts": {"nb": "Bare {a} regner med kontoene {accounts}.", "en": "Only {a} counts accounts {accounts}."},
     "names.account": {"nb": "Konto {accounts} er bare med i {a}.", "en": "Account {accounts} is only counted in {a}."},
     "names.other_rows": {
-        "nb": "{a} og {b} leser samme kilde, men tar ikke med de samme radene. Hva hvert av dem regner med, står på siden til svaret.",
-        "en": "{a} and {b} read the same source, but do not count the same rows. The page of each answer says what it counts.",
+        "nb": "{a} og {b} bruker den samme kilden, men regner ulikt. Åpne dem for å se hvordan.",
+        "en": "{a} and {b} use the same source, but calculate differently. Open them to see how.",
     },
+    "names.some_rows": {"nb": "{a} regner bare med en del av kilden.", "en": "{a} only counts part of the source."},
     "few.rows": {
         "nb": "Radene vises ikke. En rad her handler om færre enn {limit} personer.",
         "en": "The rows are not shown. A row here is about fewer than {limit} people.",

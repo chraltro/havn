@@ -86,6 +86,52 @@ def test_the_same_number_twice_is_no_news(db, tmp_path, monkeypatch):
     assert elsewhere(db, tmp_path, monkeypatch, BOOKS, {**BOOKS, "slug": "copy"}) == []
 
 
+@pytest.fixture
+def cities(db, monkeypatch):
+    """Sales of everything, of one city in a model, a filter and a measure of its own, and an older count of that city."""
+    db.execute("CREATE TABLE bronze.acc_invoice AS SELECT * FROM (VALUES (DATE '2026-10-03', 'Stavanger', 'sent', 100.0), "
+               "(DATE '2026-10-04', 'Stavanger', 'paid', 20.0), (DATE '2026-10-05', 'Molde', 'paid', 900.0)) t(day, city, state, amount)")
+    made = {"gold.city": "SELECT day, city, amount FROM bronze.acc_invoice",
+            "gold.stavanger": "SELECT day, amount FROM gold.city WHERE city = 'Stavanger'",
+            "gold.stavanger_paid": "SELECT day, amount FROM bronze.acc_invoice WHERE lower(city) = 'stavanger' AND state = 'paid'"}
+    for name, sql in made.items():
+        db.execute(f"CREATE TABLE {name} AS {sql}")
+        monkeypatch.setitem(QUERIES, name, sql)
+        metric = name.replace("gold.", "") + "_sales"
+        monkeypatch.setitem(METRICS, metric, MetricDef(name=metric, model=name, measure="SUM(amount)", time_dimension="day", dimensions=["city"]))
+    monkeypatch.setitem(METRICS, "in_measure", MetricDef(
+        name="in_measure", model="gold.city", measure="SUM(CASE WHEN city = 'Stavanger' THEN amount END)", time_dimension="day"))
+    return db
+
+
+CITY = answer("city", "city_sales", "Omsetning per by", "Omsetning (kr)", "gold.city")
+STAVANGER = answer("stavanger", "stavanger_sales", "Omsetning per kunde i Stavanger", "Omsetning (kr)", "gold.stavanger")
+
+
+def test_sales_in_one_city_are_no_other_number_for_all_the_sales(cities, tmp_path, monkeypatch):
+    filtered = {**CITY, "slug": "f", "title": {"nb": "Stavangersalget"},
+                "spec": {**CITY["spec"], "filters": [{"dimension": "city", "op": "=", "value": "Stavanger"}]}}
+    measured = answer("m", "in_measure", "Omsetning i Stavanger", "Omsetning (kr)", "gold.city")
+    for own in (STAVANGER, filtered, measured):
+        assert elsewhere(cities, tmp_path, monkeypatch, own, CITY) == []
+        assert elsewhere(cities, tmp_path, monkeypatch, CITY, own) == []
+    shown = [{"answer": a, "start": OCTOBER.start, "end": OCTOBER.end} for a in (CITY, STAVANGER)]
+    assert definitions.in_report(cities, tmp_path, shown, METRICS, ADMIN, "nb") == {}
+
+
+def test_two_numbers_for_the_one_city_are_told_apart(cities, tmp_path, monkeypatch):
+    paid = answer("paid", "stavanger_paid_sales", "Salg i Stavanger", "Omsetning (kr)", "gold.stavanger_paid")
+    (got,) = elsewhere(cities, tmp_path, monkeypatch, STAVANGER, CITY, paid)
+    assert (got["name"], [i["value"] for i in got["items"]]) == ("Salg (Stavanger)", [120.0, 20.0])
+    assert got["why"] == ["«Salg i Stavanger» (Omsetning) regner bare med en del av kilden."]
+
+
+def test_a_number_that_does_not_say_it_is_of_one_city_is_told_of(cities, tmp_path, monkeypatch):
+    (got,) = elsewhere(cities, tmp_path, monkeypatch, {**STAVANGER, "title": {"nb": "Omsetning per kunde"}}, CITY)
+    assert (got["name"], got["difference"]) == ("Salg", 900.0)
+    assert got["why"] == ["«Omsetning per kunde» regner bare med en del av kilden."]
+
+
 def test_a_margin_without_the_freight_that_another_answer_counts(db, tmp_path, monkeypatch):
     (got,) = elsewhere(db, tmp_path, monkeypatch, COSTS, MARGIN)
     assert got["name"] == "Varekostnad"

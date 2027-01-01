@@ -140,6 +140,24 @@ def test_what_overlaps_is_found_with_what_sets_the_models_apart(firm):
     assert {u["name"] for u in found["unused"]} == {"gold.hours_per_town", "gold.repairs_per_town", "silver.town"}
 
 
+def test_models_that_do_not_say_what_their_key_is_are_compared_by_what_their_rows_show(firm):
+    for name in ("silver/job", "silver/repair"):
+        path = firm.root / "transform" / f"{name}.sql"
+        path.write_text(path.read_text().replace("@grain job_id\n", ""))
+    more = {
+        # Its last job is another one for every kind, and it is still about kinds.
+        "last_job": "SELECT max(job_id) AS last_job, any_value(status) AS status FROM landing.jobs GROUP BY kind",
+        "state": "SELECT town, kind, hours FROM landing.jobs",
+        "empty": "SELECT job_id FROM landing.jobs WHERE false"}
+    for name, sql in more.items():
+        (firm.root / "transform" / "silver" / f"{name}.sql").write_text(f"@config materialized=table, schema=silver\n{sql}\n")
+    assert firm.post("/api/transform", json={"targets": None, "force": True}).status_code == 200
+    found = firm.get("/api/tidy").json()
+    (group,) = found["groups"]
+    assert group["id"] == "silver.job+silver.repair" and [m["key"] for m in group["models"]] == [["job_id"], ["job_id"]]
+    assert found["unclear"] == ["silver.last_job", "silver.state"] and found["compared"] == 3
+
+
 def test_a_group_that_is_meant_to_be_apart_says_so_until_it_is_taken_back(firm):
     group = "silver.job+silver.repair"
     assert firm.post("/api/tidy/apart", json={"group": group}).json()["apart"]

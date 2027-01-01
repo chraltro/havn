@@ -19,7 +19,7 @@ export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFi
   // Read when a message is sent: the prompt listener below outlives a tab change.
   const placeRef = useRef(place);
   placeRef.current = place;
-  const { availableAgents, agentStates, socketsRef, onFileChangedRef, updateAgent } = useAgentConnections({ isOpen, onFileChanged });
+  const { availableAgents, models, agentStates, socketsRef, onFileChangedRef, updateAgent } = useAgentConnections({ isOpen, onFileChanged });
 
   // Current agent shorthand
   const cur = agentStates[selectedAgent] || { messages: [], isConnected: false, isStreaming: false, permissionMode: "review", selectedModel: "" };
@@ -223,6 +223,7 @@ export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFi
 
       {/* Input + mode toggle */}
       <AgentInput
+        models={models[selectedAgent]}
         selectedAgent={selectedAgent} input={input} setInput={setInput} textareaRef={textareaRef}
         sendMessage={sendMessage} toggleMode={toggleMode} changeModel={changeModel}
         isConnected={isConnected} isStreaming={isStreaming} permissionMode={permissionMode}

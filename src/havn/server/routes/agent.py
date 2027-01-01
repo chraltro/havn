@@ -25,6 +25,7 @@ from havn.engine.agents.launch import (
     make_project_dirs,
 )
 from havn.engine.agents.registry import list_available_agents
+from havn.engine.ai import claude_models
 from havn.engine.changesets import ChangeSetError, create_change_set, revise_change_set
 from havn.engine.changesets.overlay import AgentWorkspace
 from havn.engine.changesets.service import verify_and_store
@@ -249,6 +250,13 @@ def list_agents(request: Request) -> list[dict]:
     require_permission(request, "read")
 
     return list_available_agents()
+
+
+@router.get("/api/agents/models")
+def list_agent_models(request: Request) -> dict:
+    """The models an agent says it has, for those that do. An empty ``id`` is the agent's own choice."""
+    require_permission(request, "read")
+    return {"claude": [{"id": m.id, "name": m.name, "older": m.older} for m in claude_models.offered()]}
 
 
 async def _refuse(websocket: WebSocket, reason: str) -> None:

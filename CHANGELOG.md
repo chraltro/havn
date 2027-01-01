@@ -4,7 +4,16 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- "Tidy up" has a page of its own under Build in the engineer view, and a button on the Tables page. It was the last of eight tabs under Quality.
+- The models to choose between, in the agent panel and for the simple view's answers, are those Claude Code on the server says it has. A new model is there when Claude Code has it, and not when havn has a new version.
+- The sample company is loaded a second faster.
+
 ### Fixed
+- "Tidy up" finds models that are about the same thing also when they do not say what their key is. Models made before 0.9.3 do not, and the page said that there was nothing to merge. It now says how many models it compared, and names those it could not.
+- Sales in one city are no longer shown as another number for the sales of all of them. An answer that says in its name which rows it is of is held only against answers of the same rows, and where two numbers do differ the page says which of them leaves something out.
+- The number of rows is in the same column for all the tables on the Tables page.
+- The number of rows on the Tables page comes in half the time. The page asked for it three times.
 - On an iPhone and an iPad the page gives a little when it is pulled past its top or its bottom, and springs back.
 - After a merge, an undo or a removal under "Tidy up models", the list of tables and the number of models on the page follow at once.
 

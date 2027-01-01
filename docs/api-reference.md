@@ -693,6 +693,7 @@ The WebSocket `/ws/session/{session_id}` carries cursors, changes to the SQL and
 |---|---|---|---|
 | POST | `/api/project/clear-sample` | write | Turn the sample project into an empty one. It deletes the same files as [`havn clear`](cli-reference.md#havn-clear). 409 when the project has files of its own, when the warehouse holds accounts, and while something is running |
 | GET | `/api/agents` | read | Coding agents that are installed on the server |
+| GET | `/api/agents/models` | read | The models Claude Code on the server says it has: `{"claude": [{"id", "name", "older"}]}`. An empty `id` is its own choice |
 
 The WebSocket `/ws/agent` is the agent in the side panel. Send `{"type": "start", "agent": "claude"}`, then `{"type": "message", "message": "..."}`. The answers have the type `ready`, `chunk`, `done` or `error`.
 

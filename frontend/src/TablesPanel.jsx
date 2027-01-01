@@ -37,37 +37,36 @@ const COLS = [
 ];
 
 // The tables of a schema with how much is in each. The rows stand where they will stand before that is known.
-function ContentsTable({ schema, tables, contents, name, phone }) {
+function SchemaRows({ schema, tables, contents, name, phone }) {
   const known = contents === null || tables.some((t) => contents[`${schema}.${t.name}`]);
   const cols = !known ? [] : phone ? COLS.slice(0, 1) : COLS;
-  const cell = { padding: "4px 14px 4px 0", fontSize: 12, textAlign: "left", verticalAlign: "middle" };
+  const cell = (right) => ({ padding: phone && right ? "4px 0" : "4px 14px 4px 0", fontSize: 12, textAlign: right ? "right" : "left", verticalAlign: "middle" });
   return (
-    <table style={{ borderCollapse: "collapse" }}>
-      <thead>
-        <tr>
-          {["Table", ...cols.map((c) => c[0])].map((h, i) => (
-            <th key={h} scope="col" style={{ ...cell, fontWeight: 500, color: "var(--havn-text-dim)", textAlign: cols[i - 1]?.[2] ? "right" : "left" }}>{h}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {tables.map((t) => {
-          const c = contents?.[`${schema}.${t.name}`];
-          return (
-            <tr key={t.name}>
-              <td style={cell}>{name(t)}</td>
-              {cols.map(([h, text, right]) => (
-                <td key={h} style={{ ...cell, textAlign: right ? "right" : "left", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{c && text(c)}</td>
-              ))}
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <tbody>
+      <tr>
+        <th scope="rowgroup" colSpan={1 + cols.length} style={st.schemaName}>{schema}</th>
+      </tr>
+      <tr>
+        {[["Table"], ...cols].map(([h, , right]) => (
+          <th key={h} scope="col" style={{ ...cell(right), fontWeight: 500, color: "var(--havn-text-dim)" }}>{h}</th>
+        ))}
+      </tr>
+      {tables.map((t) => {
+        const c = contents?.[`${schema}.${t.name}`];
+        return (
+          <tr key={t.name}>
+            <td style={cell()}>{name(t)}</td>
+            {cols.map(([h, text, right]) => (
+              <td key={h} style={{ ...cell(right), fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{c && text(c)}</td>
+            ))}
+          </tr>
+        );
+      })}
+    </tbody>
   );
 }
 
-export default function TablesPanel({ selectedTable, onQueryTable, tables, waiting, loadError, onRetry, onSelectTable, onShowAll }) {
+export default function TablesPanel({ selectedTable, onQueryTable, tables, waiting, loadError, onRetry, onSelectTable, onShowAll, onTidy }) {
   const phone = usePhone();
   // havn's own bookkeeping and the SQL catalog sit under the project's tables, folded.
   const [showSystem, setShowSystem] = useState(false);
@@ -129,16 +128,22 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
   }, []);
   // How much is in each table, for the list of all of them: null until it is here. Without it the names still stand there.
   const [contents, setContents] = useState(null);
+  const contentsAsked = useRef(0);
+  const contentsShown = useRef(0);
   useEffect(() => {
-    if (selectedTable) return;
-    let stopped = false;
-    api.listTableContents().then((list) => {
-      if (!stopped) setContents(Object.fromEntries(list.map((t) => [`${t.schema}.${t.name}`, t])));
-    }).catch(() => {
-      if (!stopped) setContents((before) => before ?? {});
-    });
-    return () => { stopped = true; };
-  }, [selectedTable, tables]);
+    // Not before the names are here: it would be asked for once more when they come, and both would take longer.
+    if (selectedTable || waiting) return;
+    const asked = ++contentsAsked.current;
+    // The newest answer stands. An older one is shown until it comes, and not after it.
+    const show = (next) => {
+      if (asked < contentsShown.current) return;
+      contentsShown.current = asked;
+      setContents(next);
+    };
+    api.listTableContents()
+      .then((list) => show(Object.fromEntries(list.map((t) => [`${t.schema}.${t.name}`, t]))))
+      .catch(() => show((before) => before ?? {}));
+  }, [selectedTable, tables, waiting]);
   const setHintTrigger = useHintTriggerFn();
   const hasTriggeredRef = useRef(false);
 
@@ -314,19 +319,22 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
 
     return (
       <div style={{ padding: "20px 24px", overflow: "auto", height: "100%" }}>
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 20 }}>
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
           <div>
             <div style={{ fontSize: 15, fontWeight: 700, color: "var(--havn-text)", marginBottom: 4, letterSpacing: "-0.01em" }}>Warehouse</div>
             <div style={{ fontSize: 12, color: "var(--havn-text-secondary)" }}>
               {ownTables} table{ownTables !== 1 ? "s" : ""} across {ownSchemas.length} schema{ownSchemas.length !== 1 ? "s" : ""}
             </div>
           </div>
-          {BiConnectDialog && <button type="button" onClick={() => setConnecting(true)} style={st.actionBtn}>Connect a BI tool</button>}
+          <div style={st.headerActions}>
+            {onTidy && ownTables > 0 && <button type="button" onClick={onTidy} style={st.actionBtn}>Tidy up models</button>}
+            {BiConnectDialog && <button type="button" onClick={() => setConnecting(true)} style={st.actionBtn}>Connect a BI tool</button>}
+          </div>
         </div>
-        {shownSchemas.map(schema => (
-          <div key={schema} style={{ marginBottom: 20 }}>
-            <div style={{ fontSize: 11, fontWeight: 600, color: "var(--havn-text-dim)", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: 6 }}>{schema}</div>
-            <ContentsTable schema={schema} tables={bySchema[schema]} contents={contents} phone={phone} name={(t) => (
+        {/* One table for all of them, so that a column is in the same place in every schema. */}
+        <table style={{ borderCollapse: "collapse", marginBottom: 20, width: phone ? "100%" : undefined }}>
+          {shownSchemas.map(schema => (
+            <SchemaRows key={schema} schema={schema} tables={bySchema[schema]} contents={contents} phone={phone} name={(t) => (
                 <button
                   onClick={() => onSelectTable && onSelectTable(t.schema, t.name)}
                   style={{
@@ -340,13 +348,17 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
                     fontFamily: "var(--havn-font-mono)",
                     fontWeight: 500,
                     transition: "border-color 0.12s ease",
+                    textAlign: "left",
+                    // One long name is not to move the columns of every table out of sight.
+                    maxWidth: phone ? undefined : 360,
+                    overflowWrap: phone ? "anywhere" : "break-word",
                   }} data-havn-lift
                 >
                   {t.name}
                 </button>
               )} />
-          </div>
-        ))}
+          ))}
+        </table>
         {systemTables > 0 && ownSchemas.length > 0 && (
           <button type="button" aria-expanded={showSystem} onClick={() => setShowSystem((v) => !v)} style={st.systemToggle}>
             {showSystem ? "Hide system tables" : `Show system tables (${systemTables})`}
@@ -519,6 +531,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
 }
 
 const st = {
+  schemaName: { padding: "20px 0 2px", textAlign: "left", fontSize: 11, fontWeight: 600, color: "var(--havn-text-dim)", textTransform: "uppercase", letterSpacing: "0.5px" },
   container: {
     display: "flex", flexDirection: "column", height: "100%", overflow: "auto", padding: "16px",
   },

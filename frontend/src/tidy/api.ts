@@ -27,6 +27,9 @@ export interface Tidy {
   groups: Group[];
   unused: Unused[];
   all_seen: boolean;
+  /** How many models were held against each other, and those where nothing tells the rows apart. */
+  compared: number;
+  unclear: string[];
   /** Merges whose group is gone, and that can still be undone. */
   sessions: { id: string; state: string }[];
   can_merge: boolean;

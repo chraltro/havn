@@ -186,6 +186,8 @@ def _no_real_language_model():
 
     with pytest.MonkeyPatch.context() as m:
         m.setattr("havn.engine.wizard.config.provider_for", none)
+        # Nor is a Claude Code on the machine asked what it has.
+        m.setattr("havn.engine.ai.claude_models._ask", tuple)
         yield
 
 

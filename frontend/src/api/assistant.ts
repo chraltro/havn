@@ -3,6 +3,8 @@ import { request } from "./request";
 export const assistant = {
   // Coding agents
   listAgents: () => request<any[]>("/agents"),
+  /** The models an agent says it has. An empty id is its own choice. */
+  listAgentModels: () => request<Record<string, { id: string; name: string; older: boolean }[]>>("/agents/models"),
 
   // Ask the warehouse (semantic-layer questions)
   getAskStatus: () => request<Record<string, unknown>>("/ask/status"),

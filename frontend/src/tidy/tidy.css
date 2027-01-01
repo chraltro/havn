@@ -1,4 +1,5 @@
 /* Models that could be one, and models nobody reads. */
+.hv-tidy-page { height: 100%; overflow: auto; padding: 20px; }
 .hv-tidy { container-type: inline-size; display: flex; flex-direction: column; gap: 18px; max-width: 1000px; color: var(--havn-text); font-size: 14px; line-height: 1.5; }
 .hv-tidy :is(p, h3, ul, ol, blockquote) { margin: 0; }
 .hv-tidy h3 { font-size: 16px; font-weight: 600; }

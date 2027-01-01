@@ -380,7 +380,7 @@ export const STRINGS = {
   "checks.failed": { nb: "{count|kontroll|kontroller} stemmer ikke", en: "{count|check does|checks do} not agree" },
   "checks.noted": { nb: "{count|kontroll|kontroller} har en merknad", en: "{count|check has|checks have} a note" },
   "checks.missing": { nb: "{count|rad|rader} uten treff", en: "{count|row|rows} without a match" },
-  "names.line": { nb: "{name} står med {count} forskjellige tall.", en: "{name} is shown as {count} different numbers." },
+  "names.line": { nb: "{name}: svarene viser {count} ulike tall.", en: "{name}: the answers show {count} different numbers." },
   "names.show": { nb: "Se hvorfor", en: "See why" },
   "names.hide": { nb: "Skjul", en: "Hide" },
   "names.difference": { nb: "Forskjell", en: "Difference" },

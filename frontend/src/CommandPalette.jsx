@@ -135,7 +135,7 @@ export default function CommandPalette({ isOpen, onClose, files, tables, streams
       { name: $t("Settings"), secondary: "Configuration and preferences", icon: "\u2699", action: () => { onNavigate("Settings"); onClose(); } },
       { name: $t("View runs"), secondary: "Pipeline run history", icon: "H", action: () => { onNavigate("Runs"); onClose(); } },
       { name: $t("Data quality"), secondary: "Contracts, assertions, freshness", icon: "\u2713", action: () => { onNavigate("Quality"); onClose(); } },
-      can("write") && { name: $t("Tidy up models"), secondary: "Merge models about the same thing, remove unused ones", words: "merge duplicate consolidate optimize clean", icon: "\u2261", action: () => { onNavigate("Quality:Tidy up models"); onClose(); } },
+      can("write") && { name: $t("Tidy up models"), secondary: "Merge models about the same thing, remove unused ones", words: "merge duplicate consolidate optimize clean", icon: "\u2261", action: () => { onNavigate("Tidy up models"); onClose(); } },
       tabAllowed("Git", can) && { name: $t("Git"), secondary: "Commit, push, branch", icon: "G", action: () => { onNavigate("Git"); onClose(); } },
     ].filter(Boolean);
     for (const cmd of commands) {

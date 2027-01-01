@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import dataclasses
 import os
-import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,12 +37,14 @@ from typing import Any
 from urllib.parse import urlparse
 
 from havn import yamlio
+from havn.engine.ai import claude_models
 from havn.engine.ai.config import AGENT_CLIS, parse_ai_config
 from havn.engine.ai.providers import EFFORTS
 from havn.engine.utils import as_bool
 
 LOCALES = ("nb", "en")
-#: What somebody chooses between for working out an answer. project.yml takes any other name too.
+#: What somebody chooses between for working out an answer where Claude Code is not there to say what it has.
+#: project.yml takes any other name too.
 MODELS = ("claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2")
 #: No option of the command line it is handed to.
 MODEL_NAME = r"^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}$"
@@ -198,23 +199,19 @@ def model_name(config: Any) -> str | None:
     return "Claude" if ai.provider == "anthropic" or (ai.provider == "agent" and ai.agent == "claude") else None
 
 
-def _called(model: str) -> str:
-    """``claude-haiku-5-5`` as "Haiku 5.5". Another name is said as it is."""
-    found = re.fullmatch(r"claude-([a-z]+)-(\d+)-(\d+)", model)
-    return f"{found[1].title()} {found[2]}.{found[3]}" if found else model
-
-
 def model_choice(config: Any) -> dict:
     """The model that works out answers and how much it thinks, with what there is to choose between.
 
     ``models`` is empty where another service than Claude is used: its names are not known here.
     """
     wizard = load_wizard_config(config)
-    known = MODELS if model_name(config) else ()
-    model = wizard_ai_config(config, "builder", wizard).model
+    ai = wizard_ai_config(config, "builder", wizard)
+    told = claude_models.offered() if ai.provider == "agent" and ai.agent == "claude" else ()
+    known = ([m.model for m in told if not m.older] or MODELS) if model_name(config) else ()
+    model = ai.model
     offered = dict.fromkeys([*known, model] if known and model else known)
     return {"model": model, "effort": wizard.builder_effort, "efforts": list(EFFORTS),
-            "models": [{"id": m, "name": _called(m)} for m in offered]}
+            "models": [{"id": m, "name": claude_models.called(m)} for m in offered]}
 
 
 def set_model_choice(project_dir: Path, model: str, effort: str) -> None:
