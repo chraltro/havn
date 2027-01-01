@@ -86,7 +86,7 @@ export default function Method({ of, children }: { of: MethodOf; children?: Reac
       )}
       {(of.origin === "ready" || of.origin?.startsWith("playbook:")) && <p className="sv-small">{t("plan.origin_ready")}</p>}
       {(of.outside || tables) && (
-        <Disclosure label={t(of.outside ? "answer.tables" : "plan.sources")}>
+        <Disclosure label={t(of.outside ? "answer.tables" : "plan.tables")}>
           {tables && <p className="sv-tables">{tables}</p>}
           {of.outside && (
             <>

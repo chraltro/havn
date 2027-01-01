@@ -9,6 +9,7 @@ calculated, and an answer says which columns stand as stars.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Iterable
 
@@ -23,6 +24,10 @@ from havn.engine.masking import SIMPLE_VIEW, list_policies
 
 #: Who a page is read as when nobody in particular is asked about.
 _ANYBODY = on_page({"username": "anybody", "role": "admin"})
+
+
+#: Every column of a table: ``SELECT *`` or ``c.*``, and not ``COUNT(*)`` or a product.
+_STAR = re.compile(r"(?:\bselect|,)\s*(?:\w+\.)?\*")
 
 
 def page_snapshot(conn, project_dir: Path | None):
@@ -66,6 +71,30 @@ def read_by(sql: str, hidden: dict[str, dict[str, set[tuple[str, str]]]]) -> set
         relation = f"{table.db}.{table.name}".lower()
         found |= set().union(*(of for c, of in hidden.get(relation, {}).items() if whole or c in names))
     return found
+
+
+def without_unread(models: list[str], readers: str) -> list[str]:
+    """``models`` without the columns they only pass on and nobody reads: not another of them, nor ``readers``.
+
+    A name that follows along into a model beside the number that says who it is, shows nowhere and decides nothing.
+    """
+    trees = []
+    for sql in models:
+        try:
+            trees.append(sqlglot.parse_one(sql, read="duckdb"))
+        except sqlglot.errors.SqlglotError:
+            return models
+    out = []
+    for i, tree in enumerate(trees):
+        read = readers.lower() + " ".join(str(t.sql(dialect="duckdb")).lower() for j, t in enumerate(trees) if j != i)
+        by_place = tree.find(exp.Group) and any(isinstance(e, exp.Literal) for e in tree.find(exp.Group).expressions)
+        if not isinstance(tree, exp.Select) or tree.args.get("distinct") or by_place or _STAR.search(read):
+            out.append(models[i])
+            continue
+        kept = [e for e in tree.expressions if not isinstance(e.unalias(), exp.Column)
+                or re.search(rf"\b{re.escape(e.alias_or_name.lower())}\b", read)]
+        out.append(tree.select(*kept, append=False).sql(dialect="duckdb") if kept else models[i])
+    return out
 
 
 def of_answer(conn, project_dir: Path | None, answer: dict, metrics: dict, extra: Iterable[str] = ()) -> set[tuple[str, str]]:

@@ -119,6 +119,26 @@ def test_how_two_sources_find_each_other_is_read_from_the_join(two_sources):
     assert _linked(two_sources, MONTHS.replace("<ON>", "books.m = shop.m AND books.revenue > 0")) is None
 
 
+JOINED = """@config materialized=table, schema=silver
+SELECT o.ordrenr, c.customer_name FROM landing.nettbutikk_ordre o <JOIN> bronze.acc_invoice i ON TRIM(o.ordrenr) = i.invoice_id
+LEFT JOIN bronze.acc_customer c ON c.customer_name = o.kundenavn"""
+
+
+def test_a_join_that_leaves_rows_out_is_said_beside_the_one_the_plan_has(two_sources):
+    said = {"left": "landing.nettbutikk_ordre", "left_column": "kundenavn", "right": "bronze.acc_customer", "right_column": "customer_name"}
+
+    def links(join, *given):
+        plan = {"files": [{"path": "transform/silver/x.sql", "content": JOINED.replace("<JOIN>", join)}], "links": list(given)}
+        return with_links(plan, two_sources, "nb")["links"]
+
+    (first, second) = links("INNER JOIN", said)
+    assert first == said
+    assert (second["left_column"], second["right_column"], second["normalise"]) == ("ordrenr", "invoice_id", ["trim"])
+    assert links("LEFT JOIN", said) == [said], "a row without a match is still in the model"
+    other = {**said, "left_column": "ordrenr", "right": "bronze.acc_invoice", "right_column": "invoice_id"}
+    assert links("INNER JOIN", said, other) == [said, other]
+
+
 def test_a_total_beside_every_row_pairs_no_rows(two_sources):
     known = two_sources.sources
     plan = {"files": [{"path": "transform/silver/x.sql", "content": "@config materialized=table, schema=silver\n"
@@ -179,7 +199,7 @@ def test_a_budget_is_never_the_same_money_as_sales(two_sources, name):
     (lambda p: p["links"][0].update(left_amount="(SELECT 1)"), "left_amount "),
     (lambda p: p["links"][0].update(left_amount="belop_eks_mva), max(ordrenr"), "left_amount "),
     (lambda p: p["links"][0].update(normalise=["month", "trim"]), "normalise may hold"),
-    (lambda p: p.update(links=p["links"] * 4), "at most 3 are allowed"),
+    (lambda p: p.update(links=p["links"] * 9), "at most 8 are allowed"),
 ])
 def test_what_a_plan_over_two_sources_must_say(two_sources, change, expect):
     plan = webshop_plan()

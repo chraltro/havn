@@ -36,6 +36,12 @@ _OTHER = set("""units unit_count quantity qty count number no antall stk pieces 
     orders ordre invoices fakturaer customers kunder employees ansatte persons people rows lines pct percent prosent share andel rate ratio
     index rank score tnok mnok thousand thousands tusen million millions kg tonnes liter liters litres km stock leave vacation holiday ferie
     currency valuta""".split())
+#: The last word of a name says what it is, and the ones before it of what: "hour_cost" is a cost and "stock_value" a value.
+_HEADS = set("cost costs kost kostnad kostnader expense expenses amount amounts beløp belop value verdi revenue".split())
+_OF_WHAT = set("""hour hours timer day days dager shift shifts vakter stock orders ordre invoices fakturaer customers kunder
+    employees ansatte unit units leave vacation holiday ferie km kg""".split())
+#: What comes after one of these is taken off the number, and is not what it counts: "left after hours and materials".
+_TAKEN_OFF = re.compile(r"\b(?:etter|after|minus|less|uten|without|before|før|net of|fratrukket|utenom|excluding)\b.*", re.IGNORECASE)
 #: What is counted one by one.
 _PIECES = {"units", "quantity", "qty", "antall", "stk", "pieces"}
 #: What stands beside an amount and is one too.
@@ -76,7 +82,15 @@ def _counted(tree: exp.Expression) -> list[str]:
 
 
 def _words(column: str) -> set[str]:
-    return set(re.split(r"[^a-zæøå0-9]+", CONDITION.sub(" ", column.lower()))) - {""}
+    words = [w for w in re.split(r"[^a-zæøå0-9]+", CONDITION.sub(" ", column.lower())) if w]
+    # A second number of the same name ends in _2.
+    head = next((w for w in reversed(words) if not w.isdigit()), "")
+    return set(words) - _OF_WHAT if head in _HEADS or _is_kost(head) else set(words)
+
+
+def _is_kost(word: str) -> bool:
+    """"Timekost" and "materialkost" are costs, and "frokost" is breakfast."""
+    return word.endswith("kost") and word != "frokost"
 
 
 def says_kroner(measure: Any) -> bool:
@@ -94,7 +108,7 @@ def _is_amount(column: str, own: str | None) -> bool:
         words = words - {"credit", "debit"}
     if words & _OTHER or (words & CURRENCY_CODES) - {str(own or "").lower(), "kr"}:
         return False
-    return bool(words & _AMOUNTS) or any(w.endswith(_ENDINGS) for w in words)
+    return bool(words & _AMOUNTS) or any(w.endswith(_ENDINGS) or _is_kost(w) for w in words)
 
 
 def amount_column(column: str, currency: str | None, among: list[str] = ()) -> bool:
@@ -110,7 +124,7 @@ def no_amount(column: str) -> bool:
 
 def is_money(metric: Any, label: str | None, currency: str | None) -> bool:
     """Whether ``metric`` adds up money. False where its names leave a doubt: no unit is better than a wrong one."""
-    if _SAID.search(CONDITION.sub(" ", label or "")):
+    if _SAID.search(CONDITION.sub(" ", _TAKEN_OFF.sub("", label or ""))):
         return False
     tree = expression(str(getattr(metric, "measure", "") or ""))
     if tree is None or tree.find(exp.Count) and not tree.find(exp.Sum):

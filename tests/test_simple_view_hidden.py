@@ -158,3 +158,16 @@ def test_the_choice_goes_through_the_page(tmp_path):
             assert r.status_code == 200, r.text
             (table,) = c.get(at).json()["tables"]
             assert {col["name"] for col in table["columns"] if col.get("people")} == set(people)
+
+
+def test_a_name_that_only_follows_along_into_a_model_is_read_by_nobody():
+    from havn.engine.wizard.numbers.hidden import without_unread
+
+    lines = "SELECT t.no AS who, t.name AS employee, t.hours * t.rate AS cost FROM landing.t AS t"
+    total = "SELECT who, SUM(cost) AS cost, COUNT(*) AS n FROM silver.lines GROUP BY who"
+    assert "name" not in without_unread([lines, total], "")[0]
+    assert "name" in without_unread([lines, total], '{"drill": {"sql": "SELECT employee FROM silver.lines"}}')[0]
+    assert "name" in without_unread([lines, "SELECT * FROM silver.lines"], "")[0]
+    assert "name" in without_unread([lines, "SELECT l.* FROM silver.lines AS l"], "")[0]
+    chosen = lines + " WHERE t.name <> 'x'"
+    assert "name" in without_unread([chosen, total], "")[0], "it decides which rows there are"

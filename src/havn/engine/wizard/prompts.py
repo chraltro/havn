@@ -252,8 +252,8 @@ Metric file, metrics/<name>.yml:
       dimensions: [customer_name]       # columns callers may group by
       time_dimension: invoice_month     # the column used for the time grain, if any
 
-How the answer reads. answer.labels names every column of the answer (grain, dimensions, metrics) and every
-column drill.sql returns, in the language given by locale, two or three words each, with the unit in brackets
+How the answer reads. answer.labels names every column of the answer (grain, dimensions, metrics), of the metrics'
+measures and of drill.sql, in the language given by locale, two or three words each, with the unit in brackets
 where the numbers need one: {"days_overdue": "Days overdue", "share": "Share of revenue (%)"}.
 A sum of money is called an amount, a price, a cost or a revenue: "Order amount" and "Change in order amount", where
 "Orders" would be read as how many there are.
@@ -273,7 +273,7 @@ nothing. Leave it out of the dimensions, the measures, the filters, the labels a
 may be counted in the model: COUNT(DISTINCT employee_name) AS employees. When the question asks for one, answer what can
 be answered without it, for instance per department in place of per person, and let the first assumption say what was
 left out and that it is hidden. In a silver model with a row per shift, payslip or absence keep the one column that says
-who, such as the birth number: nobody sees it, and havn counts people by it to leave out groups of too few.
+who, a number before a name and no more than one: havn counts people by it to leave out groups of too few.
 What is left of a sale after its costs, per customer, project or anything else, takes the sale and every cost to the
 same one of them, the same way. When a table says which job, order or project an invoice is for, the sale goes through
 it as the costs do, and takes its customer from there: the customer on the invoice and the one on the job are kept by

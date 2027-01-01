@@ -356,6 +356,8 @@ class SourceMap:
                 period, value = str(getattr(unit, "name", unit)).lower(), value.this
             elif isinstance(value, (exp.Paren, exp.AnyValue, exp.Cast)):
                 value = value.this
+            elif isinstance(value, exp.Trim) and not value.args.get("expression"):
+                period, value = period or "trim", value.this
             else:
                 return None
         got = self.column_of(side, value, depth + 1)
@@ -367,35 +369,37 @@ class SourceMap:
         side = read.get(column.table) if column.table else next(iter(read.values())) if len(read) == 1 else None
         return self.base_column(side, column.name, depth) if side is not None else None
 
-    def link_of(self, relation: str) -> dict | None:
-        """How the rows of the two sources a model joins find each other, when its SQL says it as plain column = column."""
+    def links_of(self, relation: str) -> list[tuple[dict, bool]]:
+        """How the rows of two sources a model joins find each other, where its SQL says it as plain column = column.
+
+        Each with whether a row without a match is left out of the model.
+        """
         try:
             tree = sqlglot.parse_one(self.queries.get(relation, ""), read="duckdb")
         except sqlglot.errors.SqlglotError:
-            return None
+            return []
         if tree.find(exp.Exists) or any(i.args.get("query") for i in tree.find_all(exp.In)):
-            return None
-        found = set()
+            return []
+        found: dict[tuple, bool] = {}
         for scope in traverse_scope(tree):
-            for join, pair in zip([j for j in scope.expression.args.get("joins") or [] if j.args.get("on") or j.args.get("using")], self._pairs(scope)):
-                if len(pair) < 2:
-                    continue
-                on = join.args.get("on")
-                if not isinstance(on, exp.EQ) or not isinstance(on.left, exp.Column) or not isinstance(on.right, exp.Column):
-                    return None
-                sides = sorted((on.left, on.right), key=lambda c: c.table == join.alias_or_name)
-                left, right = (self.column_of(scope, c) for c in sides)
-                if not left or not right or self.source_of.get(left[0]) == self.source_of.get(right[0]):
-                    return None
-                found.add((left, right))
-        if len(found) != 1:
+            joins = [j for j in scope.expression.args.get("joins") or [] if j.args.get("on") or j.args.get("using")]
+            for join, pair in zip(joins, self._pairs(scope)):
+                if len(pair) > 1 and (sides := self._joined_on(scope, join)):
+                    found[sides] = found.get(sides, False) or not join.side
+        links = ((_as_link(left, right), loses) for (left, right), loses in found.items())
+        return [(link, loses) for link, loses in links if link]
+
+    def _joined_on(self, scope: Scope, join: exp.Join) -> tuple | None:
+        """The columns of two sources' own tables a join compares, that of the joined table last."""
+        on = join.args.get("on")
+        if not isinstance(on, exp.EQ):
             return None
-        ((left, right),) = found
-        period = left[2] or right[2]
-        if {left[2], right[2]} - {period, None} or (period and period not in ("day", "week", "month", "quarter", "year")):
+        sides = [_bare(c) for c in (on.left, on.right)]
+        if not all(c for c, _ in sides):
             return None
-        return {"left": left[0], "left_column": left[1], "left_amount": None, "right": right[0], "right_column": right[1],
-                "right_amount": None, "normalise": [period] if period else None}
+        at = [(self.column_of(scope, c), step) for c, step in sorted(sides, key=lambda s: s[0].table == join.alias_or_name)]
+        left, right = ((c[0], c[1], c[2] or step) if c else None for c, step in at)
+        return (left, right) if left and right and self.source_of.get(left[0]) != self.source_of.get(right[0]) else None
 
     def planned(self, source: str) -> bool:
         """Whether a source holds a budget or a forecast, by the name it was given."""
@@ -403,6 +407,28 @@ class SourceMap:
 
     def name(self, source: str, locale: str) -> str:
         return str(pick(self.names.get(source), locale) or source)
+
+
+def _bare(value: exp.Expression) -> tuple[exp.Column | None, str | None]:
+    """The column of one side of a join, without what makes a number text, and "trim" where the blanks are taken off."""
+    step = None
+    while isinstance(value, (exp.Cast, exp.Paren, exp.Trim)):
+        if isinstance(value, exp.Trim):
+            if value.args.get("expression"):
+                return None, None
+            step = "trim"
+        value = value.this
+    return (value, step) if isinstance(value, exp.Column) else (None, None)
+
+
+def _as_link(left: tuple, right: tuple) -> dict | None:
+    """A link as a plan writes it, of two ``(table, column, step)``."""
+    steps = {left[2], right[2]} - {None}
+    if len(steps - {"trim"}) > 1 or steps - {"trim", "day", "week", "month", "quarter", "year"}:
+        return None
+    step = next(iter(steps - {"trim"}), None) or next(iter(steps), None)
+    return {"left": left[0], "left_column": left[1], "left_amount": None, "right": right[0], "right_column": right[1],
+            "right_amount": None, "normalise": [step] if step else None}
 
 
 #: Names of files and tables with planned amounts, in Norwegian and English.

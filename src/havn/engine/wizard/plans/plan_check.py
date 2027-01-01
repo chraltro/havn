@@ -27,7 +27,7 @@ from havn.engine.wizard.plans.plan import (
     MAX_CONTROLS,
     MAX_FILE_CHARS,
     MAX_FILES,
-    MAX_LINKS,
+    MOST_LINKS,
     PATH_RE,
     TEMPLATE_MARKS,
     PlanContext,
@@ -522,7 +522,7 @@ def _link_problems(plan: dict, ctx: PlanContext) -> list[str]:
         links = []
     if not isinstance(links, list) or not all(isinstance(ln, dict) for ln in links):
         return ["links must be a list of objects."]
-    out = [f"The plan has {len(links)} links; at most {MAX_LINKS} are allowed."] if len(links) > MAX_LINKS else []
+    out = [f"The plan has {len(links)} links; at most {MOST_LINKS} are allowed."] if len(links) > MOST_LINKS else []
     joined: list[set] = []
     for ln in links:
         name = f"link {ln.get('left')} to {ln.get('right')}"

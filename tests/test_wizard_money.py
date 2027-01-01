@@ -33,6 +33,15 @@ def metric(measure: str, name: str = "m") -> MetricDef:
     ("SUM(frakt)", None, True),
     ("SUM(credit_notes)", "Credit notes", False),
     ("SUM(credit_note_amount)", None, True),
+    ("SUM(hour_cost)", "Timekost", True),
+    ("SUM(hour_cost_2)", None, True),
+    ("SUM(timekost)", None, True),
+    ("SUM(stock_value)", None, True),
+    ("SUM(frokost)", None, False),
+    ("SUM(hours_per_cost_center)", None, False),
+    ("SUM(revenue) - SUM(labour_cost)", "Igjen etter timer og materialer", True),
+    ("SUM(hours) - SUM(absence)", "Igjen etter kostnader", False),
+    ("SUM(revenue)", "Antall etter rabatt", False),
 ])
 def test_an_amount_is_told_from_what_is_counted(measure, label, said):
     assert money.is_money(metric(measure), label, "NOK") is said

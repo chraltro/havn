@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from decimal import Decimal
@@ -598,7 +599,10 @@ def _result_columns(plan: dict) -> list[str]:
 
 def _hidden_columns(ctx: Ctx, plan: dict) -> set[tuple[str, str]]:
     """The columns nobody sees on these pages that a plan reads."""
-    texts = [plans.sql_body(str(f.get("content") or "")) for f in plan.get("files") or [] if str(f.get("path")).endswith(".sql")]
+    files = plan.get("files") or []
+    texts = [plans.sql_body(str(f.get("content") or "")) for f in files if str(f.get("path")).endswith(".sql")]
+    others = [str(f.get("content") or "") for f in files if not str(f.get("path")).endswith(".sql")]
+    texts = hidden.without_unread(texts, f"{json.dumps(plan['answer'], default=str)} {' '.join(others)}")
     with ctx.rt.read_cursor() as cur:
         return hidden.of_answer(cur, ctx.rt.project_dir, plan["answer"], {}, texts) if cur is not None else set()
 

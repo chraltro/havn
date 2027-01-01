@@ -1310,6 +1310,7 @@ export const STRINGS = {
 
   "plan.steps": { nb: "Fremgangsmåte", en: "Method" },
   "plan.choices": { nb: "Du ba om", en: "You asked for" },
+  "plan.tables": { nb: "Tabellene den leser fra", en: "The tables it reads from" },
   "plan.sources": { nb: "Leser fra", en: "Reads from" },
   "plan.who_sees": { nb: "Velg hvem som ser dem", en: "Choose who sees them" },
   "plan.how": { nb: "Slik regnes det ut", en: "How it is calculated" },

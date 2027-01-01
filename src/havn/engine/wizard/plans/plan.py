@@ -32,7 +32,9 @@ if TYPE_CHECKING:
 
 MAX_FILES = 8
 MAX_CONTROLS = 16
-MAX_LINKS = 3
+MAX_LINKS = 5
+#: And how many it has with those havn adds from the joins it finds.
+MOST_LINKS = 8
 #: What may be done to a link's keys before they are compared: the text ones, or a period the dates fall in.
 LINK_TEXT = ("trim", "lower")
 LINK_PERIODS = ("day", "week", "month", "quarter", "year")
@@ -314,23 +316,38 @@ def sentences(plan: dict) -> list[str]:
 
 
 def with_links(plan: dict, ctx: PlanContext, locale: str) -> dict:
-    """``plan`` with how rows of two sources find each other, where it does not say so and its SQL does."""
+    """``plan`` with how rows of two sources find each other, where it does not say so and its SQL does.
+
+    One for each pair of sources, and one for every join that leaves out the rows it finds no match for: what was left
+    out is to be said whether or not the one who wrote the plan thought of it.
+    """
     from havn.engine.wizard.copy import t
 
     links = plan.get("links") or []
     if not ctx.sources or ctx.playbook or not all(isinstance(ln, dict) for ln in links):
         return plan
     known = ctx.sources.with_plan(plan)
-    said = [{known.source_of.get(str(ln.get(s) or "").lower()) for s in ("left", "right")} for ln in links]
-    added: list[dict] = []
+    said, added = list(links), []
     for model in plan_models(plan):
-        both = known.joins_sources(model)
-        if not both or any(len(pair) == 2 and pair <= both for pair in said) or not (link := known.link_of(model)):
-            continue
-        one, other = (known.name(known.source_of[link[s]], locale) for s in ("left", "right"))
-        added.append({**link, "rows": t("links.rows", locale, source=one)[:60], "finds": t("links.finds", locale, source=other)[:60]})
-        said.append({known.source_of[link["left"]], known.source_of[link["right"]]})
-    return {**plan, "links": [*links, *added]} if added and len(links) + len(added) <= MAX_LINKS else plan
+        for link, loses in known.links_of(model):
+            if any(_same_link(link, other, known, only_sources=not loses) for other in said):
+                continue
+            one, other = (known.name(known.source_of[link[s]], locale) for s in ("left", "right"))
+            added.append({**link, "rows": t("links.rows", locale, source=one)[:60],
+                          "finds": t("links.finds", locale, source=other)[:60]})
+            said.append(link)
+    return {**plan, "links": [*links, *added][:MOST_LINKS]} if added and len(links) < MOST_LINKS else plan
+
+
+def _same_link(link: dict, other: dict, known: SourceMap, only_sources: bool) -> bool:
+    """Whether two links pair the same two sources, and on one side by the same column of the same table."""
+    def sides(of: dict) -> list[tuple]:
+        return [(str(of.get(s) or "").lower(), str(of.get(f"{s}_column") or "").lower()) for s in ("left", "right")]
+
+    mine, theirs = sides(link), sides(other)
+    if {known.source_of.get(table) for table, _ in mine} != {known.source_of.get(table) for table, _ in theirs}:
+        return False
+    return only_sources or bool(set(mine) & set(theirs))
 
 
 def localise(plan: dict, locale: str) -> dict:

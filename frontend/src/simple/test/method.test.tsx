@@ -13,7 +13,7 @@ vi.mock("../brought", () => ({ brought: () => ({}) }));
 
 afterEach(cleanup);
 
-const openTables = () => userEvent.click(screen.getByRole("button", { name: /Excel, Power BI|^Leser fra$/ }));
+const openTables = () => userEvent.click(screen.getByRole("button", { name: /Excel, Power BI|^Tabellene den leser fra$/ }));
 
 const outside = { table: "gold.overdue_by_customer", file: "transform/gold/overdue by customer.sql" };
 
