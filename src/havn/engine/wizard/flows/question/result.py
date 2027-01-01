@@ -60,6 +60,7 @@ from havn.engine.wizard.numbers import (
     share_of_table,
     shared_time,
     shown_period,
+    similar_names,
     small_groups,
     statement,
 )
@@ -197,7 +198,9 @@ def _answer_table(ctx: Ctx, plan: dict) -> tuple[dict, dict, dict | None]:
             pick(plan.get("title"), ctx.locale) or "", ctx.locale, Reader(cur, answer, metrics, ctx.user, locale=ctx.locale))
         left_out = left_empty.said(cur, ctx.rt.project_dir, answer, ctx.user, ctx.locale,
                                    plans.caveat(answer, ctx.locale))
-        notes = [*([left_out] if left_out else []), *notes, *(f"{n}." for n in look.unseen(settings, ctx.locale))]
+        found = similar_names.in_table(got["columns"], got["rows"], answer["spec"].get("dimensions") or [])
+        alike = similar_names.text(found, ctx.locale)
+        notes = [*(n for n in (left_out, alike) if n), *notes, *(f"{n}." for n in look.unseen(settings, ctx.locale))]
         head.update(look=settings or None, look_notes=notes)
         labels = plans.column_labels(plan["answer"], ctx.locale)
         got["masked"] = answers.masked_columns(cur, ctx.rt.project_dir, answers.answer_sql(answer, metrics), got["columns"], ctx.user, got["rows"])

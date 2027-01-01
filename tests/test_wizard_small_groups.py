@@ -314,3 +314,69 @@ def test_the_most_days_anybody_was_ill_is_somebodys_own(pay, tmp_path):
 def test_absence_is_suggested_hidden_wherever_people_and_their_pay_are_listed(pay):
     got = {c["column"]: c["reason"] for c in gate.detect_columns(pay, "landing", "pay")}
     assert got == {"navn": "name_person", "stilling": None, "arslonn": "name_pay", "sykedager": "name_health"}
+
+
+WORK = {
+    "silver/time.sql": "SELECT t.ansatt AS employee, t.oppdragsnr AS job, t.timer AS hours, a.stilling AS position, "
+                       "t.timer * a.timekost AS cost, t.timer * a.timelonn AS pay FROM landing.timeliste AS t INNER JOIN landing.ansatte AS a ON a.ansatt = t.ansatt",
+    "gold/job.sql": "SELECT i.oppdragsnr AS job, t.position AS position, SUM(t.hours) AS hours, SUM(t.cost) AS cost, SUM(t.pay) AS pay, "
+                    "ANY_VALUE(i.belop) AS sold FROM landing.oppdrag AS i INNER JOIN silver.time AS t ON t.job = i.oppdragsnr GROUP BY 1, 2",
+}
+
+
+@pytest.fixture
+def work(tmp_path):
+    """A firm of four, where one or two have been on each job."""
+    (tmp_path / "project.yml").write_text("name: rør\n", encoding="utf-8")
+    conn = duckdb.connect(str(tmp_path / "warehouse.duckdb"))
+    for schema in ("landing", "silver", "gold"):
+        conn.execute(f"CREATE SCHEMA {schema}")
+    conn.execute("CREATE TABLE landing.timeliste (ansatt VARCHAR, oppdragsnr VARCHAR, timer DOUBLE)")
+    conn.execute("INSERT INTO landing.timeliste VALUES ('Siv', 'A', 10), ('Per', 'A', 5), ('Siv', 'B', 8)")
+    conn.execute("CREATE TABLE landing.ansatte (ansatt VARCHAR, stilling VARCHAR, timekost DOUBLE, timelonn DOUBLE)")
+    conn.execute("INSERT INTO landing.ansatte VALUES ('Siv', 'Rørlegger', 500, 300), ('Per', 'Lærling', 300, 200)")
+    conn.execute("CREATE TABLE landing.oppdrag (oppdragsnr VARCHAR, belop DOUBLE)")
+    conn.execute("INSERT INTO landing.oppdrag VALUES ('A', 9000), ('B', 3000)")
+    for path, sql in WORK.items():
+        folder, name = path.split("/")
+        (tmp_path / "transform" / folder).mkdir(parents=True, exist_ok=True)
+        (tmp_path / "transform" / path).write_text(f"@config materialized=table, schema={folder}\n\n{sql}\n", encoding="utf-8")
+        conn.execute(f"CREATE VIEW {folder}.{name[:-4]} AS {sql}")
+    gate.set_visibility(conn, "landing", "timeliste", {"ansatt": False, "oppdragsnr": True, "timer": True}, "kari", reasons={"ansatt": "name_person"})
+    gate.set_visibility(conn, "landing", "ansatte", {"ansatt": False, "stilling": True, "timekost": True, "timelonn": True}, "kari",
+                        reasons={"ansatt": "name_person"})
+    yield conn
+    conn.close()
+
+
+def of_job(measure: str, by: str, **spec) -> tuple[dict, dict]:
+    metric = MetricDef(name="n", model="gold.job", measure=measure, dimensions=["job", "position"])
+    return {"slug": "n", "spec": {"metrics": ["n"], "dimensions": [by], **spec}, "models": ["gold.job", "silver.time"],
+            "sources": ["landing.timeliste", "landing.ansatte", "landing.oppdrag"]}, {"n": metric}
+
+
+@pytest.mark.parametrize("measure, by, shown", [
+    ("SUM(sold) - SUM(cost)", "job", True),
+    ("SUM(hours)", "job", True),
+    # What is said of a person, what each is paid, and the most of anybody are theirs.
+    ("SUM(hours)", "position", False),
+    ("SUM(pay)", "job", False),
+    ("MAX(hours)", "job", False),
+])
+def test_what_was_earned_on_a_job_is_not_about_the_two_who_did_it(work, tmp_path, measure, by, shown):
+    answer, metrics = of_job(measure, by)
+    rows = answers.read_answer(work, small_groups.guard(work, tmp_path, answer, PAGE), metrics, PAGE, "nb")["rows"]
+    assert len(rows) == 2 and all((v is not None) == shown for _, v in rows)
+
+
+def test_a_filter_on_what_is_said_of_a_person_counts_them_again(work, tmp_path):
+    answer, metrics = of_job("SUM(hours)", "job", filters=[{"dimension": "position", "op": "=", "value": "Lærling"}])
+    rows = answers.read_answer(work, small_groups.guard(work, tmp_path, answer, PAGE), metrics, PAGE, "nb")["rows"]
+    assert rows == [["A", None]] or rows == [("A", None)]
+
+
+def test_a_list_of_work_that_has_absence_too_is_about_persons(work, tmp_path):
+    work.execute("ALTER TABLE landing.timeliste ADD COLUMN sykdom DOUBLE")
+    answer, metrics = of_job("SUM(hours)", "job")
+    rows = answers.read_answer(work, small_groups.guard(work, tmp_path, answer, PAGE), metrics, PAGE, "nb")["rows"]
+    assert all(v is None for _, v in rows)

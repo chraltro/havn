@@ -4,7 +4,8 @@ In a department of two, "one absence" is nearly a name. So when an answer
 rests on a table about persons (:func:`havn.engine.ai.gate.people_may_see` has
 what that is), the number of a group of fewer people than the workspace has
 decided (``smallest_group``) is not shown. An answer about anything else is
-left alone: a customer with two invoices is no secret.
+left alone: a customer with two invoices is no secret. So is what was earned on
+a customer's jobs, whoever did the work (:mod:`.work_done`).
 
 People are counted in the tables about them, also behind a number that is read
 from a table with one row per department (:mod:`.persons`). When it cannot be
@@ -27,6 +28,7 @@ from typing import Any
 import sqlglot
 from sqlglot import exp
 
+from havn.engine.ai.spec import QuerySpec
 from havn.engine.governance.relations import called_functions
 from havn.engine.governance.rewrite import only_rows_of, split_explain
 from havn.engine.governance.viewer import viewer_from_user
@@ -34,7 +36,7 @@ from havn.engine.semantic import load_metrics
 from havn.engine.utils import error_place, quote_identifier
 from havn.engine.wizard import house
 from havn.engine.wizard.access import is_simple_only
-from havn.engine.wizard.numbers import missing_budget, persons
+from havn.engine.wizard.numbers import missing_budget, persons, work_done
 from havn.engine.wizard.numbers.hidden import page_snapshot
 from havn.engine.wizard.plans.reconcile import values
 
@@ -69,6 +71,7 @@ def guard(conn, project_dir: Path | None, answer: dict, user: dict) -> dict:
     for p in snapshot.masks:
         hidden.setdefault(f"{p['schema_name']}.{p['table_name']}".lower(), []).append(p["column_name"].lower())
     out = {**answer, RULE: {"limit": limit, "hidden": hidden, "known": persons.behind(conn, project_dir, snapshot, behind),
+                          "work": work_done.behind(conn, project_dir, snapshot, behind),
                           "reader": user, "project_dir": project_dir}}
     if out.get("comparison"):
         # Who moved a number is told by name, and the names of a comparison are not counted one by one.
@@ -228,6 +231,8 @@ def _few_by_metric(conn, answer: dict, metrics: dict, spec) -> Iterator[tuple[se
     seen: set[str] = set()
     for metric in spec.metrics:
         of_one = _is_of_one(str(metrics[metric].measure))
+        if not of_one and _about_the_work(answer[RULE], metrics[metric], spec):
+            continue
         if (model := str(metrics[metric].model).lower()) in seen and not of_one:
             continue
         seen.add(model)
@@ -241,6 +246,19 @@ def _few_by_metric(conn, answer: dict, metrics: dict, spec) -> Iterator[tuple[se
             else:
                 small |= {k for k in people if k[:by_time] in told}
             yield small, people, keys
+
+
+def _about_the_work(rule: dict, metric: Any, spec) -> bool:
+    """Whether a number says something of a job, an order or a customer, and nothing of those who did the work."""
+    work = rule.get("work")
+    return bool(work) and work.is_about_it(metric, [*spec.dimensions, *(f.dimension for f in spec.filters)])
+
+
+def _all_about_the_work(answer: dict, rule: dict) -> bool:
+    if not rule.get("work"):
+        return False
+    spec, metrics = QuerySpec.from_dict(answer["spec"]), load_metrics(Path(rule["project_dir"]))[0]
+    return all(m in metrics and _about_the_work(rule, metrics[m], spec) for m in spec.metrics)
 
 
 def _told_by_the_filter(conn, answer: dict, metrics: dict, spec, metric: str) -> set:
@@ -335,7 +353,7 @@ def few_behind(conn, answer: dict, params: dict) -> int | None:
     How many the number itself is about makes no difference: the rows of a total for forty are forty persons, one by one.
     """
     rule, drill = answer.get(RULE), answer.get("drill") or {}
-    if not rule or not drill.get("sql"):
+    if not rule or not drill.get("sql") or _all_about_the_work(answer, rule):
         return None
     known = rule["known"]
     try:

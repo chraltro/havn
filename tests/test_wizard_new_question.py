@@ -672,6 +672,18 @@ class TestRepair:
             assert {ch["status"] for ch in body["step"]["props"]["checks"]} == {"pass"}
         assert [f["summary"] for f in fake.calls[-1]["payload"]["failures"]] == ["Off by 1."]
 
+    def test_a_likely_mistake_is_sent_back_once_and_then_said(self, project, provider, monkeypatch):
+        from havn.engine.wizard.plans import two_names
+
+        monkeypatch.setattr(two_names, "found", lambda *a: "two values look alike")
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()], repair_plan=[built_plan()])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c), "build", expect="result")
+        assert fake.purposes() == ["route_question", "build_plan", "repair_plan"]
+        assert fake.calls[-1]["payload"]["failures"] == [{"check": "two_names", "summary": "two values look alike"}]
+        assert [ch["status"] for ch in body["step"]["props"]["checks"] if ch["id"] == "two_names"] == ["warn"]
+
     def test_failed_verification_is_repaired_once(self, project, provider):
         fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[CAST_FAILS],
                                         repair_plan=[built_plan()])

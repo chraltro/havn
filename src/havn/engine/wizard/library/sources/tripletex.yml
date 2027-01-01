@@ -59,6 +59,25 @@ fields:
     help:
       nb: Skriv datoen som ÅÅÅÅ-MM-DD. Er feltet tomt, hentes data fra 1. januar for to år siden.
       en: Write the date as YYYY-MM-DD. If you leave it empty, data is loaded from 1 January two years ago.
+# Tripletex gives developers a company on a server of its own, which is signed in to with two tokens.
+other_login:
+  label: {nb: Jeg har en testkonto, en: I have a test account}
+  back: {nb: Bruk API-nøkkel, en: Use an API token}
+  config: {auth_mode: consumer_token, environment: test}
+  fields:
+    - name: consumer_token
+      label: {nb: Consumer token, en: Consumer token}
+      help: {nb: Den som hører til integrasjonen i testmiljøet til Tripletex., en: The one for your integration in Tripletex's test environment.}
+      required: true
+    - name: employee_token
+      label: {nb: Employee token, en: Employee token}
+      help: {nb: Den som hører til brukeren i testselskapet., en: The one for your user in the test company.}
+      required: true
+    - name: start_date
+      label: {nb: Hent data fra og med, en: Load data from}
+      help:
+        nb: Skriv datoen som ÅÅÅÅ-MM-DD. Er feltet tomt, hentes data fra 1. januar for to år siden.
+        en: Write the date as YYYY-MM-DD. If you leave it empty, data is loaded from 1 January two years ago.
 errors:
   token_missing:
     nb: Lim inn API-nøkkelen.

@@ -1101,6 +1101,13 @@ COPY: dict[str, dict[str, str]] = {
         "en": "Bills that are due on the very day it is measured to are counted as overdue. If that is wrong, write below the answer "
               "that they should not be",
     },
+    "check.two_names": {"nb": "Samme navn på begge sider", "en": "The same name on both sides"},
+    "check.two_names_apart": {
+        "nb": "To navn ligner på hverandre, og det ene mangler en del av regnestykket som det andre har. "
+              "Er de den samme, er begge linjene feil, selv om summen stemmer",
+        "en": "Two names look alike, and one lacks a part of the calculation that the other has. "
+              "If they are the same, both lines are wrong, even though the total is right",
+    },
     "check.same_time": {"nb": "Tallet holder også neste år", "en": "The number holds next year too"},
     "check.out_of_step": {
         "nb": "En del av beregningen gjelder et bestemt år, og en annen følger det nyeste. De skiller lag når det kommer tall for et nytt år. Be om å få svaret laget på nytt",

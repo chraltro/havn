@@ -942,6 +942,41 @@ def test_the_wizard_says_it_is_a_test_server(project, provider, fake, monkeypatc
         assert c.get("/api/simple/home").json()["sources"][0]["test_server"] is True
 
 
+def test_a_company_in_tripletexs_test_environment_is_signed_in_to_with_two_tokens(project, provider, fake, monkeypatch):  # noqa: F811
+    """Also where a stand-in is set up, which this login is not for."""
+    monkeypatch.setenv(connector.SERVER_VARIABLE, "http://127.0.0.1:9/v2")
+    monkeypatch.setitem(tripletex_client.BASE_URLS, "test", fake.base)
+    two = {"consumer_token": CONSUMER, "employee_token": EMPLOYEE}
+    with client_for(project) as c:
+        body = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "nb"}).json()
+        body = answer(c, body, "continue", {"selected": ["tripletex"]}).json()
+        names = lambda b: [f["name"] for f in b["step"]["props"]["fields"]]  # noqa: E731
+        assert names(body) == ["api_token", "start_date"] and body["step"]["props"]["guide"]
+        body = answer(c, body, "other_login", {}).json()
+        assert names(body) == [*two, "start_date"] and "guide" not in body["step"]["props"]
+        assert not body["step"].get("body") or "Testserver" not in body["step"]["body"]
+        body = answer(c, body, "other_login", {}).json()
+        assert names(body) == ["api_token", "start_date"]
+        body = answer(c, body, "other_login", {}).json()
+        assert answer(c, body, "test", {"fields": {"consumer_token": CONSUMER}}).status_code == 400
+        body = settle(c, answer(c, body, "test", {"fields": two}).json())
+        body = load_tables(c, body)
+        assert body["step"]["state"] == "source_done", body["step"]
+        assert c.get("/api/simple/home").json()["sources"][0]["test_server"] is False
+        script = (project / "ingest/connector_tripletex.py").read_text(encoding="utf-8")
+        assert fake.base in script and not any(token in script for token in two.values())
+
+        # Signing in again opens the form that fits the login it has, and an ordinary token leaves the test environment.
+        body = c.post("/api/wizard/sessions", json={"kind": "new_source", "source": "tripletex", "locale": "nb"}).json()
+        assert names(body) == [*two, "start_date"]
+        body = answer(c, body, "other_login", {}).json()
+        assert names(body) == ["api_token", "start_date"]
+        monkeypatch.setenv(connector.SERVER_VARIABLE, fake.base)
+        load_tables(c, settle(c, answer(c, body, "test", {"fields": {"api_token": API_TOKEN}}).json()))
+        made = yaml.safe_load((project / "project.yml").read_text(encoding="utf-8"))["connections"]["tripletex"]
+        assert "environment" not in made and "consumer_token" not in made
+
+
 def test_a_showcase_does_not_say_it_is_a_test_server(project, provider, fake, monkeypatch):  # noqa: F811
     monkeypatch.setenv(connector.SERVER_VARIABLE, fake.base)
     monkeypatch.setitem(tripletex_client.BASE_URLS, "production", "https://not-used.example.com/v2")

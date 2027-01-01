@@ -49,6 +49,7 @@ from havn.engine.wizard.config import load_wizard_config, model_name
 from havn.engine.wizard.copy import num, pick
 from havn.engine.wizard.copy import t as tr
 from havn.engine.wizard.flows import (
+    login_form,
     Answer,
     Ctx,
     Flow,
@@ -113,10 +114,10 @@ def _source_label(ctx: Ctx) -> str:
     return pick(src.label, ctx.locale) if src else ctx.data["source"]
 
 
-def _on_test_server(connector: str) -> bool:
+def _on_test_server(connector: str, config: dict | None = None) -> bool:
     """Whether this source's requests go to a stand-in set up by whoever runs havn."""
     ask = getattr(_connector(connector), "on_test_server", None)
-    return bool(ask and ask())
+    return bool(ask and ask(config))
 
 
 def _showcase(ctx: Ctx) -> bool:
@@ -605,50 +606,21 @@ def _identify_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _field_for(p, locale: str, kept: dict) -> dict:
-    if p.secret:
-        ftype = "secret"
-    elif p.param_type == "enum" or p.enum_values:
-        ftype = "select"
-    elif p.param_type == "integer":
-        ftype = "number"
-    elif p.param_type == "url":
-        ftype = "url"
-    else:
-        ftype = "text"
-    field = {
-        "name": p.name,
-        "label": p.name.replace("_", " ").capitalize(),
-        "help": p.description,
-        "type": ftype,
-        "required": bool(p.required and p.default is None),
-        "placeholder": p.example if isinstance(p.example, str) or p.example is None else str(p.example),
-    }
-    if ftype == "select":
-        field["options"] = list(p.enum_values or [])
-    if p.pattern:
-        field["pattern"] = p.pattern
-    if ftype != "secret":
-        value = kept.get(p.name, p.default)
-        if value is not None:
-            field["value"] = value
-    return field
-
-
 def _form_fields(ctx: Ctx) -> list[dict]:
     """The form's fields: the ones the library asks for in its own words, or every param of the connector."""
     params = {p.name: p for p in _connector(ctx.data["source"]).params}
     kept = ctx.data.get("kept") or {}
     src = library.source(ctx.data["source"])
+    other = login_form.other_login(ctx, src)
     if not src or not src.fields:
-        return [_field_for(p, ctx.locale, kept) for p in params.values()]
+        return [login_form.field_for(p, ctx.locale, kept) for p in params.values()]
     out = []
     if src.many and not _is_connected(ctx):
         name = {"name": SOURCE_NAME, "label": ctx.t("source_name.label"), "help": ctx.t("source_name.help"),
                 "type": "text", "required": True}
         out.append({**name, "value": kept[SOURCE_NAME]} if kept.get(SOURCE_NAME) else name)
-    for f in src.fields:
-        field = _field_for(params[f["name"]], ctx.locale, kept)
+    for f in other["fields"] if other else src.fields:
+        field = login_form.field_for(params[f["name"]], ctx.locale, kept)
         for key in ("pattern", "placeholder"):
             if f.get(key):
                 field[key] = f[key]
@@ -670,28 +642,18 @@ def _is_connected(ctx: Ctx) -> bool:
     return ctx.data.get("connection") in connections(ctx.rt.project_dir)
 
 
-def _guide(src: library.SourceDef | None, locale: str) -> dict | None:
-    if not src or not src.guide:
-        return None
-    steps = []
-    for s in src.guide.get("steps") or []:
-        step = {"text": pick(s.get("text"), locale)}
-        if s.get("link"):
-            step["link"] = {"label": pick(s["link"].get("label"), locale), "url": s["link"].get("url")}
-        steps.append(step)
-    return {"title": pick(src.guide.get("title"), locale), "steps": steps}
-
-
 def _credentials_step(ctx: Ctx) -> dict:
     props = {"fields": _form_fields(ctx)}
     again = _is_connected(ctx)
     src = library.source(ctx.data["source"])
-    guide = _guide(src, ctx.locale)
+    other = login_form.other_login(ctx, src)
+    guide = None if other else login_form.guide_of(src, ctx.locale)
     if guide:
         props["guide"] = guide
     # A first connection is called what its kind is called until it has been set up with a name.
     label = _source_label(ctx) if again or not (src and src.many) else pick(src.label, ctx.locale)
-    body = [ctx.t("source.test_server", source=label)] if _on_test_server(ctx.data["source"]) and not _showcase(ctx) else []
+    stand_in = _on_test_server(ctx.data["source"], other and other["config"]) and not _showcase(ctx)
+    body = [ctx.t("source.test_server", source=label)] if stand_in else []
     secret = any(f["type"] == "secret" for f in props["fields"])
     if secret:
         body.append(ctx.t("credentials.body"))
@@ -706,6 +668,7 @@ def _credentials_step(ctx: Ctx) -> dict:
         props=props,
         actions=[
             action("test", ctx.t("credentials.test"), "primary"),
+            *login_form.to_the_other(ctx, src, other),
             _back(ctx),
         ],
     )
@@ -715,6 +678,10 @@ def _credentials_handle(ctx: Ctx, answer: Answer) -> Go:
     if answer.action == "back":
         return Go("choose_source")
     connector, src = _connector(ctx.data["source"]), library.source(ctx.data["source"])
+    other = login_form.other_login(ctx, src)
+    if answer.action == "other_login":
+        ctx.data["other_login"] = not other
+        return Go("credentials")
     secret_names = {p.name for p in connector.params if p.secret}
     values = dict(answer.values.get("fields") or {})
     ctx.data["kept"] = {k: v for k, v in values.items() if k not in secret_names}
@@ -723,7 +690,8 @@ def _credentials_handle(ctx: Ctx, answer: Answer) -> Go:
         if any(source_label(n, e, ctx.locale).casefold() == label.casefold() for n, e in connections(ctx.rt.project_dir).items()):
             return Go("credentials", error=ctx.t("source_name.taken", label=label))
         ctx.data["label"], ctx.data["connection"] = label, spreadsheet.free_name(ctx, label)
-    values = {**_settings_kept(ctx, connector), **(src.config if src else {}), **values}
+    fixed = {**(src.config if src else {}), **(other["config"] if other else {})}
+    values = {**_settings_kept(ctx, connector), **fixed, **values}
     if src and src.one_table:
         values["table_name"] = ctx.data["connection"]
     result = _login(ctx, values)
@@ -758,6 +726,9 @@ def _settings_kept(ctx: Ctx, connector) -> dict:
     if not _is_connected(ctx):
         return {}
     shown = {f["name"] for f in _form_fields(ctx)}
+    src = library.source(connector.name)
+    if src and src.other_login and not login_form.other_login(ctx, src):
+        shown |= set(src.other_login["config"])  # they belong to the way of signing in that was left
     return {k: v for k, v in _settings(ctx, ctx.data["connection"], connector.name).items() if k not in shown and k != "company_id"}
 
 
@@ -1087,7 +1058,7 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         raise WizardProblem(ctx.t("source_error.no_rows", source=_source_label(ctx)))
     came = {t["name"].lower() for t in loaded}
     ctx.data["empty"] = [t for t in ctx.data["sources"] if t.lower() not in came and t not in refused]
-    ctx.data["loaded"], ctx.data["test_server"] = loaded, _on_test_server(connector.name)
+    ctx.data["loaded"], ctx.data["test_server"] = loaded, _on_test_server(connector.name, ctx.data["config"])
     if "leave_out" not in ctx.data:
         kept = _connections_raw(ctx).get("leave_out")
         ctx.data["leave_out"] = {str(t).lower(): list(c) for t, c in kept.items()} if isinstance(kept, dict) else {}

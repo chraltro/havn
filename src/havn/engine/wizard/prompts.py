@@ -274,6 +274,10 @@ may be counted in the model: COUNT(DISTINCT employee_name) AS employees. When th
 be answered without it, for instance per department in place of per person, and let the first assumption say what was
 left out and that it is hidden. In a silver model with a row per shift, payslip or absence keep the one column that says
 who, such as the birth number: nobody sees it, and havn counts people by it to leave out groups of too few.
+What is left of a sale after its costs, per customer, project or anything else, takes the sale and every cost to the
+same one of them, the same way. When a table says which job, order or project an invoice is for, the sale goes through
+it as the costs do, and takes its customer from there: the customer on the invoice and the one on the job are kept by
+two people in two systems, and need not be the same row. An invoice with no such job keeps its own customer.
 Every measure has to be right for one period and one value of a dimension, and also when several are added up: a
 dashboard reads the same metric per month, per year and in total. A share divides sums over the same rows, and there is
 none where what it is a share of is below zero: a credit note would show a margin of 100. So divide by
@@ -486,7 +490,9 @@ Rules the plan must follow:
     there is.
 11. One to <MAX_CONTROLS> controls. Each control is one read-only SELECT returning one row with one numeric column named
     value, read from exactly one bronze or landing table with no join (subqueries on that table are fine, and
-    so is picking its rows by another such table with column IN (SELECT ...)). Only when
+    so is picking its rows by another such table with column IN (SELECT ...)). When the amount is not in the table, as
+    hours without what an hour costs, the price or the rate is looked up for each row in one other such table:
+    SUM(t.hours * (SELECT e.rate FROM bronze.employees AS e WHERE e.id = t.employee_id)). Only when
     no bronze or landing table holds the amounts, read an existing silver or gold table your models build on; never a
     model of this plan. It must compute a grand total
     (no dimensions, no grain) independently of your models. strict is true when it must match to the cent;

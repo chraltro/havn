@@ -399,6 +399,9 @@ def _mutations():
         ("control_two_tables", control("SELECT SUM(amount_ex_vat) AS value FROM bronze.acc_invoice "
                                        "WHERE amount_ex_vat > (SELECT COUNT(*) FROM bronze.acc_customer)"),
          "plan_controls", "must read exactly one table with no join"),
+        ("control_counts_in_another", control("SELECT SUM(amount_ex_vat * (SELECT COUNT(c.customer_id) FROM bronze.acc_customer c "
+                                              "WHERE c.customer_id = i.customer_id)) AS value FROM bronze.acc_invoice i"),
+         "plan_controls", "must read exactly one table with no join"),
         ("control_silver", control("SELECT SUM(amount_ex_vat) AS value FROM silver.wz_invoices"),
          "plan_controls", "must read a bronze or landing table"),
         ("control_missing", control("SELECT SUM(amount) AS value FROM landing.nothing"),
@@ -416,6 +419,19 @@ def test_a_control_may_pick_its_rows_by_another_table(ctx):
     assert run(plan, ctx) == []
     plan["controls"][0]["sql"] = plan["controls"][0]["sql"].replace("bronze.acc_customer", "silver.wz_invoices")
     assert "bronze or landing" in run(plan, ctx)[0]["summary"]
+
+
+def test_a_control_may_look_a_rate_up_in_another_table(ctx):
+    plan = built_plan()
+    plan["controls"][0]["sql"] = ("SELECT SUM(i.amount_ex_vat * (SELECT c.customer_id FROM bronze.acc_customer AS c "
+                                  "WHERE c.customer_id = i.customer_id)) AS value FROM bronze.acc_invoice AS i")
+    assert run(plan, ctx) == []
+    # Added up, or cut to one row, it would hide that there are two.
+    for hides in ("SELECT MAX(c.customer_id) FROM bronze.acc_customer AS c WHERE c.customer_id = i.customer_id",
+                  "SELECT c.customer_id FROM bronze.acc_customer AS c WHERE c.customer_id = i.customer_id LIMIT 1",
+                  "SELECT c.customer_id FROM bronze.acc_customer AS c"):
+        plan["controls"][0]["sql"] = f"SELECT SUM(i.amount_ex_vat * ({hides})) AS value FROM bronze.acc_invoice AS i"
+        assert "exactly one table" in run(plan, ctx)[0]["summary"]
 
 
 def test_a_control_of_two_sources_is_left_out_while_another_checks_the_number(ctx):

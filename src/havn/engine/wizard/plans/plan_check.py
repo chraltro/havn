@@ -109,7 +109,9 @@ _BUILTIN_ASSERT_RE = re.compile(
     r"|accepted_values\(\w+,\s*\[[^\[\]()]*\]\)")
 _WARN_RE = re.compile(r"severity\s*=\s*warn", re.IGNORECASE)
 _SEVERITY_RE = re.compile(r",?\s*severity\s*=\s*\w+\s*$")
-_TWO_TABLES = "must read exactly one table with no join."
+_TWO_TABLES = (
+    "must read exactly one table with no join. A price or a rate may be looked up for each row in one other table: "
+    "(SELECT x.rate FROM bronze.x AS x WHERE x.id = t.id).")
 
 
 def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
@@ -619,6 +621,26 @@ def without_unread_controls(plan: dict, ctx: PlanContext) -> dict:
     return {**plan, "controls": kept} if kept and len(kept) < len(controls) else plan
 
 
+def _looked_up(tree: exp.Expression) -> set[int]:
+    """The tables a control only looks a price or a rate up in: one column of one row, by its key.
+
+    The database stops a query where such a look-up finds two rows, so it cannot count anything twice as a join can.
+    More than one table looked in is a calculation of its own, and then there are none.
+    """
+    found: dict[int, str] = {}
+    for sub in tree.find_all(exp.Subquery):
+        one = sub.this
+        if not isinstance(one, exp.Select) or isinstance(sub.parent, (exp.In, exp.From, exp.Join)):
+            continue
+        source = one.args.get("from_") or one.args.get("from")
+        plain = not any(v for k, v in one.args.items() if k not in ("expressions", "from", "from_", "where"))
+        column = one.expressions[0].unalias()
+        plain = plain and len(one.expressions) == 1 and isinstance(column, exp.Column) and one.find(exp.EQ)
+        if plain and source and isinstance(source.this, exp.Table):
+            found[id(source.this)] = f"{source.this.db}.{source.this.name}".lower()
+    return set(found) if len(set(found.values())) == 1 else set()
+
+
 def _control_shape(sql: str, ctx: PlanContext) -> list[str]:
     try:
         tree = sqlglot.parse_one(sql, read="duckdb")
@@ -629,6 +651,7 @@ def _control_shape(sql: str, ctx: PlanContext) -> list[str]:
     # "Protective gear sold to one customer" has the group on the line and the customer on the order. IN picks rows
     # and cannot repeat one, which is what a join is kept out for.
     picks = {id(t) for i in tree.find_all(exp.In) if i.args.get("query") for t in i.args["query"].find_all(exp.Table)}
+    picks |= _looked_up(tree)
     read_from = {f"{t.db}.{t.name}".lower() for t in tree.find_all(exp.Table) if id(t) not in picks and t.db}
     if list(tree.find_all(exp.Join)) or len(read_from) != 1:
         problems.append(_TWO_TABLES)

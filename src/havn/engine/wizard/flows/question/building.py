@@ -55,7 +55,7 @@ from havn.engine.wizard.flows.question.shared import (
     user_of,
 )
 from havn.engine.wizard.plans import plan as plans
-from havn.engine.wizard.plans import plan_check
+from havn.engine.wizard.plans import plan_check, two_names
 from havn.engine.wizard.plans.reconcile import BOUNDS_CHECK, EMPTY_CHECK, NO_ROWS
 from havn.engine.wizard.steps import make_step
 
@@ -107,14 +107,15 @@ def building_job(ctx: Ctx, handle: jobs.JobHandle, *, confirmed: bool = True) ->
     #: the plan itself when that was all that was wrong with it.
     hollow: tuple[str, dict | None] | None = None
     #: What the plan says of the data is read again while it is built.
-    by_model = ctx.data.get("plan_source") == "model"
-    look = second_look(ctx, plan, columns) if by_model and wizard.max_repair_rounds else None
+    last = wizard.max_repair_rounds if ctx.data.get("plan_source") == "model" else 0
+    look = second_look(ctx, plan, columns) if last else None
     stands: dict | None = None
+    doubted: set[str] = set()
     while True:
         if pending is None:
             outcome = attempt_plan(ctx, handle, plan)
             plan = ctx.data["plan"]
-            if outcome["ok"] and look and (pending := look()):
+            if outcome["ok"] and (pending := [*(look() if look else []), *_doubts(outcome, doubted, rounds < last)]):
                 # Its number is right. One try at what it says, and the plan is not lost if that fails.
                 stands = plan
             elif outcome["ok"]:
@@ -135,7 +136,7 @@ def building_job(ctx: Ctx, handle: jobs.JobHandle, *, confirmed: bool = True) ->
             # impossible number. A model could only hide that.
             undo_current(ctx)
             raise PlanFailed(fail_message(ctx, "problem.impossible", pending), pending, final=True)
-        if ctx.data.get("plan_source") != "model" or rounds >= wizard.max_repair_rounds:
+        if rounds >= last:
             undo_current(ctx)
             if hollow:
                 return _instead_of_hollow(ctx, hollow, [], pending)
@@ -145,7 +146,7 @@ def building_job(ctx: Ctx, handle: jobs.JobHandle, *, confirmed: bool = True) ->
         handle.task("repair", "running", label=ctx.t("task.repair"))
         ctx.data.pop("repaired", None)
         try:
-            plan, found = _repair(ctx, columns, plan, pending, earlier, last_of_several(rounds - 1, wizard.max_repair_rounds))
+            plan, found = _repair(ctx, columns, plan, pending, earlier, last_of_several(rounds - 1, last))
         except CannotAnswer as e:
             handle.task("repair", "done")
             if hollow:
@@ -159,12 +160,21 @@ def building_job(ctx: Ctx, handle: jobs.JobHandle, *, confirmed: bool = True) ->
         else:
             _tell_what_was_put_right(ctx, pending)
             # Read as the first one was, as long as there is a round left to put right what is found.
-            look = second_look(ctx, plan, columns) if not found and rounds < wizard.max_repair_rounds else None
+            look = second_look(ctx, plan, columns) if not found and rounds < last else None
         ctx.data["plan"] = plan
         remember_names(ctx, columns, plan)
         if not found and ask_about_overlap(ctx, plan, columns):
             return "clarify"
         pending = found or None
+
+
+def _doubts(outcome: dict, told: set[str], may_repair: bool) -> list[dict]:
+    """What is most likely wrong line by line though the total is right. Each is sent back once."""
+    if not may_repair:
+        return []
+    found = [c for c in outcome["checks"] if c["id"] == two_names.CHECK and c["id"] not in told]
+    told.update(c["id"] for c in found)
+    return [{"check": c["id"], "summary": c["summary"], "label": c["label"], "said": c["detail"]} for c in found]
 
 
 def _tell_what_was_put_right(ctx: Ctx, failures: list[dict]) -> None:

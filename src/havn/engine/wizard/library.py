@@ -112,6 +112,8 @@ class SourceDef:
     requires: dict | None = None
     #: Params the form does not ask for, with the value the simple view uses.
     config: dict = field(default_factory=dict)
+    #: A second way to sign in, which the form offers under the first: ``{"label", "back", "fields", "config"}``.
+    other_login: dict | None = None
     #: The currency of its amounts, for accounts that are kept in one.
     currency: str | None = None
     #: How its books lead to a voucher (:mod:`.numbers.vouchers`): the table of ``postings``, SQL for the ``voucher``
@@ -207,6 +209,7 @@ def _sources() -> dict[str, SourceDef]:
             one_table=bool(raw.get("one_table")),
             requires=raw.get("requires"),
             config=dict(raw.get("config") or {}),
+            other_login=raw.get("other_login"),
             currency=raw.get("currency"),
             vouchers=dict(raw.get("vouchers") or {}),
             sample=bool(raw.get("sample")),

@@ -61,7 +61,7 @@ from havn.engine.wizard.copy import pick
 from havn.engine.wizard.numbers import breakdown, compare, due_dates, past_balances
 from havn.engine.wizard.numbers.compare import by_its_weeks, periods
 from havn.engine.wizard.numbers.figures import say_period
-from havn.engine.wizard.plans import by_period
+from havn.engine.wizard.plans import by_period, two_names
 from havn.engine.wizard.plans.fixed_dates import of_another_time, out_of_step
 from havn.engine.wizard.plans.parts import aggregates, columns_in, cover, expression, is_ratio, share_of
 from havn.engine.wizard.plans.plan import LINK_PERIODS, bounds, column_labels, table_refs, unit
@@ -198,7 +198,8 @@ def reconcile(conn, plan: dict, metrics: dict, *, seed: str, locale: str | None 
     Without a ``locale`` every text is ``{nb, en}``: checks are stored, and
     read later by someone who may use the other language.
     """
-    checks = _reconcile(past_balances.through(conn), plan, metrics, seed, sources)
+    past = past_balances.through(conn)
+    checks = [*_reconcile(past, plan, metrics, seed, sources), *two_names.checks(past, plan, metrics, sources)]
     return checks if locale is None else in_locale(checks, locale)
 
 
