@@ -68,7 +68,15 @@ jobs:
           PART: ${{ matrix.part }}
         run: |
           files=$(python tests/machines.py "$PART" 4)
-          pytest $files -n auto
+          pytest $files -n auto --junitxml=took.xml
+
+      # How long each file took here, for tests/machines.py --record.
+      - name: Keep the times
+        uses: actions/upload-artifact@v4
+        with:
+          name: took-${{ matrix.python-version }}-${{ matrix.part }}
+          path: took.xml
+          retention-days: 3
 
   # The same tests six weeks from now, for a claude/ branch alone. On
   # 1 January 2027 three tests that took it for December stopped a release. What

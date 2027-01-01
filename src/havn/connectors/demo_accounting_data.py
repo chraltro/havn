@@ -680,11 +680,10 @@ def _ledger(last: _dt.date, company: dict) -> list[tuple]:
 def fill(db, table: str, rows: list[tuple]) -> None:
     """Insert ``rows`` into ``table`` and print how many there were.
 
-    One statement per chunk: executemany runs a statement per row, which
-    takes seconds for the postings.
+    One list per column: with a mark per value, or executemany's statement per
+    row, the postings take seconds.
     """
-    for start in range(0, len(rows), 500):
-        chunk = rows[start:start + 500]
-        marks = "(" + ", ".join("?" for _ in chunk[0]) + ")"
-        db.execute(f"INSERT INTO {table} VALUES " + ", ".join([marks] * len(chunk)), [v for r in chunk for v in r])
+    if rows:
+        columns = [list(values) for values in zip(*rows)]
+        db.execute(f"INSERT INTO {table} SELECT {', '.join(['unnest(?)'] * len(columns))}", columns)
     print(f"Loaded {len(rows)} rows into {table}")

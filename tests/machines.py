@@ -1,7 +1,7 @@
 """Which test files GitHub's machine number N of M runs, so that all of them finish at about the same time.
 
     python tests/machines.py 0 4                 the files of the first of four
-    python tests/machines.py --record all.xml    note how long each file took, from pytest --junitxml=all.xml
+    python tests/machines.py --record *.xml      note how long each file took, from the took.xml of all the machines
 
 A file that is not in the notes counts as an ordinary one, so new tests need nothing done.
 """
@@ -37,9 +37,9 @@ def files() -> dict[str, float]:
     return {name: noted.get(name, ordinary) for name in names}
 
 
-def record(report: str) -> None:
+def record(reports: list[str]) -> None:
     took: Counter[str] = Counter()
-    for case in ET.parse(report).iter("testcase"):
+    for case in (case for report in reports for case in ET.parse(report).iter("testcase")):
         steps = case.get("classname", "").split(".")
         while steps and not (HERE.parent / ("/".join(steps) + ".py")).is_file():
             steps.pop()  # a class the test is in
@@ -51,7 +51,7 @@ def record(report: str) -> None:
 
 if __name__ == "__main__":
     if sys.argv[1] == "--record":
-        record(sys.argv[2])
+        record(sys.argv[2:])
     else:
         part, parts = int(sys.argv[1]), int(sys.argv[2])
         print("\n".join(f"tests/{name}" for name in split(files(), parts)[part]))
