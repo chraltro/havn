@@ -41,4 +41,10 @@ export const SERVER_SAYS = [
   "{0}, and it is a Python model",
   "{0}, and it checks how old its source is",
   "{0}, and it uses {1}",
+  "{0} + {1} more",
+  "Deploying needs the project to be a git repository",
+  "branches are not enabled (set branches.enabled: true in project.yml)",
+  "not a git repository",
+  "detached HEAD: no branch is checked out",
+  "'{0}' is a main branch; it uses the base warehouse resolution",
 ];

@@ -8,6 +8,7 @@ import { sortData, useSortable } from './sorting';
 import WideTable from './WideTable';
 import { clockText } from "./timeAgo";
 import Name from "./Name";
+import { $t } from "./words";
 
 const ROLES = ['admin', 'editor', 'viewer'];
 
@@ -56,7 +57,7 @@ function Reach({ policy }) {
 /** Where a column that was hidden in the simple view is seen all the same, and the way to change that. */
 function SimpleViewSays({ policy, onChange }) {
   const open = policy.people_see;
-  const roles = (policy.exempted_roles || []).join(', ') || 'nobody';
+  const roles = (policy.exempted_roles || []).join(', ');
   return (
     <div style={s.reach}>
       <div>Set in the simple view</div>
@@ -64,7 +65,7 @@ function SimpleViewSays({ policy, onChange }) {
         {open
           ? 'Hidden from the language model. People see it on the pages of the simple view: dashboards, answers and reports there. '
           : 'Hidden from the language model, and from everybody on the pages of the simple view. '}
-        Everywhere else only {roles} can see it.
+        {roles ? <>Everywhere else only {roles} can see it.</> : 'Nobody can see it anywhere else.'}
       </div>
       {onChange && (
         <button type="button" style={{ ...s.actionBtn, marginTop: 4 }} onClick={() => onChange(policy, !open)}>
@@ -627,7 +628,7 @@ export default function MaskingPanel({ showConfirm }) {
             {canManage && <button style={{ ...s.btnPrimary, marginTop: 12 }} onClick={handleOpenNew}>+ Add policy</button>}
           </div>
         ) : (
-          <WideTable style={s.table}>
+          <WideTable className="havn-lines" style={s.table}>
             <thead>
               <tr>
                 {canManage && <th style={{ ...s.th, width: 24 }}>
@@ -676,7 +677,7 @@ export default function MaskingPanel({ showConfirm }) {
                 }
                 return (
                   <tr key={p.id} style={s.row}>
-                    {canManage && <td style={s.td}>
+                    {canManage && <td className="havn-lines-tick" style={s.td}>
                       <input type="checkbox" aria-label={`Tick ${p.schema_name}.${p.table_name}.${p.column_name}`} disabled={formMode != null}
                              checked={ticked.includes(p.id)} onChange={() => setTicked(t => flipped(t, p.id))} />
                     </td>}
@@ -690,20 +691,20 @@ export default function MaskingPanel({ showConfirm }) {
                       {p.origin === 'simple_view' && <SimpleViewSays policy={p} onChange={canManage ? handlePeople : null} />}
                       <Reach policy={p} />
                     </td>
-                    <td style={s.td}>
+                    <td data-label={$t('Method')} style={s.td}>
                       <MethodBadge method={p.method} methods={methods} />
                     </td>
-                    <td style={s.td}>
+                    <td data-label={$t('Config')} data-empty={formatConfig(p.method, p.method_config) === '–' ? '' : undefined} style={s.td}>
                       <span style={{ fontSize: 12, color: 'var(--havn-text-secondary)' }}>
                         {formatConfig(p.method, p.method_config)}
                       </span>
                     </td>
-                    <td style={s.td}>
+                    <td data-label={$t('Exempt')} data-empty={!p.exempted_roles?.length && !p.exempted_users?.length ? '' : undefined} style={s.td}>
                       {(p.exempted_roles || []).map(r => <RoleBadge key={r} role={r} />)}
                       {(p.exempted_users || []).map(name => <RoleBadge key={`@${name}`} role={name} />)}
                       {!p.exempted_roles?.length && !p.exempted_users?.length && <span style={{ color: 'var(--havn-text-dim)', fontSize: 12 }}>{'–'}</span>}
                     </td>
-                    <td style={s.td}>
+                    <td data-label={$t('Created')} style={s.td}>
                       <span style={{ fontSize: 12, color: 'var(--havn-text-secondary)' }}>
                         {clockText(p.created_at) || '–'}
                         {p.created_by && <div>by <Name>{p.created_by}</Name></div>}

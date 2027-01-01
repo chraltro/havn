@@ -152,12 +152,25 @@
   .havn-doc pre, .havn-doc :not(.havn-table-scroll) > table { display: block; max-width: 100%; overflow-x: auto; }
   .havn-doc td, .havn-doc th { overflow-wrap: normal; }
   .havn-stack { flex-direction: column !important; }
+  /* A table whose buttons stay in view would hide the rest of its rows here: each row is lines under each other. */
+  .havn-lines, .havn-lines tbody, .havn-lines tr, .havn-lines td { display: block; }
+  .havn-lines thead, .havn-lines td[data-empty] { display: none !important; }
+  .havn-lines tr { position: relative; padding: 10px 12px; border-bottom: 1px solid var(--havn-border); }
+  .havn-lines td { position: static !important; padding: 3px 0 !important; max-width: none !important; border: 0 !important; text-align: left !important; overflow-wrap: anywhere; }
+  .havn-lines .havn-job-name { max-width: none !important; }
+  .havn-lines td[data-label] { display: flex; align-items: baseline; gap: 10px; }
+  .havn-lines td[data-label]::before { content: attr(data-label); flex: 0 0 84px; color: var(--havn-text-secondary); font-size: 12px; }
+  .havn-lines td > div { justify-content: flex-start !important; flex-wrap: wrap; min-width: 0 !important; }
+  .havn-lines .havn-lines-tick { position: absolute !important; top: 10px; right: 12px; }
+  .havn-lines .havn-lines-tick ~ td:nth-of-type(2) { padding-right: 36px !important; }
   .havn-stack > * { width: auto !important; min-width: 0 !important; flex: 0 0 auto !important; border-right: none !important; }
   .havn-stack-top { max-height: 40vh; }
+  .havn-run-box { align-items: flex-start !important; }
 
   /* A wide table scrolls inside its own box, with columns at a readable width. */
   .havn-table-scroll { overflow-x: auto; max-width: 100%; }
   .havn-table-scroll > table { width: max-content !important; min-width: 100%; }
+  .havn-table-scroll > .havn-lines { width: 100% !important; }
   .havn-table-scroll > table > * > tr > :is(td, th):not([colspan]) { max-width: 70vw; overflow-wrap: break-word; }
   /* The buttons stand still over the right side of the row, so the name folds in what is left. */
   .havn-job-name, .havn-job-name ~ div { max-width: 30vw; overflow-wrap: anywhere; }

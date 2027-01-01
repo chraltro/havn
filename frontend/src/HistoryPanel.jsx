@@ -37,7 +37,7 @@ function statusIcon(status) {
 
 /** Its job or stream, else what it touched ("gold.orders + 2 more"). */
 function runTitle(run) {
-  return run.name || run.target || runName(run);
+  return run.name || $said(run.target) || runName(run);
 }
 
 export default function HistoryPanel({ onOpenFile, onNavigate }) {

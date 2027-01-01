@@ -260,7 +260,7 @@ export default function Present({ id }: { id: string }) {
 
   const { period } = data;
   const own = !!data.usual_period && period.id !== data.usual_period;
-  const checked = [allChecked(data.tiles), samplesText(t, data.samples)].filter(Boolean).join(" ");
+  const checked = [allChecked(data.tiles), samplesText(t, data.samples)].filter((s): s is string => !!s).map((s, i, all) => (all.length > 1 && !/[.:!?]$/.test(s) ? `${s}.` : s)).join(" ");
   const seen = new Set(placed?.flatMap((s) => s.tiles.map((x) => x.tile.id)));
   const chosen = placed ? data.tiles.flatMap(({ id, title, filter }) => (!filter || seen.has(id) || !(filter.unseen || isSet(filter.value)) ? [] : [`${title}: ${filter.unseen ? say(locale, "hidden") : valueText(locale, filter.value)}`])) : [];
   const span = period.start && period.end ? spanText(locale, period.start, period.end) : null;

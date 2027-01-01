@@ -222,12 +222,19 @@ p.hv-note { margin: 6px 0 0; font-size: 0.78125rem; color: var(--hv-ink); }
 .hv-bar-name button::after { content: ""; position: absolute; z-index: 1; inset: 0; }
 .hv-bar-aside { font-variant-numeric: tabular-nums; text-align: right; color: var(--hv-ink); }
 .hv-bars-two ol { display: grid; grid-template-columns: minmax(min(7.5em, 34%), 1fr) auto minmax(min(6em, 28%), auto); }
-.hv-bars-several ol { grid-template-columns: minmax(min(7.5em, 34%), 1fr) auto repeat(var(--hv-asides), auto); }
+.hv-bars-several ol { grid-template-columns: minmax(20%, 1fr) auto repeat(var(--hv-asides), auto); }
 .hv-bars-several .hv-bars-heads .hv-bar-aside { max-width: 6.5em; overflow-wrap: break-word; hyphens: manual; }
 .hv-bars-two li { grid-column: 1 / -1; grid-template-columns: subgrid; }
 .hv-bars .hv-bars-heads { min-height: 0; padding: 0 0 2px; align-items: end; font-size: 0.8125rem; line-height: 1.25; }
 .hv-bars-heads span { max-width: 9em; margin-left: auto; color: var(--hv-ink); text-align: right; overflow-wrap: anywhere; hyphens: auto; }
 .hv-bars-heads .hv-bar-value { grid-column: 2; }
+@container (max-width: 519.98px) {
+  /* Several numbers leave a name no room beside them: it has a line of its own, and the bar is before the numbers. */
+  .hv-bars-several li:not(.hv-bars-heads) { row-gap: 0; align-items: center; }
+  .hv-bars-several .hv-bar-name { grid-column: 1 / -1; }
+  .hv-bars-several .hv-bar-value { grid-column: 2; }
+  .hv-bars.hv-bars-several .hv-bar-track { grid-column: 1; grid-row: 2; }
+}
 .hv-bars-two .hv-bar-value { text-align: right; }
 .hv-bars .hv-bars-of { margin: 0 0 6px; font-size: 0.84375rem; color: var(--hv-ink); }
 .hv-bar-value { font-variant-numeric: tabular-nums; }

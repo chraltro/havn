@@ -140,9 +140,10 @@ def _table(s: dict, every: dict, own: dict, noted: list[int]) -> dict:
     if len(kept) < len(every["rows"]):
         # The rest of an earlier period is not here to be added up.
         columns = [*columns[:len(table["columns"])], *({k: v for k, v in c.items() if k != "adds"} for c in columns[len(table["columns"]):])]
-    out = {**table, "columns": columns, "rows": [every["rows"][i] for i in kept]}
+    # "12 of 24" counts the lines that come when somebody asks for all of them.
+    out = {**table, "columns": columns, "rows": [every["rows"][i] for i in kept], "row_count": max(table["row_count"], len(kept))}
     if own["all_rows"] or len(first) == len(kept):
-        return {**out, "row_count": max(table["row_count"], len(kept))}
+        return out
     ends = s["table"].get("ends")
     if ends and first == cut(list(range(len(kept))), tuple(ends)):
         return {**out, "ends": ends}

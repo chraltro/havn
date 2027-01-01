@@ -159,6 +159,17 @@ function Tools({ tile, at, total, edits, editor, colours, arranged, pages, close
     const [page, wide] = [document.documentElement.clientWidth, PANEL + 16];
     setBeside(own.right + wide <= page ? own.right + 8 : own.left - wide >= 0 ? own.left - PANEL - 8 : page - wide);
   }, [sheet, slot, tile.id]);
+  // Whoever opened it has the keyboard on the button still. In a name somebody types, Escape is for the name.
+  const shut = useRef(close);
+  shut.current = close;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const at = e.target as HTMLElement;
+      if (e.key === "Escape" && !e.defaultPrevented && (panel.current?.contains(at) || !at.closest?.("input, textarea, select, [role=dialog], [role=menu]"))) shut.current();
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, []);
   useEffect(() => {
     if (beside !== null) return;
     if (sheet) document.querySelector(`[data-tile="${CSS.escape(tile.id)}"]`)?.scrollIntoView?.({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
@@ -172,7 +183,6 @@ function Tools({ tile, at, total, edits, editor, colours, arranged, pages, close
       data-panel={tile.id}
       aria-label={t("tile.look_named", { title })}
       onClick={(e) => e.stopPropagation()}
-      onKeyDown={(e) => e.key === "Escape" && close()}
     >
       <div className="sv-tile-acts">
         <Button small disabled={at === 0} data-move="-1" aria-label={t("tile.earlier_named", { title })} onClick={() => edits.move(tile.id, at - 1)}>

@@ -21,6 +21,12 @@ All notable changes to havn are documented in this file.
 - The lines of an income statement have no sorting number on the front page, and have English names on an English page.
 - An average in days has one decimal, and the numbers in a list have the same number of decimals.
 - Paying early is no longer shown in red.
+- A meeting report says how many rows come with "Show all", also where an earlier period has customers this one does not.
+- Escape closes what was opened to change a tile. Thousands and millions are offered only where there are amounts.
+- On a phone, the engineer view shows which column each masking rule is for, and everything about a job. The buttons
+  used to cover it.
+- The engineer view said in English, also on a Norwegian page, why a project cannot be deployed and how many models a run
+  had. A column nobody may see elsewhere was said to be seen by "nobody".
 
 ## [0.9.6] - 2027-01-01
 

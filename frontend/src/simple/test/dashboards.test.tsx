@@ -180,6 +180,27 @@ describe("changing a dashboard", () => {
     expect(screen.queryByRole("region", { name: `Tilpass ${a.title}` })).toBeNull();
   });
 
+  it("closes what was opened for a tile with Escape, with the keyboard on the button still, and not from a name", async () => {
+    const { user } = await editing();
+    const [a] = board().tiles;
+    await tools(user, a.title);
+    await user.click(screen.getAllByRole("textbox").find((i) => (i as HTMLInputElement).value === a.title)!);
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("region", { name: `Tilpass ${a.title}` })).toBeInTheDocument();
+    screen.getByRole("button", { name: `Tilpass ${a.title}` }).focus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("region", { name: `Tilpass ${a.title}` })).toBeNull();
+  });
+
+  it("offers thousands for amounts, and not for a number of days", async () => {
+    const d = board();
+    d.tiles[0] = { ...d.tiles[0], unit: "dager", table: null } as never;
+    d.tiles[1] = { ...d.tiles[1], unit: "kr" };
+    const { user } = await editing(d);
+    expect(within(await tools(user, d.tiles[0].title)).queryByText("Beløp")).toBeNull();
+    expect(within(await tools(user, d.tiles[1].title)).getByText("Beløp")).toBeInTheDocument();
+  });
+
   /** The tiles under each other, 100 high each, in the order their styles give them. */
   const underEachOther = () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("1000px"), addEventListener() {}, removeEventListener() {} }));

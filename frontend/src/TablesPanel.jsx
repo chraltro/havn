@@ -1,3 +1,4 @@
+import Name from "./Name";
 import { many } from "./plural";
 import { size, whole } from "./units";
 import React, { Suspense, useState, useEffect, useRef } from "react";
@@ -33,7 +34,7 @@ const COLS = [
   ["To", (c) => (c.last || "").slice(0, 10)],
   ["Updated", (c) => clockText(c.built_at)],
   ["Size", (c) => bytes(c.bytes), true],
-  ["Made by", (c) => c.made_by || ""],
+  ["Made by", (c) => <Name>{c.made_by || ""}</Name>, false, true],
 ];
 
 // The tables of a schema with how much is in each. The rows stand where they will stand before that is known.
@@ -56,8 +57,8 @@ function SchemaRows({ schema, tables, contents, name, phone }) {
         return (
           <tr key={t.name}>
             <td style={cell()}>{name(t)}</td>
-            {cols.map(([h, text, right]) => (
-              <td key={h} style={{ ...cell(right), fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{c && text(c)}</td>
+            {cols.map(([h, text, right, folds]) => (
+              <td key={h} style={{ ...cell(right), fontVariantNumeric: "tabular-nums", ...(folds ? { minWidth: 150 } : { whiteSpace: "nowrap" }) }}>{c ? text(c) : contents === null && right ? "…" : null}</td>
             ))}
           </tr>
         );
@@ -350,11 +351,11 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
                     transition: "border-color 0.12s ease",
                     textAlign: "left",
                     // One long name is not to move the columns of every table out of sight.
-                    maxWidth: phone ? undefined : 360,
+                    maxWidth: phone ? undefined : 280,
                     overflowWrap: phone ? "anywhere" : "break-word",
                   }} data-havn-lift
                 >
-                  {t.name}
+                  <Name>{t.name}</Name>
                 </button>
               )} />
           ))}

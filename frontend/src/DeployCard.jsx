@@ -2,6 +2,7 @@ import { many } from "./plural";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { api } from "./api";
 import { timeAgo } from "./timeAgo";
+import { $said } from "./words";
 
 /*
  * Deploy a git ref to an environment: pick the environment, see which models
@@ -159,7 +160,7 @@ export default function DeployCard({ refName, prId, showConfirm, onDeployed }) {
       </div>
 
       {deploy && !running && <div style={{ marginBottom: 10 }}><DeployResult d={deploy} /></div>}
-      {planError && <div style={planError.status < 500 ? s.dim : s.bad}>{planError.message}</div>}
+      {planError && <div style={planError.status < 500 ? s.dim : s.bad}>{$said(planError.message)}</div>}
       {!planError && !plan && <div style={s.dim}>Working out what would change…</div>}
       {plan && !running && (
         n === 0

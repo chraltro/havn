@@ -170,7 +170,7 @@ export default function HomePanel({
           </div>
         </div>
         {can("execute") && (
-          <div style={s.run}>
+          <div className="havn-run-box" style={s.run}>
             <button style={s.btnPrimary} onClick={onRunPipeline} disabled={running} aria-describedby="havn-run-says"
                     title={running ? "A run is already in progress" : undefined}>
               {running ? "Running…" : `▶ ${data.steps?.export ? runLabel(data.steps) : "Run pipeline"}`}
@@ -335,7 +335,7 @@ function Attention({ items, dismissed, onDismiss, total, onOpenFile, onQuery, on
                     <button style={s.btnSm} title="Open the tables as they were after the last good run before this"
                       onClick={() => onNavigate(`DAG:Rewind:${Date.parse(a.at)}`)}>Rewind</button>
                   )}
-                  {a.kind === "answer" && <a style={{ ...s.btnSm, textDecoration: "none" }} href={`/simple/a/${encodeURIComponent(a.subject)}`}>Open the answer</a>}
+                  {a.kind === "answer" && <a style={{ ...s.btnSm, textDecoration: "none", display: "inline-flex", alignItems: "center" }} href={`/simple/a/${encodeURIComponent(a.subject)}`}>Open the answer</a>}
                   {a.key && can("write") && (
                     <button style={s.btnSm} onClick={() => onDismiss(a, true)} aria-label={`Dismiss: ${$said(a.title)}`}
                       title="Put this away until it goes wrong again">Dismiss</button>

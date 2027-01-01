@@ -51,7 +51,7 @@ describe("TablesPanel overview", () => {
     contents = new Promise((_, no) => { fail = no; });
     render(<TablesPanel tables={TABLES} />);
     const row = () => screen.getByRole("button", { name: "orders" }).closest("tr");
-    expect(row()).toHaveTextContent(/^orders$/);
+    expect(row()).toHaveTextContent(/^orders…+$/);
     expect(screen.getAllByRole("columnheader", { name: "Rows" })).toHaveLength(2);
     await act(async () => fail(new Error("busy")));
     contents = [];

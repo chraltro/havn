@@ -3,6 +3,7 @@ import { useState } from "react";
 import { formatIn, onItsClock } from "./format";
 import { timeAgoSeconds } from "../timeAgo";
 import { s } from "./styles";
+import { $t } from "../words";
 import { afterWhich, describeCron, isIntervalSchedule, isValidSchedule, scheduleProblem } from "./cron";
 import { StatusBadge } from "./badges";
 import { TargetsBox, TimeZoneField, WhatRuns, WhoIsTold } from "./JobFormFields";
@@ -85,8 +86,8 @@ export function JobTableRow({ job, onOpenFile, onRun, onEdit, onClone, onDelete,
           </div>
         )}
       </td>
-      <td style={s.td}>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 4, minWidth: 190 }}>
+      <td data-label={$t("Targets")} data-empty={targets.length ? undefined : ""} style={s.td}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 4, minWidth: 150 }}>
           {targets.slice(0, 4).map((t) => (
             <code key={t} style={{ ...s.codeSm, overflowWrap: "anywhere" }}>{t}</code>
           ))}
@@ -97,7 +98,7 @@ export function JobTableRow({ job, onOpenFile, onRun, onEdit, onClone, onDelete,
           )}
         </div>
       </td>
-      <td style={s.td}>
+      <td data-label={$t("Schedules")} style={s.td}>
         {schedules.length === 0 ? (
           <span style={{ color: "var(--havn-text-dim)", fontSize: 11 }}>on-demand</span>
         ) : (
@@ -113,7 +114,7 @@ export function JobTableRow({ job, onOpenFile, onRun, onEdit, onClone, onDelete,
           </div>
         )}
       </td>
-      <td style={s.td}>
+      <td data-label={$t("Enabled")} data-empty={stream ? "" : undefined} style={s.td}>
         {!stream && <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer", fontSize: 12 }}>
           <input
             type="checkbox"
@@ -124,10 +125,10 @@ export function JobTableRow({ job, onOpenFile, onRun, onEdit, onClone, onDelete,
           {job.enabled ? "on" : "off"}
         </label>}
       </td>
-      <td style={s.td}>
+      <td data-label={$t("History")} data-empty={job.sparkline?.length ? undefined : ""} style={s.td}>
         <Sparkline runs={job.sparkline || []} />
       </td>
-      <td style={s.td}>
+      <td data-label={$t("Last run")} style={s.td}>
         {job.last_run ? (
           <div>
             <StatusBadge status={job.last_run.status} />
@@ -137,7 +138,7 @@ export function JobTableRow({ job, onOpenFile, onRun, onEdit, onClone, onDelete,
           </div>
         ) : <span style={{ color: "var(--havn-text-dim)", fontSize: 11 }}>never</span>}
       </td>
-      <td style={s.td}>
+      <td data-label={$t("Next run")} data-empty={job.next_run ? undefined : ""} style={s.td}>
         {job.next_run ? (
           <div>
             <div style={{ fontSize: 12, whiteSpace: "nowrap" }}>{formatIn(job.next_run)}</div>

@@ -1183,6 +1183,11 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 .sv-present-list .hv-bars-two li { padding-block: 4px; }
 .sv-present-list .hv-bars-two .hv-bar-track { grid-column: 1 / -1; grid-row: auto; height: 6px; }
 .sv-present-list .hv-bars-two .hv-bar-value { grid-column: 2; }
+@container (max-width: 519.98px) {
+  .sv-present .hv-bars.hv-bars-several ol { grid-template-columns: minmax(20%, 1fr) auto repeat(var(--hv-asides), auto); align-content: space-between; }
+  .sv-present .hv-bars.hv-bars-several .hv-bar-value { grid-column: 2; }
+  .sv-present .hv-bars.hv-bars-several li .hv-bar-track { grid-column: 1; grid-row: 2; height: 0.5em; }
+}
 .sv-present-list footer { justify-content: flex-start; height: auto; }
 
 /* ── Meeting reports ── */

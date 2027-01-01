@@ -291,7 +291,7 @@ export function PlanJobsTab({ onSwitchToResults, onOpenFile, showConfirm }) {
         // is not a scroll container, so the sticky header below still sticks
         // to the panel's scroller instead of to this box.
         <div style={{ border: "1px solid var(--havn-border)", borderRadius: 4, overflow: "clip" }}>
-          <WideTable style={s.table}>
+          <WideTable className="havn-lines" style={s.table}>
             <thead>
               <tr>
                 <th style={s.th}>Name / Tags</th>

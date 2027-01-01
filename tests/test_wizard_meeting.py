@@ -556,3 +556,14 @@ def test_a_section_has_every_row_and_says_how_many_come_first(shop):
     assert adding == ["revenue"] and sum(r[-1] for r in table["rows"]) == one(shop, "by", "month:2026-11")["value"]
     answer(project, "few", "revenue", dims=("customer",), spec={"filters": [{"dimension": "customer", "op": "in", "value": ["A", "B"]}]})
     assert "ends" not in one(shop, "few", "month:2026-11")["table"]
+
+
+def test_lines_only_an_earlier_period_has_are_counted_with_the_rest():
+    from havn.engine.wizard.meetings.report_layout import _table
+
+    columns = [{"name": "customer", "type": "VARCHAR"}, {"name": "revenue", "type": "DOUBLE"}]
+    rows = [[f"Kunde {i}", 100.0 - i] for i in range(20)]
+    gone = [["Borte", None, 500.0], ["Borte også", None, 400.0]]
+    every = {"columns": [*columns, {"name": "was_previous", "type": "DOUBLE"}], "rows": [[*r, 1.0] for r in rows] + gone, "at": [0, 1, 20, 21]}
+    table = _table({"table": {"columns": columns, "rows": rows, "row_count": 20, "truncated": False}}, every, {"all_rows": False}, [])
+    assert (table["row_count"], len(table["rows"]), table["at"]) == (22, 22, [0, 1, 20, 21])

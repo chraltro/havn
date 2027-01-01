@@ -6,6 +6,7 @@ import Waiting from "./Waiting";
 import { api } from "./api";
 import { btn } from "./buttonStyle";
 import { beforeAndAfter, keyProblem, sayChanged } from "./changedRows";
+import { $said } from "./words";
 
 /*
  * Data changes for the checked-out branch (branch warehouses).
@@ -99,7 +100,7 @@ export default function BranchDataChanges({ addOutput }) {
         <div style={st.title}>No branch warehouse</div>
         <div style={st.dim}>
           {status.branch ? <>On <span style={st.mono}>{status.branch}</span>: </> : null}
-          {status.reason}.
+          {$said(status.reason)}.
         </div>
         {!status.enabled && (
           <div style={{ ...st.dim, marginTop: 8 }}>

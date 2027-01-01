@@ -4,6 +4,7 @@ import { number } from "../../charts/format";
 import { Choose, Tick } from "../../charts/Held";
 import { oneEach, uses } from "../../charts/settings";
 import type { SavedConfig } from "../../charts/SavedChart";
+import { unsaid } from "../../charts/rounding";
 import { seenThrough, usualText } from "../../charts/style";
 import ColorField from "../../looks/ColorField";
 import SeeThrough from "../../looks/SeeThrough";
@@ -14,6 +15,9 @@ import { columnLabel, type StringId } from "../strings";
 import { HEIGHTS, WIDTHS, type Height, type Order, type Tile as TileData, type Width } from "../dashboards";
 import Link from "./Link";
 import HowMany from "../../charts/HowMany";
+
+/** Whether any of its numbers can be written in kroner or thousands. Days cannot. */
+const hasAmounts = (tile: TileData) => !!tile.chosen?.amounts || [tile, ...(tile.table?.columns ?? []).filter((c) => c.unit)].some((of) => unsaid(of.unit) === null);
 
 interface Props {
   tile: TileData;
@@ -292,7 +296,7 @@ export default function TileLook({ tile, colours = [], change, edits, editor, ti
           </Choose>
         </label>
       )}
-      {tile.source !== "sql" && tile.unit !== "%" && tile.form !== "text" && (
+      {tile.source !== "sql" && hasAmounts(tile) && tile.form !== "text" && (
         <label>
           <span className="sv-tile-look-of">{t("look.amounts")}</span>
           <Choose
