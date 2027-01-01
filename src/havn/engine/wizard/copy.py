@@ -292,6 +292,8 @@ COPY: dict[str, dict[str, str]] = {
         "en": "Decide visibility for every column.",
     },
     "identify.title": {"nb": "Finner kilden", "en": "Finding the source"},
+    "finding_tables.title": {"nb": "Finner tabellene", "en": "Finding the tables"},
+    "task.find_tables": {"nb": "Spør kilden hva den har", "en": "Asking the source what it has"},
     "task.identify": {"nb": "Ser hva du bruker", "en": "Looking up what you use"},
     "choose_source.demo_description": {
         "nb": "Et oppdiktet handelsfirma med kunder, fakturaer og hovedbok. Krever ingen innlogging.",

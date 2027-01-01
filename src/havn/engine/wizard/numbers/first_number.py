@@ -93,7 +93,7 @@ def shown(conn, project_dir: Path, user: dict, today: date, locale: str = "nb", 
             start, end = _month_before((older[1].replace(day=28) + timedelta(days=4)).replace(day=1))
         if got := read(table, day, start, end):
             return {"from": source, "start": start.isoformat(), "end": end.isoformat(), "value": got[0],
-                    "unit": money.symbol(project_currency(project_dir)), "yesterday": end == today,
+                    "unit": money.symbol(project_currency(project_dir)), "yesterday": source == "shop" and end == today,
                     "left": yesterday.left(conn, user, start, got[0], money.symbol(project_currency(project_dir)), locale) if source == "shop" and end - start == timedelta(days=1) else None,
                     "than_usual": yesterday.usual(days(table, day, end), start, money.symbol(project_currency(project_dir)), locale) if source == "shop" else None}
     return None

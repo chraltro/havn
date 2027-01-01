@@ -296,12 +296,23 @@ def _begin_tables(ctx: Ctx, name: str) -> str:
                          "replacing": True, "same_file": True, "mine": is_own_file(entry, ctx.user)})
         return "reading"
     go = _pick_source(ctx, str(entry.get("connector")), name)
-    if go.state != "credentials":
-        return go.state
+    return "finding_tables" if go.state == "credentials" else go.state
+
+
+def _finding_tables_step(ctx: Ctx) -> dict:
+    return make_step("finding_tables", "progress", ctx.t("finding_tables.title"), props={"tasks": []})
+
+
+def _finding_tables_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
+    """Ask the source what it has, with the login it was connected with."""
+    handle.task("find", "running")
+    name = ctx.data["connection"]
+    entry = connections(ctx.rt.project_dir)[name]
     config = {k: v for k, v in _saved_config(ctx.rt.project_dir, name, str(entry["connector"])).items() if k != "type"}
     values = _resolve(config, ctx.rt.project_dir)
     result = _login(ctx, values)
     found = _discover(ctx, values) if result.get("success") else []
+    handle.task("find", "done" if found else "failed")
     if not found:
         return "credentials"  # the stored login no longer works, so a new one is asked for
     config.pop("leave_out", None)
@@ -1058,7 +1069,7 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         raise WizardProblem(ctx.t("source_error.no_rows", source=_source_label(ctx)))
     came = {t["name"].lower() for t in loaded}
     ctx.data["empty"] = [t for t in ctx.data["sources"] if t.lower() not in came and t not in refused]
-    ctx.data["loaded"], ctx.data["test_server"] = loaded, _on_test_server(connector.name, ctx.data["config"])
+    ctx.data["loaded"], ctx.data["test_server"] = loaded, _on_test_server(connector.name, ctx.data.get("config"))
     if "leave_out" not in ctx.data:
         kept = _connections_raw(ctx).get("leave_out")
         ctx.data["leave_out"] = {str(t).lower(): list(c) for t, c in kept.items()} if isinstance(kept, dict) else {}
@@ -1664,6 +1675,8 @@ _STATES = {
                      tasks=lambda ctx: [("read", "task.read_file")], index=2),
     "choose_company": State("choose_company", _choose_company_step, _choose_company_handle, index=2),
     "other_company": State("other_company", _other_company_step, _other_company_handle, index=2),
+    "finding_tables": State("finding_tables", _finding_tables_step, job=_finding_tables_job,
+                            tasks=lambda ctx: [("find", "task.find_tables")], index=2),
     "choose_tables": State("choose_tables", _choose_tables_step, _choose_tables_handle, index=3),
     "choose_sheets": State("choose_sheets", spreadsheet.choose_sheets_step, spreadsheet.choose_sheets_handle, index=3),
     "preview": State("preview", spreadsheet.preview_step, spreadsheet.preview_handle, index=3),

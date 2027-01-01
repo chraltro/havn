@@ -16,7 +16,7 @@ const FIRST_STATES: Record<string, string[]> = {
   new_report: ["describe"],
   new_export: ["describe", "change"],
   remove_source: ["confirm"],
-  source_tables: ["choose_tables", "choose_sheets"],
+  source_tables: ["finding_tables", "choose_tables", "choose_sheets"],
 };
 
 export const isUnused = (s: Home["open_sessions"][number]) => !!FIRST_STATES[s.kind]?.includes(s.state);
