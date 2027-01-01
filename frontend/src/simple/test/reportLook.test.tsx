@@ -180,11 +180,14 @@ describe("the whole report", () => {
     await screen.findByRole("heading", { level: 1 });
     const added = () => [...document.querySelectorAll("style")].map((s) => s.textContent).find((s) => s?.includes("@bottom-left"));
     expect(added()).toBeUndefined();
-    vi.spyOn(document.head, "append").mockImplementationOnce((node: any) => {
-      expect(node.textContent).toContain('"Fjord AS. A \\22 b\\22  \\3c \\2f style\\3e , november 2026"');
+    const append = vi.spyOn(document.head, "append").mockImplementation(() => {});
+    // The heading can be there a moment before the page listens for a print.
+    await vi.waitFor(() => {
+      window.dispatchEvent(new Event("beforeprint"));
+      const last = append.mock.lastCall?.[0] as HTMLElement | undefined;
+      expect(last?.textContent).toContain('"Fjord AS. A \\22 b\\22  \\3c \\2f style\\3e , november 2026"');
     });
-    window.dispatchEvent(new Event("beforeprint"));
-    expect(document.head.append).toHaveBeenCalled();
+    append.mockRestore();
   });
 });
 
