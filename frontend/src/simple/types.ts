@@ -603,6 +603,8 @@ export interface Made {
 
 export interface Home {
   workspace: { name: string };
+  /** What whoever made the workspace called it, where they were asked. */
+  company?: string;
   can_connect: boolean;
   /** May upload files of their own, also without the right to connect systems. */
   can_upload?: boolean;

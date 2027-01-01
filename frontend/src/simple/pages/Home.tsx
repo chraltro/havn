@@ -277,6 +277,7 @@ export default function Home() {
   if (empty)
     return (
       <div className="sv-page sv-first">
+        {data.company && <p className="sv-first-of">{data.company}</p>}
         <Heading name={t(mayAdd ? "home.first" : "home.empty")} tab="havn" />
         <p className="sv-lead">{t(data.can_connect ? "home.first_text" : mayAdd ? "home.first_text_file" : "home.empty_text")}</p>
         {mayAdd && (

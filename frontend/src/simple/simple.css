@@ -260,6 +260,8 @@ h1 + .sv-lead, h1 + .sv-rows, h1 + form > .sv-lead, .sv-account { margin-top: va
 
 /* The part of the screen the browser's own bars leave free: on a phone 100vh is more than that. */
 .sv-first { display: flex; flex-direction: column; align-items: center; min-height: calc(100vh - 56px); min-height: calc(100dvh - 56px - env(safe-area-inset-top)); padding: 16vh var(--sv-side) var(--sv-6); padding-top: 16dvh; text-align: center; }
+.sv-first-of { margin-bottom: var(--sv-2); font-size: 1.125rem; font-weight: 500; overflow-wrap: anywhere; max-width: 100%; }
+.sv-gone { position: fixed; inset: 0; z-index: 30; display: grid; align-content: center; justify-items: center; padding: var(--sv-side); text-align: center; background: var(--havn-bg); }
 .sv-first .sv-lead { margin: var(--sv-4) auto var(--sv-8); }
 .sv-first .sv-error { margin-top: var(--sv-4); justify-content: center; }
 .sv-first .sv-foot { margin-top: auto; padding-top: var(--sv-8); }
