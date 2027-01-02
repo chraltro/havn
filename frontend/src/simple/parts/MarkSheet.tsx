@@ -8,6 +8,7 @@ import type { Table } from "../types";
 import Button from "./Button";
 import DataTable from "./DataTable";
 import Download from "./Download";
+import { useLocked } from "../useLocked";
 
 export interface MarkAt {
   tile: string;
@@ -32,11 +33,7 @@ export default function MarkSheet({ at, load, onClose }: { at: MarkAt; load: (at
       gone = true;
     };
   }, [at]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.add("sv-locked");
-    return () => root.classList.remove("sv-locked");
-  }, []);
+  useLocked();
   const said = t("drill.title", { value: at.name });
   return createPortal(
     <div className="sv sv-shade" onClick={(e) => e.target === e.currentTarget && onClose()}>

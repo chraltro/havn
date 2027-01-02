@@ -675,6 +675,15 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-found { max-width: 60ch; margin: 0 0 var(--sv-4); font-size: 1.0625rem; line-height: 1.45; }
 .sv-found-acts { position: sticky; bottom: calc(-1 * var(--sv-9)); z-index: 2; display: flex; gap: var(--sv-3); margin: var(--sv-6) calc(-1 * var(--sv-side)) calc(-1 * var(--sv-9)); padding: var(--sv-3) var(--sv-side) calc(var(--sv-3) + var(--edge-under, 0px)); border-top: 1px solid var(--havn-border); background: var(--havn-bg); }
 .sv-found-acts > * { flex: 0 1 220px; }
+.sv-statement > [data-marked] { margin: 0 calc(-1 * var(--sv-3)); padding-inline: var(--sv-3); background: color-mix(in srgb, var(--havn-yellow) 13%, transparent); }
+.sv-statement > [data-marked] > :first-child, .sv-statement > [data-marked] > .sv-amount { font-weight: 600; }
+.sv-statement > [data-marked] .sv-small { font-weight: 400; color: var(--havn-text); }
+.sv-statement .sv-amount:has(> .sv-below) { text-align: right; }
+.sv-statement .sv-amount > .sv-below { white-space: nowrap; }
+.sv-beside { margin-top: var(--sv-6); }
+.sv-beside .hb-months { --hb-h: 120px; --hb-p: var(--havn-yellow); margin-top: var(--sv-3); }
+.sv-beside .hb-bars:has([data-apart]) > :not([data-apart]) i { background: var(--havn-yellow); }
+.sv-beside .hb-bars > [data-on] .hb-room > b { font-weight: 600; }
 .sv-pair { width: 100%; max-width: 720px; margin-top: var(--sv-3); border-collapse: collapse; table-layout: fixed; }
 .sv-pair :is(th, td) { padding: var(--sv-3) var(--sv-3) var(--sv-3) 0; border-bottom: 1px solid var(--havn-border); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .sv-pair :is(th, td):last-child { padding-right: 0; }
@@ -686,6 +695,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-sheet .sv-pair ~ .sv-section, .sv-sheet .sv-found + div > .sv-section:first-child { margin-top: var(--sv-6); }
 .sv-pair-links { display: flex; flex-wrap: wrap; gap: var(--sv-2) var(--sv-4); margin-top: var(--sv-3); }
 .sv-facts { margin: 0 0 var(--sv-4); }
+.sv-sheet .sv-facts { grid-template-columns: 1fr; gap: 0; }
 .sv-facts > div { display: grid; grid-template-columns: 7em 1fr; gap: var(--sv-3); padding: var(--sv-1) 0; }
 .sv-facts dt { color: var(--sv-soft); }
 .sv-facts dd { margin: 0; overflow-wrap: anywhere; }
@@ -742,10 +752,12 @@ label.sv-option .sv-option-text { grid-column: 2; }
   /* A long name in the first column takes a second line before it pushes the other columns off the screen. */
   .sv-table td:first-child:not(.sv-num) { white-space: normal; min-width: 7em; padding-block: 6px; }
   .sv-table td.sv-words:not(:first-child) { min-width: 13em; }
-  .sv-table td:not(:first-child, .sv-num, .sv-one-line, .sv-words) { white-space: normal; min-width: 7.5em; padding-block: 6px; }
+  .sv-table td:not(:first-child, .sv-num, .sv-one-line, .sv-words) { white-space: normal; min-width: 11em; padding-block: 6px; }
   /* The number is what the table is read for, so it stays on screen when the rest scrolls. */
   .sv-by-name tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--sv-under); }
   .sv-table .sv-kept { position: sticky; right: 0; padding-left: var(--sv-2); background: var(--sv-under); }
+  /* What slides in under the number fades out, and is not cut in the middle of a letter. */
+  .sv-table .sv-kept::before { content: ""; position: absolute; inset: 0 100% 0 auto; width: 28px; background: linear-gradient(to right, transparent, var(--sv-under)); pointer-events: none; }
   .sv-bar-in { padding-top: 12px; padding-bottom: calc(12px + var(--edge-under, 0px)); }
   .sv-bar-left { flex-basis: 100%; }
   .sv .sv-more { position: static; }
@@ -1646,3 +1658,4 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 }
 .hv-note-new:first-child, .hv-notes p:has(> .hv-looks-btn:only-child) { margin-top: 8px; }
 .sv-field + p[role="status"] { margin-top: var(--sv-4); }
+.sv .sv-first-number .sv-inline > .sv-btn { flex: 0 0 auto; width: auto; }

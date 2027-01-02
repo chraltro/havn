@@ -17,6 +17,7 @@ import type {
   DrillParams,
   ExportList,
   FoundVouchers,
+  HeldAgainst,
   ExportPage,
   ExportPreview,
   Home,
@@ -160,6 +161,10 @@ export const simple = {
 
   vouchers: (by: string, value: string, locale: Locale) =>
     request<FoundVouchers>(`/simple/vouchers?${new URLSearchParams({ by, value, locale })}`, { accept: [403] }),
+
+  /** What something that was flagged is odd beside: the other months of the account, or what else the supplier or the customer has. */
+  beside: (flags: string[], voucher: string | undefined, locale: Locale) =>
+    request<HeldAgainst>(`/simple/vouchers/beside?${new URLSearchParams([...flags.slice(0, 50).map((f) => ["flag", f]), ...(voucher ? [["voucher", voucher]] : []), ["locale", locale]])}`, { accept: [403] }),
 
   /** What came in from a source: rows, dates, vouchers and sums, table by table. */
   contents: (name: string, locale: Locale) => request<{ tables: TableContents[] }>(`/simple/sources/${encodeURIComponent(name)}/contents?locale=${locale}`),

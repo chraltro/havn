@@ -118,6 +118,8 @@ class SourceDef:
     currency: str | None = None
     #: How its books lead to a voucher (:mod:`.numbers.vouchers`): the table of ``postings``, SQL for the ``voucher``
     #: and the ``invoice`` as they are written in the shared shape, the voucher's ``id`` and the ``address`` that opens it.
+    #: And for what one is held against (:mod:`.numbers.held_against`): the ``supplier``, the ``customer``, the number
+    #: of the ``bill`` and the ``vat``.
     vouchers: dict = field(default_factory=dict)
     #: Its rows are invented, for trying havn out.
     sample: bool = False

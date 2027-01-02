@@ -33,6 +33,7 @@ import { answerKey, homeKey, seen } from "../seen";
 import { useYesterday } from "../useYesterday";
 import { useBoards } from "../boards/context";
 import JudgeField from "../boards/JudgeField";
+import Outline from "../boards/Outline";
 import Dashboard from "./Dashboard";
 import { useAsking } from "./useAsking";
 import { useLoad } from "./useLoad";
@@ -53,6 +54,8 @@ const NONE: Tile[] = [];
 
 /** Answers that are listed for somebody who cannot ask. */
 const NEWEST = 6;
+/** Ready questions under the one number there is. */
+const READY = 4;
 /** Answers that are held against what the reader saw last. */
 const MOVED = 8;
 /** Answers that are read before anybody opens them, after the page itself is done. */
@@ -448,7 +451,7 @@ export default function Home() {
       <div className="sv-page sv-home hb-page">
         {!boards.front && <Heading name={t("nav.home")} tab="havn" hidden />}
         <div className="hb-pad hb-says">
-          {bare && canAsk ? question : waiting && <Waits onTakeBack={takeBack} />}
+          {bare && canAsk && !data.first_number ? question : waiting && <Waits onTakeBack={takeBack} />}
           {says}
           {review}
         </div>
@@ -459,14 +462,27 @@ export default function Home() {
         ) : drawn ? (
           after
         ) : (
-          <div className="hb-pad">
-            <Waiting label={t("state.loading")} lines={6} />
-          </div>
+          <Outline />
         )}
         {bar}
         <div className="hb-pad hb-last">
           {nothing}
           {left}
+          {/* The number comes first, and the field to ask in is in the bar. What can be asked is said here. */}
+          {bare && canAsk && !!data.first_number && ready.length > 0 && (
+            <section className="hb-ready">
+              <h2>{t("ask.or_this")}</h2>
+              <ul className="sv-ask-ready">
+                {ready.slice(0, READY).map((r) => (
+                  <li key={r.id}>
+                    <button type="button" className="sv-textlink" disabled={starting || !!waiting} onClick={() => ask({ ask: r.ask ? { text: r.ask } : { ready: r.id } })}>
+                      {r.text}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <SourcesAmiss sources={data.sources} />
           {data.sources.length > 0 && <SourcesLine sources={data.sources} />}
         </div>

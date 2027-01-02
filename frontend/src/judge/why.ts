@@ -8,7 +8,9 @@ import { wordsOf, type Shown } from "./cells";
 export interface Finding {
   title: string;
   why: string[];
-  /** The vouchers it is about. */
+  /** The ids of its rows, the one with the largest amount first. What it is odd beside is found by them. */
+  flags: string[];
+  /** The vouchers it is about. None when what is odd is that there is none. */
   numbers: string[];
   /** Starts an answer about it, where the reader may give one. */
   judge?: (answer: "fine" | "wrong") => void;
@@ -21,6 +23,9 @@ export const numbersOf = (rows: JudgeRow[], columns: Column[]): string[] => {
   const at = columns.findIndex((c) => c.name.toLowerCase() === "voucher_numbers");
   return at < 0 ? [] : [...new Set(rows.flatMap((r) => (r.cells[at] ? String(r.cells[at]).split(", ") : [])))];
 };
+
+/** What lasts is written off over years from this amount, which is the tax office's limit and the one in the model. */
+const ASSET_FROM = 30_000;
 
 /**
  * Why havn's own list has a row, in a sentence. It says what the rule in the model found (gold.odd_postings in the
@@ -36,7 +41,7 @@ export function whyOf(locale: Locale, row: JudgeRow, columns: Column[], shown: S
   const [a = "", b = ""] = numbersOf([row], columns);
   const about = shown.find((c) => c.name.toLowerCase() === "about");
   const sum = Math.abs(Number(value("amount")));
-  const said = tr(locale, id as StringId, { a, b, amount: money(sum), month: monthIn(locale, value("day")), about: about ? wordsOf(locale, value("about"), about) : "" });
+  const said = tr(locale, id as StringId, { a, b, amount: money(sum), limit: money(ASSET_FROM), month: monthIn(locale, value("day")), about: about ? wordsOf(locale, value("about"), about) : "" });
   if (id !== "judge.because.far_above_normal") return said;
   const largest = a ? ` ${tr(locale, "judge.largest", { a })}` : "";
   if (!alone || value("case_amount") == null) return said + largest;

@@ -12,6 +12,9 @@ import Deleting from "../parts/Deleting";
 import AnswerTitle from "../parts/AnswerTitle";
 import { useWriting } from "../parts/Explanation";
 import FollowUp from "../parts/FollowUp";
+import { useBoards } from "../boards/context";
+import Sheet from "../boards/Sheet";
+import { useNarrow } from "../motion";
 import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
 import Morning from "../parts/Morning";
@@ -113,6 +116,16 @@ export default function Answer({ slug }: { slug: string }) {
     window.history.replaceState(window.history.state, "", window.location.pathname + (to ? `?time=${to}` : ""));
   };
   const [fill, setFill] = useState<{ text: string } | null>(null);
+  // On a phone the question about the answer is in the bar at the bottom, where it is on every page, and not in a second box over it.
+  const boards = useBoards();
+  const setAbout = boards?.setAbout;
+  const narrow = useNarrow();
+  const inBar = !!setAbout && narrow && !!own?.can.ask && !(own.shut && !revealed);
+  useEffect(() => {
+    if (!inBar) return;
+    setAbout({ label: t("follow.title"), ask: () => setAsksAtTop(true) });
+    return () => setAbout(null);
+  }, [inBar, setAbout, t]);
   const running = !!data?.refresh.running;
   const runFailed = !!data?.refresh.failed;
 
@@ -305,7 +318,7 @@ export default function Answer({ slug }: { slug: string }) {
         children={
           <>
             {!shut && can.share && ShowSomebody && !asking && !mailing && <ShowSomebody as="link" kind="answer" about={slug} title={answer.title} time={time} disabled={off} say={setNote} />}
-            {can.ask && !shut && !asksAtTop && (
+            {can.ask && !shut && !asksAtTop && !inBar && (
               <button type="button" className="sv-textlink sv-small sv-noprint" onClick={() => setAsksAtTop(true)}>
                 {t("follow.ask")}
               </button>
@@ -315,7 +328,16 @@ export default function Answer({ slug }: { slug: string }) {
         button={deleteLink}
         items={[...(shut ? [] : [can.rename && !!data.headline && !data.headline.impossible && { label: t("explain.edit"), onPick: () => setWording(true) }, can.share && ShowSomebody && { label: t("show.with"), onPick: () => navigate(`/simple/share?answer=${encodeURIComponent(slug)}${time ? `&time=${time}` : ""}`) }, can.mail && { label: t("morning.ask"), onPick: () => setMailing(true) }, can.share && can.rename && { label: t("dash.add_here"), off, onPick: () => (setNote(null), setPlacing(true)) }]), { label: t(data.front ? "dash.off_front" : "dash.front"), off, onPick: () => void toFront(!data.front) }, !shut && { label: t("report.print"), onPick: () => window.print() }, can.refresh && { label: t("answer.refresh"), off, onPick: refresh }, !shut && { label: t("answer.check"), off, onPick: () => void check().then((at) => setCheckedAt(at ?? null)) }, can.delete && !off && { label: t("answer.delete"), danger: true, onPick: () => setAsking(true) }]}
       />
-      {asksAtTop && can.ask && !shut && followUp}
+      {asksAtTop &&
+        can.ask &&
+        !shut &&
+        (inBar ? (
+          <Sheet kind="ask" title={t("follow.title")} onClose={() => setAsksAtTop(false)}>
+            {followUp}
+          </Sheet>
+        ) : (
+          followUp
+        ))}
       {reply && <Reply to={reply} change={can.ask ? () => again("new_question", { answer: slug, ask: { text: reply.asked } }) : undefined} ask={can.ask ? () => again("new_question", { answer: slug, look: true, ask: { text: reply.asked } }) : undefined} disabled={starting} />}
       {shut ? (
         <>
@@ -352,7 +374,7 @@ export default function Answer({ slug }: { slug: string }) {
               <p className="sv-small">
                 {data.alike.text}{" "}
                 {together && (
-                  <button type="button" className="sv-textlink" onClick={() => setFill({ text: together.ask })}>
+                  <button type="button" className="sv-textlink" onClick={() => (setFill({ text: together.ask }), inBar && setAsksAtTop(true))}>
                     {t("answer.together")}
                   </button>
                 )}
@@ -404,7 +426,7 @@ export default function Answer({ slug }: { slug: string }) {
       <div className="sv-noprint sv-moved">
         <Moved answers={[slug]} updates={updates} />
       </div>
-      {can.ask && !shut && !asksAtTop && followUp}
+      {can.ask && !shut && !asksAtTop && !inBar && followUp}
       {asking ? (
         <ActionBar note={note ?? undefined} left={
             <Deleting

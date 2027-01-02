@@ -50,6 +50,8 @@ describe("matchRoute", () => {
     window.history.replaceState(null, "", "/simple/d/1");
     Object.defineProperty(window, "scrollY", { value: 700, configurable: true });
     act(() => navigate("/simple/a/x"));
+    expect(scrolled.mock.calls).toEqual([[0, 0]]);
+    scrolled.mockClear();
     Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
     tall(window.innerHeight);
     act(() => {

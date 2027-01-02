@@ -769,7 +769,7 @@ describe("result", () => {
     step.props.answer.assumptions = ["Kreditnotaer er trukket fra."];
     const { user } = open(step);
     const caveat = screen.getByText("Dette er driftsmarginen.");
-    const checks = button(/kontroller? stemmer/i);
+    const checks = button(/kontroll\w* stemmer/i);
     expect(caveat.compareDocumentPosition(checks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByText("Kreditnotaer er trukket fra.")).toBeNull();
     await user.click(button("Slik er det regnet ut"));

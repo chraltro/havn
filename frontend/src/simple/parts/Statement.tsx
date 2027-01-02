@@ -20,7 +20,7 @@ export function told(table: Drill): { who: number; day: number; mark: number; su
 }
 
 /** The rows as a bank shows them on a phone: who, the date under it, and the amount at the right. */
-export default function Statement({ table, places, onMore, by: named, also = [], opens }: {
+export default function Statement({ table, places, onMore, by: named, also = [], marked, opens }: {
   table: Drill;
   places?: number;
   onMore?: () => Promise<void>;
@@ -28,6 +28,8 @@ export default function Statement({ table, places, onMore, by: named, also = [],
   by?: string;
   /** Columns that tell two rows apart which are otherwise alike, said under the name as well. */
   also?: string[];
+  /** What is said of a row that stands out from the others, and null for the rest. */
+  marked?: (row: any[]) => string | null;
   /** What a press on a row does, and null for one that opens nothing. */
   opens?: (row: any[]) => (() => void) | null;
 }) {
@@ -58,8 +60,9 @@ export default function Statement({ table, places, onMore, by: named, also = [],
           const [name, ...under] = [by.who < 0 ? "" : numbered(locale, say(row, by.who), table.columns[by.who]), say(row, by.day), by.mark < 0 ? "" : numbered(locale, say(row, by.mark), table.columns[by.mark])].filter(Boolean);
           under.push(...besides.map((i) => say(row, i)).filter(Boolean));
           const open = opens?.(row);
+          const note = marked?.(row);
           return (
-            <li key={n} data-opens={open ? "" : undefined} onClick={open ?? undefined}>
+            <li key={n} data-marked={note ? "" : undefined} data-opens={open ? "" : undefined} onClick={open ?? undefined}>
               <span>
                 {open ? (
                   <button type="button" className="sv-textlink">
@@ -69,6 +72,7 @@ export default function Statement({ table, places, onMore, by: named, also = [],
                   name
                 )}
                 {under.length > 0 && <span className="sv-small sv-below">{under.join(", ")}</span>}
+                {note && <span className="sv-small sv-below">{note}</span>}
               </span>
               <span className="sv-amount">{withUnit(locale, cell(locale, row[by.sum], table.columns[by.sum], places), table.columns[by.sum].unit)}</span>
             </li>

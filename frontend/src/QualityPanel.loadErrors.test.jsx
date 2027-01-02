@@ -12,7 +12,7 @@ const api = {
   getSentinelSources: () => Promise.resolve([]),
   getWatchedNumbers: () => Promise.reject(new Error("down")),
 };
-vi.mock("./api", () => ({ api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }) }));
+vi.mock("./api", () => ({ onWrite: new Set(), api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }) }));
 vi.mock("./PipelineContext", () => ({ usePipeline: () => ({ addOutput: vi.fn(), runContracts: vi.fn() }) }));
 
 const { default: QualityPanel } = await import("./QualityPanel");

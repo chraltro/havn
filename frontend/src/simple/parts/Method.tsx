@@ -69,7 +69,7 @@ export default function Method({ of, children }: { of: MethodOf; children?: Reac
       {/* One step is the whole method, and the summary is there for an answer without any. */}
       {of.steps?.length === 1 ? <p>{of.steps[0]}</p> : !of.steps?.length && of.summary && <p>{of.summary}</p>}
       {(of.steps?.length ?? 0) > 1 && <Lines title={t("plan.steps")} lines={of.steps} numbered />}
-      {of.sql && <pre className="sv-code" aria-label="SQL" tabIndex={0}>{of.sql}</pre>}
+      {of.sql && /^count\(\*\)$/i.test(of.sql.trim()) ? <p>{t("plan.counts_rows")}</p> : of.sql && <pre className="sv-code" aria-label="SQL" tabIndex={0}>{of.sql}</pre>}
       <Lines title={t("answer.assumptions")} lines={of.assumptions} />
       <Lines title={t("plan.choices")} lines={of.choices} />
       <Lines title={t("answer.put_right")} lines={of.put_right} />

@@ -676,7 +676,8 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
             if by != metric:
                 # Its own name and unit, for the sentence that says which number they are in order of.
                 out["top"].update(called=column_labels(answer, locale).get(by.lower()), unit=money.units(answer, metrics, locale, currency).get(by))
-            if out["value"] is not None and pictures.asks_which(answer):
+            # Rows that say nothing there are no answer to which one it is.
+            if out["value"] is not None and pictures.asks_which(answer) and best[label_at] not in (None, ""):
                 out["lead"] = {k: out["top"][k] for k in ("label", "value")}
     return out
 

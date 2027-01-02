@@ -7,6 +7,7 @@ import type { CashWeek, MatchRows } from "../sourceTypes";
 import { dateText } from "../format";
 import type { Drill, Locale } from "../types";
 import { useBackCloses } from "../useBackCloses";
+import { useLocked } from "../useLocked";
 import Button from "./Button";
 import DataTable from "./DataTable";
 import Statement from "./Statement";
@@ -49,6 +50,7 @@ export default function WeekSheet({ of, name, say, onClose }: Props) {
   const { t } = useCopy();
   const title = useId();
   useBackCloses(true, onClose);
+  useLocked();
   return createPortal(
     <div className="sv sv-shade" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <FocusTrap className="sv-sheet" labelledBy={title} onEscape={onClose}>

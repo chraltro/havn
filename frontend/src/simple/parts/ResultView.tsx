@@ -228,12 +228,8 @@ export default function ResultView({ title, company, headline, explained, caveat
               ))}
             </Choose>
           </Saving.Provider>
+          <span className="sv-small" role="status">{shownAs.saved && !shownAs.busy && t("answer.form_saved")}</span>
         </label>
-      )}
-      {shownAs?.saved && (
-        <p className="sv-small sv-hint" role="status">
-          {t("answer.form_saved")}
-        </p>
       )}
       {(shownAs?.form === "pie" || shownAs?.form === "donut") && headline?.picture && headline.picture.form !== "pie" && !headline.impossible && (
         <p className="sv-small sv-hint">{t("tile.no_pie")}</p>

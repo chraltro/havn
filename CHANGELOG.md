@@ -13,11 +13,17 @@ All notable changes to havn are documented in this file.
 - While a question is being worked out, the page says what is written right now: "Writing silver.customer", "Writing the
   check “Invoiced excluding VAT”". It needs Claude Code as the provider; the others answer all at once.
 
+- "See why" on each thing to go through. It opens with the reason, what the posting is odd beside, and the line in the
+  voucher that it is about: the other months of the account as bars, the supplier's other bills, or the customer's
+  invoices and payments with what was owed after each. Two vouchers that look the same are set side by side.
+
 ### Changed
+- Simple view on a phone: the menu is one list with what is seldom used behind "More in havn", the page under a menu or a
+  sheet stands still, what is pressed shows it at once, and a page that is opened no longer goes empty first.
 - Simple view: a new look for the dashboards. They stand side by side, full width, and are swiped between on a phone;
   the question and the menu are always at hand. A number over time has its numbers on the bars, and a press on a field
-  lets it grow to the whole window, where each bar can be picked and the rows behind it opened. "Change to the look from
-  before" in the menu brings the old one back, and the new one again.
+  lets it grow to the whole window, where each bar can be picked and the rows behind it opened. "Previous look" in the
+  menu brings the old one back, and the new one again.
 - Simple view: a dashboard that has been worked out is shown at once the next time it is opened. Each visit to the front
   page used to throw away what was kept.
 - Both views are calmer. Each page shows its main thing, and the rest is one press behind it.

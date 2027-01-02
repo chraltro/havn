@@ -153,6 +153,8 @@ describe("the boards", () => {
     await waitFor(() => expect(fields()).toBeGreaterThan(0));
     await user.click(await button("Meny"));
     const menu = within(await screen.findByRole("dialog", { name: "Meny" }));
+    // What is seldom used is behind one line, and that says what is there.
+    await user.click(menu.getByRole("button", { name: /Mer i havn/ }));
     const to = menu.getAllByRole("link").map((x) => x.getAttribute("href"));
     for (const page of ["", "/d", `/d/${OTHER}`, "/answers", "/reports", "/notes", "/rules", "/sources", "/settings", "/figure", "/matching", "/cash", "/exports"]) expect(to).toContain(`/simple${page}`);
     await user.keyboard("{Escape}");
@@ -178,7 +180,7 @@ describe("the boards", () => {
   it("gives the look from before back with one press, and the new one again", async () => {
     const { user } = await visit("/simple");
     await user.click(await button("Meny"));
-    await user.click(await screen.findByRole("button", { name: "Bytt til forrige utseende" }));
+    await user.click(await screen.findByRole("button", { name: "Forrige utseende" }));
     await waitFor(() => expect(document.querySelector(".hb")).toBeNull());
     expect(localStorage.getItem("havn_simple_shape")).toBe("before");
     await user.click(await screen.findByRole("button", { name: "Meny" }));

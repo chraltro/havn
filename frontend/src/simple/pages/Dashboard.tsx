@@ -4,6 +4,7 @@ import { simple, StatusError } from "../api";
 import { useOthers, writing } from "./useOthers";
 import { dashboardPath } from "../../navigation";
 import { useBoards, usePanel } from "../boards/context";
+import Outline from "../boards/Outline";
 import { asChosen, filtersInAddress, withFilters } from "../../filterAddress";
 import { useCopy, useEngineerLink } from "../context";
 import {
@@ -399,7 +400,7 @@ export default function Dashboard({ id, onTiles, children }: Props) {
   if (!data)
     return (
       <>
-        <LoadState failure={failure} retry={reload} />
+        {panel && !failure ? <Outline /> : <LoadState failure={failure} retry={reload} />}
         {failure && children}
       </>
     );

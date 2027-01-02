@@ -109,7 +109,7 @@ describe("the list of checks", () => {
   it("does not say that all is well without a word of the rows that found no match", () => {
     const link = { id: "link_1", label: "Kobling", status: "pass" as const, missing: 3 };
     const sales = { id: "a", label: "Salg", status: "pass" as const };
-    expect(checksSummary("nb", [sales, link], [])).toBe("Alle 2 kontroller stemmer. 3 rader står igjen uten det de hører til.");
+    expect(checksSummary("nb", [sales, link], [])).toBe("Begge kontrollene stemmer. 3 rader står igjen uten det de hører til.");
     expect(checksSummary("nb", [sales, link, { ...sales, status: "warn" }], [])).toBe("2 kontroller stemmer, 1 kontroll har en merknad, 3 rader står igjen uten det de hører til.");
     expect(checksSummary("nb", [sales], [])).toBe("Kontrollen stemmer.");
   });

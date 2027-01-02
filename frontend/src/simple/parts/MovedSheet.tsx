@@ -8,6 +8,7 @@ import { amount, whole, withUnit } from "../format";
 import { useNarrow } from "../motion";
 import type { Drill, MovedBy } from "../types";
 import { useBackCloses } from "../useBackCloses";
+import { useLocked } from "../useLocked";
 import Button from "./Button";
 import DataTable from "./DataTable";
 import Disclosure from "./Disclosure";
@@ -85,6 +86,7 @@ export default function MovedSheet({ report, since, until, parts, onClose }: Pro
     };
   }, [load, why]);
   useBackCloses(true, onClose);
+  useLocked();
   const moved = got ? parts.filter((p) => got[p.slug]) : [];
   return createPortal(
     <div className="sv sv-shade sv-shade-page" onClick={(e) => e.target === e.currentTarget && onClose()}>

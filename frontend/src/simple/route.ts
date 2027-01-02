@@ -133,10 +133,14 @@ export const readAhead = (path: string) => read?.(path);
 /** Show the page the address bar names, once there is something to show on it. */
 function change(from: string, { top = false, then }: { top?: boolean; then?: () => void } = {}) {
   const mine = ++going;
-  const show = () => {
+  const show = (late = false) => {
     if (mine !== going) return;
     held = null;
-    delete document.documentElement.dataset.going;
+    const { dataset } = document.documentElement;
+    delete dataset.going;
+    // It has been waited for already: the outline is there at once, and not an empty page first.
+    if (late) dataset.waited = "";
+    else delete dataset.waited;
     // While the page that is left still has somewhere to scroll: afterwards the phone takes no notice of it.
     if (top) window.scrollTo?.(0, 0);
     listeners.forEach((f) => f());
@@ -146,7 +150,7 @@ function change(from: string, { top = false, then }: { top?: boolean; then?: () 
   if (!reading) return show();
   held = from;
   document.documentElement.dataset.going = "";
-  Promise.race([reading, new Promise((r) => setTimeout(r, HOLD_MS))]).then(show, show);
+  Promise.race([reading.then(() => false), new Promise<boolean>((r) => setTimeout(() => r(true), HOLD_MS))]).then(show, () => show());
 }
 const showing = () => held ?? here();
 
@@ -176,6 +180,8 @@ if (typeof window !== "undefined")
 export function navigate(path: string, { replace = false, top = false, state = null }: { replace?: boolean; top?: boolean; state?: unknown } = {}) {
   const from = showing();
   left.set(from, window.scrollY);
+  // Another page is read from its top, however it was come to.
+  top ||= !replace && path.split("?")[0] !== window.location.pathname;
   if (replace) window.history.replaceState(state, "", path);
   else window.history.pushState(state, "", path);
   at = here();

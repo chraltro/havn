@@ -1,4 +1,4 @@
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import FocusTrap from "../../FocusTrap";
 import { useCopy } from "../context";
@@ -7,6 +7,7 @@ import { useBackCloses } from "../useBackCloses";
 import { FieldContext, type Picked } from "./context";
 import { useKeys } from "./useKeys";
 import { usePullDown } from "./usePullDown";
+import { useLocked } from "../useLocked";
 
 const GROW_MS = 320;
 const SHRINK_MS = 240;
@@ -79,11 +80,7 @@ export default function Grown({ from, title, onClose, children, foot, handle }: 
   now.current = close;
   useBackCloses(!leaving, () => now.current());
 
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.add("sv-locked");
-    return () => root.classList.remove("sv-locked");
-  }, []);
+  useLocked();
 
   usePullDown(roll, box, (by) => {
     pulled.current = by;

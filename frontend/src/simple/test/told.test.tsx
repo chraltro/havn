@@ -96,6 +96,10 @@ describe("how it is worked out", () => {
     expect(screen.queryByRole("list")).toBeNull();
     expect(container).toHaveTextContent("Teller stoppene per heis.");
     expect(container).not.toHaveTextContent("Teller stopp per heis.");
-    expect(screen.getByLabelText("SQL")).toHaveTextContent("COUNT(*)");
+    // A count of the rows is a sentence, and anything more than that is written out.
+    expect(container).toHaveTextContent("Hver rad teller som én.");
+    expect(screen.queryByLabelText("SQL")).toBeNull();
+    show(<Method of={{ sql: "SUM(stops)" } as never} />);
+    expect(screen.getByLabelText("SQL")).toHaveTextContent("SUM(stops)");
   });
 });

@@ -108,7 +108,7 @@ describe("rows are gone through", () => {
     expect(screen.getByText(/In all, 90.51\d.kr may be wrong\./)).toBeTruthy();
     expect(screen.queryByText("wages")).toBeNull();
     const wages = screen.getByRole("button", { name: "Show the 2 findings" }).closest("tbody")!;
-    expect([...wages.querySelectorAll("[data-label]")].map((d) => d.textContent)).toEqual(["Cost missing", "1 Sept 2025", "5000 Wages", "90,000", ""]);
+    expect([...wages.querySelectorAll("[data-label]")].map((d) => d.textContent)).toEqual(["Cost missing", "1 Sept 2025", "5000 WagesNothing is booked on 5000 Wages in June 2025. It is usually around 90,000\u00a0kr. See why", "90,000", ""]);
     await user.click(screen.getByRole("button", { name: "Show the 2 findings" }));
     expect([...wages.querySelectorAll("[data-day]")].map((d) => d.textContent)).toEqual(["1 Sept 2025", "1 Jun 2025", "1 Sept 2025"]);
     // One answer for the case, and not one for each row in it.
@@ -116,8 +116,10 @@ describe("rows are gone through", () => {
     await user.click(within(wages).getByRole("button", { name: "Needs fixing" }));
     await user.click(within(wages).getByRole("button", { name: "Save" }));
     expect(sent()[0][2]).toEqual({ flags: ["a", "c"], answer: "wrong", reason: "" });
-    await user.click(screen.getByRole("button", { name: "14-2025" }));
-    expect(onVoucher).toHaveBeenCalledWith("14-2025");
+    await user.click(screen.getAllByRole("button", { name: "14-2025" })[0]);
+    const finding = onVoucher.mock.calls[0][1];
+    expect(onVoucher).toHaveBeenCalledWith("14-2025", finding);
+    expect(finding).toMatchObject({ title: "Same bill twice", flags: ["d"], numbers: ["13-2025", "14-2025"], why: ["13-2025 and 14-2025 look like the same bill. Check whether it was entered twice."] });
   });
 
   it("what is put right says so, and what still stands there waits again", async () => {

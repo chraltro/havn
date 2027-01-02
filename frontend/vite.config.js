@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import words from "./i18n/wrap.js";
+import hoverOnly from "./hoverOnly.js";
 import { cpSync, createReadStream, existsSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,6 +47,7 @@ function monacoCopy() {
 
 export default defineConfig({
   plugins: [words(), react(), monacoServe(), monacoCopy()],
+  css: { postcss: { plugins: [hoverOnly()] } },
   build: {
     chunkSizeWarningLimit: 1500,
     rollupOptions: {

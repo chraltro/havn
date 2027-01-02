@@ -5,6 +5,7 @@
  */
 import { api } from "../api";
 import { together } from "../parts";
+import { judgements, LISTS, rowsKey } from "../judge/api";
 import { simple } from "./api";
 import { chosenPeriod, dashboardKey, dashboards, lastFront, listKey } from "./dashboards";
 import { simpleConfig } from "./entry";
@@ -52,6 +53,16 @@ export function readsOf(route: Route, locale: Locale): Read[] {
       return [page("exports", () => simple.exports())];
     case "export":
       return [page("export", () => simple.exportPage(route.name), route.name)];
+    case "rules":
+      return [page("rules", () => simple.rules(locale))];
+    case "cash":
+      return [page("cash", () => simple.cash(locale))];
+    case "mail":
+      return [page("mail", () => simple.mailAccount())];
+    case "judge": {
+      const { model } = route;
+      return [[LISTS, () => judgements.lists()], ...(model ? [[rowsKey(model), () => judgements.rows(model)] as Read] : [])];
+    }
     case "figure":
       return [page("numbers", () => simple.numbers(locale))];
     default:

@@ -5,6 +5,7 @@ import { useCopy } from "../context";
 import { useBackCloses } from "../useBackCloses";
 import { useKeys } from "./useKeys";
 import { usePullDown } from "./usePullDown";
+import { useLocked } from "../useLocked";
 
 /** As long as the slowest of them in boards.css. */
 const GONE_MS = 200;
@@ -33,11 +34,7 @@ export default function Sheet({ title, kind, onClose, children }: Props) {
     const timer = setTimeout(() => gone.current(), GONE_MS);
     return () => clearTimeout(timer);
   }, [leaving]);
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.add("sv-locked");
-    return () => root.classList.remove("sv-locked");
-  }, []);
+  useLocked();
   usePullDown(box, box, close);
   return createPortal(
     <div className={`sv hb hb-over hb-over-${kind}${keys ? "" : " hb-quiet"}`} data-leaving={leaving ? "" : undefined} onClick={(e) => e.target === e.currentTarget && close()}>

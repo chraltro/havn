@@ -1,12 +1,13 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type SetStateAction } from "react";
 import { cell, dateText, decimals, isNumeric, moment, withUnit } from "../simple/format";
 import { problem } from "../simple/problems";
 import { columnLabel, tr, type StringId } from "../simple/strings";
 import type { Locale } from "../simple/types";
 import { LocaleContext } from "../simple/context";
 import { useWriting } from "../simple/parts/Explanation";
+import { peekEarly, seen, takeEarly } from "../simple/seen";
 import Waiting from "../Waiting";
-import { judgements, type JudgeList, type JudgeRow, type JudgeRows } from "./api";
+import { LISTS, rowsKey, judgements, type JudgeList, type JudgeRow, type JudgeRows } from "./api";
 import { aboutOf, headOf, isDay, wordsOf } from "./cells";
 import JudgeForm, { type Said } from "./JudgeForm";
 import { monthIn, numbersOf, whysOf, type Finding } from "./why";
@@ -95,18 +96,29 @@ function casesOf(rows: JudgeRow[], at: number, day: number): JudgeRow[][] {
 
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+const known = <T,>(key: string): T | undefined => peekEarly<T>(key) ?? seen.get<T>(key);
+
 /** The lists there are, and the one that is open. */
 function useLists(asked: string | null | undefined, locale: Locale) {
-  const [lists, setLists] = useState<JudgeList[]>();
+  // What was read while the way here was being pressed, or the last time it was open, is there at once.
+  const [lists, setLists] = useState(() => known<JudgeList[]>(LISTS));
   const [model, setModel] = useState<string | null>(asked ?? null);
-  const [data, setData] = useState<JudgeRows>();
+  const [data, show] = useState(() => (asked ? known<JudgeRows>(rowsKey(asked)) : undefined));
+  const setData = useCallback((next: SetStateAction<JudgeRows | undefined>) => {
+    show((now) => {
+      const got = typeof next === "function" ? next(now) : next;
+      if (got) seen.put(rowsKey(got.model), got);
+      return got;
+    });
+  }, []);
   const [error, setError] = useState<string>();
   useEffect(() => {
     if (asked) setModel(asked);
   }, [asked]);
   useEffect(() => {
-    judgements.lists().then(
+    (takeEarly<JudgeList[]>(LISTS) ?? judgements.lists()).then(
       (found) => {
+        seen.put(LISTS, found);
         setLists(found);
         setModel((now) => now ?? (found.find((l) => l.open) ?? found[0])?.model ?? null);
       },
@@ -116,16 +128,16 @@ function useLists(asked: string | null | undefined, locale: Locale) {
   useEffect(() => {
     if (!model) return;
     let here = true;
-    setData(undefined);
+    setData(known(rowsKey(model)));
     setError(undefined);
-    judgements.rows(model).then(
+    (takeEarly<JudgeRows>(rowsKey(model)) ?? judgements.rows(model)).then(
       (got) => here && setData(got),
       (e) => here && setError(problem(locale, e)),
     );
     return () => {
       here = false;
     };
-  }, [model, locale]);
+  }, [model, locale, setData]);
   return { lists, model, setModel, data, setData, error, setError };
 }
 
@@ -134,7 +146,7 @@ interface Props {
   /** The list to open, or the first with something in it. */
   model?: string | null;
   /** Open the voucher with this number, of what was found. Without it the numbers are only text. */
-  onVoucher?: (number: string, of: Finding) => void;
+  onVoucher?: (number: string | null, of: Finding) => void;
   /** Something was said, so what is counted elsewhere is out of date. */
   onChanged?: () => void;
 }
@@ -245,12 +257,14 @@ export default function JudgePanel({ locale, model: asked, onVoucher, onChanged 
     return <>{advice && adviceOn(advice)}{before && <Judged row={before} data={data!} locale={locale} />}</>;
   };
   const isVoucher = (c: { name: string }) => c.name.toLowerCase() === "voucher_numbers";
+  const sizeOf = (row: JudgeRow) => (amountAt < 0 ? 0 : Math.abs(Number(row.cells[amountAt]) || 0));
   /** What was found in the rows of a case, for whoever opens a voucher of it. */
   const findingOf = (all: JudgeRow[]): Finding => {
     const kind = columns.find((c) => c.name.toLowerCase() === "kind");
     return {
       title: kind ? together(all, kind) : t("judge.title"),
       why: whysOf(locale, all, data!.columns, columns),
+      flags: [...all].sort((x, y) => sizeOf(y) - sizeOf(x)).map((r) => r.flag),
       numbers: numbersOf(all, data!.columns),
       ...(data!.can_judge && open && { judge: (answer: "fine" | "wrong") => setForm({ flags: all.map((r) => r.flag), answer }) }),
     };
@@ -277,9 +291,10 @@ export default function JudgePanel({ locale, model: asked, onVoucher, onChanged 
   const whyAt = where("about") < 0 ? "kind" : "about";
   const why = (all: JudgeRow[], c: (typeof columns)[number]) =>
     c.name.toLowerCase() === whyAt &&
-    whysOf(locale, all, data!.columns, columns).map((text) => (
+    whysOf(locale, all, data!.columns, columns).map((text, i, every) => (
       <p key={text} className="hv-judge-why">
         {onVoucher ? withNumbers(text, all) : text}
+        {onVoucher && i === every.length - 1 && <> <button type="button" className="hv-judge-link" onClick={() => onVoucher(numbersOf(all, data!.columns)[0] ?? null, findingOf(all))}>{t("judge.see_why")}</button></>}
       </p>
     ));
   /** The sentence with its voucher numbers as links. */
@@ -291,6 +306,8 @@ export default function JudgePanel({ locale, model: asked, onVoucher, onChanged 
   const saidIn = (all: JudgeRow[], c: (typeof columns)[number]): "" | undefined => {
     const text = whysOf(locale, all, data!.columns, columns).join(" ");
     if (!text) return undefined;
+    // "See why" opens them too.
+    if (isVoucher(c) && onVoucher) return "";
     if (isVoucher(c)) return numbersOf(all, data!.columns).every((n) => text.includes(n)) ? "" : undefined;
     const said = isDay(c.type) ? monthIn(locale, all[all.length - 1].cells[c.i]) : c.name.toLowerCase() === "about" ? wordsOf(locale, all[0].cells[c.i], c) : "";
     return said && all.length === 1 && text.includes(said) ? "" : undefined;
@@ -374,7 +391,7 @@ export default function JudgePanel({ locale, model: asked, onVoucher, onChanged 
               <thead>
                 <tr>
                   {mayChoose && (
-                    <th>
+                    <th className="hv-judge-pick" data-label={t("judge.choose_all")}>
                       <input type="checkbox" aria-label={t("judge.choose_all")} checked={chosen.length === now.length}
                         onChange={(e) => setChosen(e.target.checked ? now.slice(0, 500).map((r) => r.flag) : [])} />
                     </th>

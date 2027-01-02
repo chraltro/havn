@@ -288,9 +288,13 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[],
     const by = h.top.metric && h.top.metric !== h.metric ? h.top.metric : null;
     // In order by another number than the figure, the sentence says which.
     const of = by ? h.picture?.series.find((s) => s.metric === by) : undefined;
-    const said = { label: h.top.label, value: by ? measured(h.top.value, of?.unit ?? h.top.unit ?? null) : counted(measured(h.top.value, h.unit), h) };
+    // The rows that say nothing there are a group too, and it has no name.
+    const named = h.top.label !== null && String(h.top.label).trim() !== "";
+    const said = { label: named ? h.top.label : tr(locale, "value.none"), value: by ? measured(h.top.value, of?.unit ?? h.top.unit ?? null) : counted(measured(h.top.value, h.unit), h) };
     parts.push(
-      by
+      !named && !by
+        ? tr(locale, `figure.${way}_none`, { value: said.value })
+        : by
         ? tr(locale, `figure.${way}_in`, { ...said, name: of?.label ?? columnLabel(locale, by, h.top.called ?? undefined) })
         : h.among
           ? tr(locale, `figure.${way}_among`, { ...said, among: h.among })
@@ -362,7 +366,7 @@ export function checksSummary(locale: Locale, checks: Check[], against: string[]
         !!noted && tr(locale, "checks.noted", { count: noted }),
         !!missing && tr(locale, "checks.missing", { count: missing }),
       ].filter(Boolean).join(", ")}.`
-    : [tr(locale, passed === 1 ? "checks.one" : "checks.all", { count: passed }), !!missing && `${tr(locale, "checks.missing", { count: missing })}.`]
+    : [tr(locale, passed === 1 ? "checks.one" : passed === 2 ? "checks.both" : "checks.all", { count: passed }), !!missing && `${tr(locale, "checks.missing", { count: missing })}.`]
         .filter(Boolean)
         .join(" ");
   const all = part ? ` ${tr(locale, "checks.all_dates")}` : "";

@@ -263,7 +263,7 @@ def _beside(conn, a: dict, metric: str, params: dict, value: Any, user: dict) ->
         return {}
 
 
-def _reader(conn, user: dict, locale: str, limit: int = vouchers.MOST_POSTINGS) -> vouchers.Read:
+def reader_for(conn, user: dict, locale: str, limit: int = vouchers.MOST_POSTINGS) -> vouchers.Read:
     def read(sql: str, params: dict) -> dict | None:
         try:
             return read_for(conn, sql, user, locale, params=params, limit=limit)
@@ -278,7 +278,7 @@ def leads_to_vouchers(conn, got: dict, user: dict, locale: str) -> list[str]:
     seen = [c for c in got["columns"] if c not in set(got.get("masked") or [])]
     if not {c.lower() for c in seen} & {vouchers.VOUCHER, vouchers.INVOICE} or books_kept_back(conn, user):
         return []
-    own, read = vouchers.of_source(get_project_dir()), _reader(conn, user, locale)
+    own, read = vouchers.of_source(get_project_dir()), reader_for(conn, user, locale)
     return or_without([], lambda: vouchers.leads(seen, warehouse.source_columns(conn), own, read),
                       logger, "Whether the rows lead to vouchers could not be told")
 
@@ -297,7 +297,7 @@ def get_vouchers(request: Request, conn: DbConnReadOnly, by: str, value: str) ->
     found = (
         None
         if books_kept_back(conn, user)
-        else vouchers.find(by, value, warehouse.source_columns(conn), own, _reader(conn, user, locale))
+        else vouchers.find(by, value, warehouse.source_columns(conn), own, reader_for(conn, user, locale))
     )
     if found is None:
         raise HTTPException(403, t("voucher.refused", locale))

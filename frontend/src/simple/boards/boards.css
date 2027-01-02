@@ -15,9 +15,11 @@
 .hb-top > .sv-logo img { max-width: 96px; max-height: 26px; }
 .hb-havn { display: none; }
 /* Before there is a board to name, havn itself stands there. */
-.hb [data-bare] .hb-havn { display: block; align-self: center; margin: 0; padding: 4px 12px 4px var(--hb-side); font-size: 1.25rem; font-weight: 600; }
+.hb :is([data-bare], [data-one="sure"]) .hb-havn { display: block; align-self: center; margin: 0; padding: 4px 12px 4px var(--hb-side); font-size: 1.25rem; font-weight: 600; }
 .hb-names-of { position: relative; flex: 1 1 0; min-width: 0; align-self: stretch; display: flex; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; padding: 0 28px 0 8px; mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
 .hb-names-of::-webkit-scrollbar { display: none; }
+/* One name is nothing to choose between. */
+@media (max-width: 799px) { .hb [data-one] .hb-names-of { visibility: hidden; } .hb [data-one]:has(.sv-logo) .hb-havn { display: none; } }
 .hb .hb-names-of a { flex: none; display: flex; align-items: center; margin: 0; padding: 0 12px; border-radius: 0; background: none; color: var(--sv-soft); font-size: 1.0625rem; font-weight: 400; transition: color 150ms; }
 .hb .hb-names-of a[aria-current] { color: var(--havn-text); font-weight: 600; }
 .hb .hb-names-of a:is(:hover, :active) { color: var(--havn-text); }
@@ -83,6 +85,10 @@
 .hb-under > .sv-dash-tools { gap: 4px 24px; }
 .hb-under > .sv-dash-tools :is(.sv-textlink, .sv-more > button) { min-height: 44px; font-size: 1rem; }
 .hb-under .sv-dash-tools .sv-more .sv-menu-list { left: 0; right: auto; top: auto; bottom: calc(100% + 4px); }
+.hb-outline { display: grid; gap: 1px; }
+.hb-outline > i { height: 150px; background: color-mix(in srgb, var(--havn-accent) 5%, transparent); }
+.hb-outline > i:first-child { height: 400px; background: color-mix(in srgb, var(--havn-accent) 9%, transparent); }
+.hb-page:has(.hb-outline) > .hb-last { display: none; }
 .hb-last { display: grid; gap: 12px; max-width: 1100px; padding-block: 20px 8px; }
 .hb-last:empty { display: none; }
 .hb-page .sv-board-tabs { margin: 0; padding: 0 calc(var(--hb-side) - 4px); }
@@ -169,6 +175,7 @@
 .hb-room > i { position: absolute; left: 2px; right: 2px; min-height: 2px; background: var(--hb-b, color-mix(in srgb, var(--havn-accent) 45%, transparent)); transition: background-color 120ms; }
 .hb-room > b { position: absolute; left: -6px; right: -6px; padding-bottom: 3px; font-size: 0.8125rem; line-height: 1.2; font-weight: 500; white-space: nowrap; }
 .hb-when { display: block; padding-top: 5px; overflow: hidden; font-size: 0.8125rem; line-height: 1.2; color: var(--sv-soft); white-space: nowrap; }
+.hb-bars[data-tight] .hb-when { white-space: pre-line; }
 .hb-bars > [data-minus] i { background: var(--hb-r, var(--havn-red)); }
 .hb-bars > [data-apart] i { opacity: 0.5; }
 .hb-bars > [data-on] i { background: var(--hb-p, var(--havn-accent)); }
@@ -278,16 +285,20 @@ button.hb-name:is(:hover, :active) { opacity: 0.85; filter: none; }
 .hb-over-ask .hb-sheet { border-radius: 0; padding-top: calc(56px + env(safe-area-inset-top)); background: var(--havn-bg); }
 .hb-before { margin-top: 28px; }
 .hb-before > h3 { margin-bottom: 4px; color: var(--sv-soft); }
-.hb-menu-boards, .hb-menu-pages, .hb-menu-more { margin: 0; padding: 0; list-style: none; }
+.hb-sheet nav ul { margin: 0; padding: 0; list-style: none; }
 .hb-sheet nav :is(a, button) { display: flex; align-items: center; width: 100%; min-height: 46px; padding: 6px 0; border: 0; background: none; color: inherit; font: 400 1.0625rem/1.3 var(--havn-font); text-align: left; text-decoration: none; cursor: pointer; transition: color 120ms; }
 .hb-sheet nav :is(a, button):is(:hover, :active, [aria-current]) { color: var(--sv-line); }
 .hb-sheet nav .hb-menu-boards a { min-height: 50px; padding-right: 72px; font-size: 1.3125rem; font-weight: 500; }
 .hb-sheet nav .hb-menu-boards .hb-menu-all { min-height: 44px; padding-right: 0; color: var(--sv-soft); font-size: 1.0625rem; font-weight: 400; }
-:is(.hb-menu-pages, .hb-menu-more) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
-nav > * + :is(.hb-menu-pages, .hb-menu-more) { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--hb-edge); }
-.hb-sheet nav .hb-menu-more :is(a, button) { min-height: 44px; font-size: 1rem; }
-.hb-sheet nav .hb-menu-last :is(a, button) { color: var(--sv-soft); }
-.hb-menu-me { margin-top: 10px; color: var(--sv-soft); font-size: 0.875rem; }
+nav > * + :is(.hb-menu-pages, .hb-menu-more, .hb-menu-last) { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hb-edge); }
+.hb-menu-count { margin-left: auto; color: var(--sv-soft); font-variant-numeric: tabular-nums; }
+.hb-menu-more .sv-fold-line { justify-content: space-between; }
+.hb-menu-more small { display: block; margin-top: 2px; color: var(--sv-soft); font-size: 0.875rem; }
+.hb-menu-more .sv-fold-body { padding: 0; }
+/* What is about the program and not the numbers: small, and together on as few lines as it takes. */
+.hb-menu-last { display: flex; flex-wrap: wrap; column-gap: 24px; }
+.hb-sheet nav .hb-menu-last :is(a, button) { width: auto; min-height: 44px; color: var(--sv-soft); font-size: 0.9375rem; }
+.hb-menu-me { margin-top: 4px; color: var(--sv-soft); font-size: 0.875rem; }
 @media (min-width: 800px) {
   .hb-over { align-items: flex-start; justify-content: flex-end; padding: 62px 20px 20px; }
   .hb-sheet-trap { width: 400px; max-height: 100%; animation-name: hb-down; }
@@ -311,3 +322,8 @@ nav > * + :is(.hb-menu-pages, .hb-menu-more) { margin-top: 10px; padding-top: 10
   .hb-foot, .hb-grown, .hb-over, .hb-panel:not([data-on]) { display: none !important; }
   .hb-boards { display: block; overflow: visible; }
 }
+
+/* ── The one number before anybody has asked ── */
+
+.hb .hb-ready h2 { margin: 0 0 10px; font-size: 1rem; font-weight: 600; }
+.hb .hb-ready .sv-ask-ready { flex-direction: row; gap: 8px; margin: 0; }

@@ -43,6 +43,10 @@ export interface JudgeRows {
 const at = (model: string) => `/judgements/${encodeURIComponent(model)}`;
 const post = (data: unknown) => ({ method: "POST", body: JSON.stringify(data) });
 
+/** What the lists and the rows of one are remembered by while the tab is open (simple/seen.ts). */
+export const LISTS = "judge:lists";
+export const rowsKey = (model: string) => `judge rows\n${model}`;
+
 export const judgements = {
   lists: () => request<JudgeList[]>("/judgements"),
   rows: (model: string) => request<JudgeRows>(at(model), { accept: [403, 404, 409] }),

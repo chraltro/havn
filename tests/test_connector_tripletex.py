@@ -762,7 +762,7 @@ def test_the_pages_say_whether_it_agrees(project, provider, fake):  # noqa: F811
         assert books_now()["status"] == "agrees"
 
 
-def test_a_number_among_the_rows_opens_its_whole_voucher(project, provider, fake):  # noqa: F811
+def test_a_number_among_the_rows_opens_its_whole_voucher(project, provider, fake, caplog):  # noqa: F811
     from havn.engine.wizard.flows import new_source
     from havn.engine.wizard.numbers import vouchers
 
@@ -795,6 +795,20 @@ def test_a_number_among_the_rows_opens_its_whole_voucher(project, provider, fake
         assert by_invoice[0]["number"] == number, "its own voucher first, and then what was paid"
         assert opened("invoice_number", "no such")["vouchers"] == [] == opened("voucher_number", "x' OR '1'='1")["vouchers"]
         assert c.get("/api/simple/vouchers", params={"by": "description", "value": "x"}).status_code == 400
+
+        def beside(*flags, voucher):
+            r = c.get("/api/simple/vouchers/beside", params={"flag": flags, "voucher": voucher, "locale": "en"})
+            assert r.status_code == 200, r.text
+            return r.json()
+
+        # Each of the source's own expressions is read: who it is about, the number on the bill and the VAT.
+        known = beside("customer_credit:1", voucher=number)
+        assert known["lines"] == [[1500, 1500]] and known["others"]["about"] == "customer"
+        assert number in [r[1] for r in known["others"]["table"]["rows"]]
+        for flag in ("unusual_vat:1-3000", "paid_otherwise:1-1", "not_invoiced:1500-1-2025-02", "far_above_normal:3000-2025-02"):
+            beside(flag, voucher=number)
+        assert "What a voucher is odd beside could not be read" not in caplog.text
+        assert c.get("/api/simple/vouchers/beside", params={"flag": "x" * 300}).status_code == 400
 
         own, posting = vouchers.of_source(project), {vouchers.POSTINGS: {"voucher_number"}, "landing.tripletex_ledger_posting": {"invoice_number"}}
         some, none = (lambda sql, params: {"rows": [[1]]}), (lambda sql, params: {"rows": []})

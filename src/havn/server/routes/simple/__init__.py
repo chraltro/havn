@@ -10,6 +10,7 @@ from havn.server.routes.simple import (
     cash,
     dashboards,
     exports,
+    held_against,
     home,
     matching,
     morning,
@@ -39,5 +40,6 @@ for part in (
     moved,
     reports,
     report_vouchers,
+    held_against,
 ):
     router.include_router(part.router)

@@ -1,4 +1,5 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
+import { intoView } from "../intoView";
 import { useBackCloses } from "../useBackCloses";
 
 interface Props {
@@ -20,14 +21,20 @@ interface Props {
 export default function Disclosure({ label, openLabel, words, open: first = false, back = false, print, children }: Props) {
   const id = useId();
   const [open, setOpen] = useState(first);
+  const line = useRef<HTMLButtonElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   useBackCloses(back && open, () => setOpen(false));
+  const press = () => {
+    setOpen(!open);
+    if (!open) intoView(line.current, body.current);
+  };
   return (
     <div className="sv-fold" data-print={print ? "" : undefined}>
-      <button type="button" className={`sv-fold-line${words ? "" : " sv-fold-plain"}`} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+      <button ref={line} type="button" className={`sv-fold-line${words ? "" : " sv-fold-plain"}`} aria-expanded={open} aria-controls={id} onClick={press}>
         <span>{(open && openLabel) || label}</span>
         {words && <span className="sv-fold-word">{open ? words.close : words.open}</span>}
       </button>
-      <div id={id} hidden={!open} className="sv-fold-body">
+      <div ref={body} id={id} hidden={!open} className="sv-fold-body">
         {(open || print) && children}
       </div>
     </div>

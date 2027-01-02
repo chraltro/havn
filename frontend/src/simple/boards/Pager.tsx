@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import Waiting from "../../Waiting";
-import { BarContext, useCopy } from "../context";
+import { BarContext } from "../context";
 import { reducedMotion } from "../motion";
 import Dashboard from "../pages/Dashboard";
 import Home from "../pages/Home";
 import { navigate } from "../route";
+import Outline from "./Outline";
 import { FRONT, PanelContext, useBoards, type Tab } from "./context";
 
 /** How long it has been at rest before the board is the one that is shown. */
@@ -14,7 +14,6 @@ const BESIDE_MS = 1200;
 const LOOKS = 8;
 
 function Panel({ tab, on, made, bar }: { tab: Tab; on: boolean; made: boolean; bar: HTMLElement | null }) {
-  const { t } = useCopy();
   // What a board beside the one that is shown has to say in the bar, it says nowhere.
   const aside = useMemo(() => document.createElement("div"), []);
   const panel = useMemo(() => ({ on }), [on]);
@@ -29,9 +28,7 @@ function Panel({ tab, on, made, bar }: { tab: Tab; on: boolean; made: boolean; b
               <Dashboard id={tab.key} />
             )
           ) : (
-            <div className="sv-page hb-wait">
-              <Waiting label={t("state.loading")} lines={6} />
-            </div>
+            <Outline />
           )}
         </BarContext.Provider>
       </PanelContext.Provider>

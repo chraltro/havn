@@ -5,7 +5,7 @@ import type { ColumnFormat } from "../charts/cellFormat";
 import type { FailedLoad, Source, Told } from "./sourceTypes";
 import type { ChartConfig } from "../charts/types";
 
-export type { FoundVouchers, FailedLoad, MailAccount, MovedBy, Source, TableContents } from "./sourceTypes";
+export type { FoundVouchers, FailedLoad, HeldAgainst, MailAccount, MovedBy, Source, TableContents } from "./sourceTypes";
 
 export type Locale = "nb" | "en";
 

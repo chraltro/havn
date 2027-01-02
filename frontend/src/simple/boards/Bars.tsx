@@ -94,6 +94,8 @@ export function Months({ points: given, grain, unit, marked, name, column, say }
   const inside = (day: string) => !marked || (day.slice(0, 10) >= marked.start && day.slice(0, 10) < marked.end);
   const within = points.filter((p) => inside(p[0])).length;
   const said = size === 1 ? (unit && unit !== "%" && unit !== "kr" ? t("boards.in_unit", { unit }) : null) : t(size === 1000 ? "boards.in_thousand" : "boards.in_million", { unit: unit ?? "" }).trim();
+  // "Jan 2026" is wider than a narrow bar, and the year goes under it.
+  const when = (text: string) => (tight ? text.replace(/ (?=\d{4}$)/, "\n") : text);
   const pick = (day: string | null) => {
     const v = points.find((p) => p[0] === day)?.[1];
     field?.pick?.(day === null ? null : { day, text: v === null || v === undefined ? t("value.none") : say(v), when: periodText(locale, day, grain) });
@@ -146,7 +148,7 @@ export function Months({ points: given, grain, unit, marked, name, column, say }
                 {v !== null && <i style={{ bottom: `${foot}%`, height: `${h}%` }} />}
                 {v !== null && <b style={{ bottom: `${v < 0 ? zero : foot + h}%` }}>{write(v, size, digits)}</b>}
               </span>
-              <span className="hb-when">{tickText(locale, day, grain, i ? points[i - 1][0] : day)}</span>
+              <span className="hb-when">{when(tickText(locale, day, grain, i ? points[i - 1][0] : day))}</span>
             </li>
           );
         })}

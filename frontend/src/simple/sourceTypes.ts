@@ -8,6 +8,14 @@ export interface FoundVouchers {
   source: string | null;
 }
 
+/** What a posting that was flagged is odd beside. */
+export interface HeldAgainst {
+  /** The accounts it is about in the voucher, the first and the last of each. */
+  lines: [number, number][];
+  months: { account: string; at: string[]; unit: string | null; rows: [string, number][] } | null;
+  others: { about: "supplier" | "buyer" | "customer" | "bill" | "account"; table: Table } | null;
+}
+
 /** The vouchers that made a figure in a report another, with the amount of each before and now. */
 export interface MovedBy extends Table {
   /** What changed without a voucher's number. */

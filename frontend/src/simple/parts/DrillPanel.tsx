@@ -20,6 +20,7 @@ import { Lines } from "./Method";
 import Statement, { told } from "./Statement";
 import VoucherSheet, { type VoucherAt } from "./VoucherSheet";
 import Way from "./Way";
+import { useLocked } from "../useLocked";
 
 export interface DrillAt {
   params: DrillParams;
@@ -125,11 +126,7 @@ export default function DrillPanel({ at, load, onClose, address }: Props) {
     };
   }, [at, attempt, load, why]);
 
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.add("sv-locked");
-    return () => root.classList.remove("sv-locked");
-  }, []);
+  useLocked();
 
   // The phone's Back closes the sheet, as it closes anything that came up over a page.
   useBackCloses(true, onClose);

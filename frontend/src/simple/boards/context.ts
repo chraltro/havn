@@ -12,6 +12,11 @@ export interface Tab {
   path: string;
 }
 
+export interface About {
+  label: string;
+  ask: () => void;
+}
+
 export interface Boards {
   tabs: Tab[];
   /** The dashboard on the first board, `null` when it has none, and undefined until that is known. */
@@ -33,6 +38,8 @@ export interface Boards {
   /** One of them is being changed: there is nothing beside it to go to. */
   still: boolean;
   setStill: (still: boolean) => void;
+  /** What a page is asked about itself. The bar at the bottom of a phone has it in place of the question about everything. */
+  setAbout: (about: About | null) => void;
 }
 
 /** Set while the view is drawn as boards; null in the look from before, where every part draws itself as it did. */

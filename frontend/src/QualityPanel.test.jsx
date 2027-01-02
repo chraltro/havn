@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 vi.mock("./api", () => ({
+  onWrite: new Set(),
   api: {
     getFreshness: () => Promise.resolve([
       { model: "silver.b", last_run_at: "2026-10-01 06:00:00", hours_since_run: 2, is_stale: false, row_count: 5 },

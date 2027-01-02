@@ -13,7 +13,7 @@ import { homeKey, seen } from "../seen";
 import type { Home } from "../types";
 import Ask from "./Ask";
 import { askedLast, rememberAsks } from "./choice";
-import { BoardsContext, FRONT, type Boards, type Tab } from "./context";
+import { BoardsContext, FRONT, type About, type Boards, type Tab } from "./context";
 import Menu from "./Menu";
 
 const pathOf = (id: string) => `/simple/d/${encodeURIComponent(id)}`;
@@ -39,7 +39,7 @@ function useTabs(home: Home | null, open: string | null) {
     if (open && open !== front && !others.some((x) => x.key === open)) others.push({ key: open, name: t("dash.another"), path: pathOf(open) });
     return [{ key: FRONT, name: first?.title ?? t("boards.front"), path: "/simple" }, ...others];
   }, [data, front, open, t]);
-  return { tabs, front, build: !!data?.can?.build, renamed: list.reload };
+  return { tabs, front, build: !!data?.can?.build, renamed: list.reload, /** Whether these are all there are. */ sure: !!data || !!list.failure };
 }
 
 /** The air on each side of a name, which the line under it leaves out. */
@@ -110,9 +110,10 @@ export default function Frame({ children }: { children: ReactNode }) {
   const [told, tell] = useState<Home | null>(null);
   const home = told ?? seen.get<Home>(homeKey(locale)) ?? null;
   const asking = useAsking(home);
-  const { tabs, front, build, renamed } = useTabs(home, open);
+  const { tabs, front, build, renamed, sure } = useTabs(home, open);
   const [period, setPeriod] = useState<HTMLElement | null>(null);
   const [still, setStill] = useState(false);
+  const [about, setAbout] = useState<About | null>(null);
   const [over, setOver] = useState<"ask" | "menu" | null>(null);
   const follow = useRef<((place: number) => void) | null>(null);
   const go = useRef<((key: string) => void) | null>(null);
@@ -128,22 +129,23 @@ export default function Frame({ children }: { children: ReactNode }) {
     if (new URLSearchParams(window.location.search).has("ask")) setOver("ask");
   }, [here]);
   const boards = useMemo<Boards>(
-    () => ({ tabs, front, build, asking, tell, renamed, period, follow, go, still, setStill }),
+    () => ({ tabs, front, build, asking, tell, renamed, period, follow, go, still, setStill, setAbout }),
     [tabs, front, build, asking, renamed, period, still],
   );
   const at = route.page === "home" || (open && open === front) ? FRONT : open;
   // The phone brings up its keyboard only for a field that gets the cursor in the press itself.
-  const ask = () => {
-    flushSync(() => setOver("ask"));
+  const ask = (show: () => void) => {
+    flushSync(show);
     document.querySelector<HTMLElement>(".hb-over-ask textarea")?.focus();
   };
   const asks = home ? asking.canAsk : askedLast();
   useEffect(() => void (home && rememberAsks(asking.canAsk)), [home, asking.canAsk]);
-  const buttons = (
+  const askAll = { label: t("boards.ask"), ask: () => setOver("ask") };
+  const buttons = (of: About) => (
     <>
       {asks && (
-        <button type="button" className="hb-ask" onClick={ask}>
-          {t("boards.ask")}
+        <button type="button" className="hb-ask" onClick={() => ask(of.ask)}>
+          {of.label}
         </button>
       )}
       <button type="button" className="hb-menu" aria-haspopup="dialog" aria-expanded={over === "menu"} onClick={() => setOver("menu")}>
@@ -153,17 +155,17 @@ export default function Frame({ children }: { children: ReactNode }) {
   );
   return (
     <BoardsContext.Provider value={boards}>
-      <header className="sv-top hb-top" data-bare={asking.empty ? "" : undefined}>
+      <header className="sv-top hb-top" data-bare={asking.empty ? "" : undefined} data-one={tabs.length < 2 ? (sure ? "sure" : "") : undefined}>
         <Link className="hb-havn" href="/simple" aria-label={`havn, ${t("nav.home").toLowerCase()}`}>
           havn
         </Link>
         <Logo />
         {asking.empty ? <span className="hb-names-of" /> : <Names boards={boards} at={at} />}
         {onBoards && <span ref={setPeriod} className="hb-period-of" />}
-        <span className="hb-top-do">{buttons}</span>
+        <span className="hb-top-do">{buttons(askAll)}</span>
       </header>
       {children}
-      <div className="hb-foot">{buttons}</div>
+      <div className="hb-foot">{buttons(about ?? askAll)}</div>
       {over === "ask" && <Ask asking={asking} home={home} reread={reread} onClose={() => setOver(null)} />}
       {over === "menu" && <Menu boards={boards} home={home} at={at} onClose={() => setOver(null)} />}
     </BoardsContext.Provider>

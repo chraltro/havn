@@ -1,0 +1,6 @@
+/* What is the same under a finger in both views. */
+:root { accent-color: var(--havn-accent); -webkit-tap-highlight-color: transparent; }
+/* A phone has nothing that lights up before the press, so the press itself is answered at once. */
+@media (hover: none) {
+  :is(a[href], button, summary, [role="button"], [role="tab"], [role="menuitem"]):active:not(:disabled) { opacity: 0.55; }
+}

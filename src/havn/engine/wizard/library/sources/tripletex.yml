@@ -112,6 +112,11 @@ vouchers:
   # A bill from a supplier has a number too, and it can be the same one.
   invoice: "CASE WHEN customer_id IS NOT NULL THEN CAST(invoice_number AS VARCHAR) END"
   id: voucher_id
+  # Who a posting is about, the number on the bill, and the VAT on top of the amount in percent.
+  supplier: CAST(supplier_id AS VARCHAR)
+  customer: CAST(customer_id AS VARCHAR)
+  bill: CAST(invoice_number AS VARCHAR)
+  vat: ROUND(100 * (amount_gross - amount) / NULLIF(amount, 0))
   # What the button for showing a voucher opens in Tripletex itself. It is not in the documentation:
   # https://github.com/Tripletex/tripletex-api2/issues/145
   address: https://tripletex.no/execute/voucher?act=view&id={id}
