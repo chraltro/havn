@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useContext, useLayoutEffect, useRef, type ReactNode } from "react";
 import { usePanel } from "../boards/context";
 import { InsideContext } from "../context";
 
@@ -28,7 +28,7 @@ export default function Heading({ children, name, hidden, tab }: Props) {
     ref.current?.focus({ preventScroll: true });
   }, [on]);
   const inside = useContext(InsideContext);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!inside && on) document.title = tab ?? `${name} · havn`;
   }, [name, tab, inside, on]);
   if (inside) return <h2 className="sv-inside-title">{children || name}</h2>;
