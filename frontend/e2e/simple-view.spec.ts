@@ -98,6 +98,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       test.setTimeout(180_000);
       const problems: string[] = [];
       page.on("pageerror", (e) => problems.push(e.message));
+      // The steps are written for the look from before. HAVN_E2E_SHAPE=boards tries them in the other.
+      await page.addInitScript((shape) => localStorage.getItem("havn_simple_shape") || localStorage.setItem("havn_simple_shape", shape), process.env.HAVN_E2E_SHAPE || "before");
 
       const dir = join(SHOTS, String(viewport.width));
       mkdirSync(dir, { recursive: true });

@@ -1,0 +1,21 @@
+/* What the boards, the question and the menu say. Part of STRINGS in strings.ts. */
+export const BOARD_STRINGS = {
+  "boards.front": { nb: "Forside", en: "Front page" },
+  "boards.label": { nb: "Dashbordene", en: "The dashboards" },
+  "boards.ask": { nb: "Spør om tallene", en: "Ask about the numbers" },
+  "boards.all": { nb: "Alle dashbord, og lag nytt", en: "All dashboards, and make a new one" },
+  "boards.all_reader": { nb: "Alle dashbord", en: "All dashboards" },
+  "boards.older": { nb: "Bytt til forrige utseende", en: "Change to the look from before" },
+  "boards.newer": { nb: "Bytt til det nye utseendet", en: "Change to the new look" },
+  "boards.notes": { nb: "Notater", en: "Notes" },
+  "boards.rules": { nb: "Regler", en: "Rules" },
+  "boards.sources": { nb: "Kilder", en: "Sources" },
+  "boards.figure": { nb: "Lag et tall selv", en: "Make a figure yourself" },
+  "boards.cash": { nb: "Likviditet", en: "Cash flow" },
+  "boards.matching": { nb: "Avstemming", en: "Compare lists" },
+  "boards.connect": { nb: "Koble til data", en: "Connect data" },
+  "boards.in_thousand": { nb: "i tusen {unit}", en: "in thousand {unit}" },
+  "boards.in_million": { nb: "i millioner {unit}", en: "in million {unit}" },
+  "boards.in_unit": { nb: "i {unit}", en: "in {unit}" },
+  "boards.more": { nb: "{count} til", en: "{count} more" },
+} as const;

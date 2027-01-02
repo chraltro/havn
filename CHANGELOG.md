@@ -14,6 +14,12 @@ All notable changes to havn are documented in this file.
   check “Invoiced excluding VAT”". It needs Claude Code as the provider; the others answer all at once.
 
 ### Changed
+- Simple view: a new look for the dashboards. They stand side by side, full width, and are swiped between on a phone;
+  the question and the menu are always at hand. A number over time has its numbers on the bars, and a press on a field
+  lets it grow to the whole window, where each bar can be picked and the rows behind it opened. "Change to the look from
+  before" in the menu brings the old one back, and the new one again.
+- Simple view: a dashboard that has been worked out is shown at once the next time it is opened. Each visit to the front
+  page used to throw away what was kept.
 - Both views are calmer. Each page shows its main thing, and the rest is one press behind it.
 - Simple view: what a page is for stands beside its name, such as "New dashboard" and "Connect a data source", and the bar
   at the bottom is there only when there is something to decide. The settings are one list, with the large ones folded.
@@ -63,6 +69,7 @@ All notable changes to havn are documented in this file.
   withheld from wages. Answers that are saved already have it too.
 
 ### Fixed
+- Simple view: the menu that comes up when a field is held no longer closes by itself when the page is at its top.
 - Someone with only the simple view got an error, in English, when they opened "To be reviewed".
 - What is overdue is measured on the same day in an answer in words as in any other, and says which. Customers are called
   by their name there, also when names are hidden from the language model.

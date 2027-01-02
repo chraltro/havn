@@ -1,5 +1,8 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { usePanel } from "../boards/context";
+import { mosaic } from "../boards/mosaic";
+import { before as wordsBefore, tones } from "../boards/tones";
 import { BarContext, useCopy } from "../context";
 import { madeSize, type Grain, type Height, type Order, type Size, type Tile as TileData, type Way, wayName, type Width } from "../dashboards";
 import { sixths, spans, twelfths, type Place } from "../../dashboardFlow";
@@ -330,11 +333,17 @@ interface Props {
   arranged?: boolean;
   /** The dashboard's pages, for moving a tile to another one. */
   pages?: { id: string; name: string }[];
+  /** The dashboard has a ground of its own, which its tiles stand on. */
+  themed?: boolean;
   /** Stands last, as wide as a tile. */
   children?: ReactNode;
 }
 
-export default function TileGrid({ tiles, edits, hold, colours, plain, quiet = plain, links, editor, arranged = false, pages, children }: Props) {
+/** The columns a board has, by how wide it is. */
+const COLUMNS = [2, 3, 4];
+
+export default function TileGrid({ tiles, edits, hold, colours, plain, quiet = plain, links, editor, arranged = false, pages, themed = false, children }: Props) {
+  const fields = !!usePanel() && !edits;
   const { t } = useCopy();
   const laid = tiles.map((x) => `${x.id}${x.size}${arranged && x.place ? Object.values(x.place).join() : ""}`).join(";");
   const { box, remember } = useTravel(laid);
@@ -353,7 +362,11 @@ export default function TileGrid({ tiles, edits, hold, colours, plain, quiet = p
   // On a wide screen each stands where it was put. While one is given another size, where it would be then.
   const fixed: Places | null = stacked ? null : (gesture?.now ?? (arranged && tiles.every((x) => x.place) ? Object.fromEntries(tiles.map((x) => [x.id, x.place!])) : null));
   const [menu, setMenu] = useState<{ tile: TileData; x: number; y: number } | null>(null);
-  const flowOf = (order: TileData[]) => {
+  const flowOf = (order: TileData[]): Record<string, string>[] => {
+    if (fields) {
+      const cells = COLUMNS.map((n) => mosaic(order.map(madeSize), n, wordsBefore(order)));
+      return order.map((_, i) => Object.fromEntries(COLUMNS.flatMap((n, c) => [[`--w${n}`, String(cells[c][i].w)], [`--h${n}`, String(cells[c][i].h)]])));
+    }
     const sizes = order.map(madeSize);
     const all: Size[] = children && !edits ? [...sizes, "small"] : sizes;
     const [six, two, four, broad] = [sixths(sizes), spans(sizes, 2), twelfths(all, 4), twelfths(all, 6)];
@@ -396,6 +409,7 @@ export default function TileGrid({ tiles, edits, hold, colours, plain, quiet = p
   });
 
   const sizes = tiles.map(madeSize);
+  const grounds = fields ? tones(tiles, themed) : null;
   const styleOf = (tile: TileData, i: number): CSSProperties => {
     if (!fixed) return flow[i] as CSSProperties;
     const at = stylesAt(fixed[tile.id]);
@@ -404,7 +418,7 @@ export default function TileGrid({ tiles, edits, hold, colours, plain, quiet = p
   const last = children && <li className={edits ? "sv-cell-full sv-cell-add" : "sv-cell-small"} style={edits || fixed ? undefined : (flow[tiles.length] as CSSProperties)}>{children}</li>;
   return (
     <>
-      <ul data-holds={by ? "" : undefined} data-arranging={hold?.shown && !edits ? "" : undefined} className={`sv-grid-tiles${edits ? " sv-editing" : ""}${fixed ? " sv-placed" : ""}`} ref={box}>
+      <ul data-holds={by ? "" : undefined} data-arranging={hold?.shown && !edits ? "" : undefined} className={`sv-grid-tiles${edits ? " sv-editing" : ""}${fields ? " hb-fields" : ""}${fixed ? " sv-placed" : ""}`} ref={box}>
         {tiles.map((tile, i) => {
           return (
             <li
@@ -440,6 +454,7 @@ export default function TileGrid({ tiles, edits, hold, colours, plain, quiet = p
                   plain={plain}
                   quiet={quiet}
                   fit={!!fixed}
+                  tone={grounds?.[i]}
                   href={links && tile.answer && tile.problem !== "deleted" ? `/simple/a/${encodeURIComponent(tile.answer)}` : null}
                 />
               )}

@@ -366,6 +366,13 @@ def test_what_havn_writes_on_its_own_leaves_the_pages_kept(c, policies, monkeypa
                 [datetime.datetime(2026, 11, 1, 8, 1)])
     assert state() != start and seen(c, d)["tiles"][0]["value"] == before and len(built) == 1
 
+    # What each person saw last is written at every visit to the front page.
+    from havn.engine.wizard.warehouse import keep_seen_numbers
+
+    start = state()
+    keep_seen_numbers(cur, "vi", "revenue", ("{}", datetime.datetime(2026, 11, 1, 8, 1), None, None, None))
+    assert state() != start and seen(c, d)["tiles"][0]["value"] == before and len(built) == 1
+
     start = state()
     cur.execute("FORCE CHECKPOINT")
     assert state() != start and seen(c, d)["tiles"][0]["value"] == before and len(built) == 1

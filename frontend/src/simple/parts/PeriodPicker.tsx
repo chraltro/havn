@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { createPortal } from "react-dom";
 import { periodText, spanText, type Locale } from "../../charts/format";
 import { useCopy } from "../context";
 import { BOOK_YEARS, DAYS, PERIODS, ROLLING, WITH_THIS_MONTH, type Period } from "../dashboards";
@@ -112,6 +113,8 @@ interface Props {
   quiet?: boolean;
   /** Back to the period each answer has itself, as a choice in the list. */
   onOwn?: () => void;
+  /** The list stands here and not on the page, which has only the dates of one's own; null while there is no room for it. */
+  slot?: HTMLElement | null;
 }
 
 /** Two dates of the reader's own. They start as what is shown now, up to the last day there are numbers for. */
@@ -152,7 +155,7 @@ function OwnDates({ period, chosen, onPick, short }: Props & { short?: boolean }
  * One period for every tile: the usual ones at hand, and any year, quarter, month or dates behind one choice.
  * On a phone it is one choice that names the period shown, so that it takes one line.
  */
-export default function PeriodPicker({ period, chosen: given, own: itself, onPick, quiet, onOwn }: Props) {
+export default function PeriodPicker({ period, chosen: given, own: itself, onPick, quiet, onOwn, slot }: Props) {
   // With the running month or without it, it is the last twelve months; the line below says which, where there is one.
   const chosen = given === WITH_THIS_MONTH && !quiet ? "last12" : given;
   const running = quiet && (given === WITH_THIS_MONTH || !!runningMonth(period));
@@ -192,9 +195,8 @@ export default function PeriodPicker({ period, chosen: given, own: itself, onPic
       ))}
     </>
   );
-  if (narrow)
-    return (
-      <div className="sv-periods sv-periods-one">
+  if (narrow || slot !== undefined) {
+    const list = (
         <select className="sv-btn sv-btn-row" aria-label={t("period.label")} data-on="" value={open ? OWN : itself ? "" : chosen} onChange={(e) => pick(e.target.value)}>
           {itself && <option value="">{t("period.each_own")}</option>}
           {PERIODS.map((id) => (
@@ -204,9 +206,23 @@ export default function PeriodPicker({ period, chosen: given, own: itself, onPic
           ))}
           {rest}
         </select>
+    );
+    return (
+      <div className="sv-periods sv-periods-one">
+        {slot === undefined
+          ? list
+          : slot &&
+            createPortal(
+              <label className="hb-period">
+                <span aria-hidden>{open ? t("period.own") : itself ? t("period.each_own") : name(chosen)}</span>
+                {list}
+              </label>,
+              slot,
+            )}
         {open && <OwnDates key={period.id} period={period} chosen={chosen} onPick={onPick} short />}
       </div>
     );
+  }
   return (
     <div className="sv-periods" role="group" aria-label={t("period.label")}>
       {PERIODS.map((id) => (

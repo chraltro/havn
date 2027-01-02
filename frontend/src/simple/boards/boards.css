@@ -1,0 +1,313 @@
+/*
+ * The simple view as boards: the dashboards stand side by side under their names, each of them fields from edge to
+ * edge. Everything here is under .hb, so the look from before is untouched.
+ */
+.hb { --hb-top: 52px; --hb-foot: calc(65px + env(safe-area-inset-bottom)); --hb-side: max(20px, env(safe-area-inset-left)); --hb-edge: var(--havn-border); }
+/* What the fields are mixed from: the accent of the view, or of the dashboard they are on. */
+.hb, .hb .sv-board, .hb-grown-box { --hb-of: var(--havn-accent); }
+@media (min-width: 800px) { .hb { --hb-top: 68px; --hb-foot: 0px; --hb-side: 32px; } }
+
+/* ── The names of the boards, and the question and the menu ── */
+
+.hb > .hb-top { gap: 0; height: var(--hb-top); padding: env(safe-area-inset-top) 0 0; }
+.hb > .hb-top::after { content: ""; position: absolute; inset: auto 0 0; height: 1px; background: var(--hb-edge); }
+.hb-top > .sv-logo { flex: none; margin: 0 0 0 var(--hb-side); }
+.hb-top > .sv-logo img { max-width: 96px; max-height: 26px; }
+.hb-havn { display: none; }
+/* Before there is a board to name, havn itself stands there. */
+.hb [data-bare] .hb-havn { display: block; align-self: center; margin: 0; padding: 4px 12px 4px var(--hb-side); font-size: 1.25rem; font-weight: 600; }
+.hb-names-of { position: relative; flex: 1 1 0; min-width: 0; align-self: stretch; display: flex; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; padding: 0 28px 0 8px; mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+.hb-names-of::-webkit-scrollbar { display: none; }
+.hb .hb-names-of a { flex: none; display: flex; align-items: center; margin: 0; padding: 0 12px; border-radius: 0; background: none; color: var(--sv-soft); font-size: 1.0625rem; font-weight: 400; transition: color 150ms; }
+.hb .hb-names-of a[aria-current] { color: var(--havn-text); font-weight: 600; }
+.hb .hb-names-of a:is(:hover, :active) { color: var(--havn-text); }
+.hb .hb-names-of a:focus-visible { outline-offset: -6px; }
+.hb-names-of[data-still] a:not([aria-current]) { opacity: 0.45; cursor: default; }
+.hb-line { position: absolute; left: 0; bottom: 5px; width: 100px; height: 3px; transform-origin: 0 0; background: var(--sv-line); }
+.hb-line[hidden] { display: none; }
+.hb-period-of { flex: none; align-self: stretch; display: flex; }
+.hb-period { position: relative; display: flex; align-items: center; gap: 8px; padding: 0 20px 0 8px; font-size: 1.0625rem; white-space: nowrap; }
+.hb-period::after { content: ""; width: 7px; height: 7px; border: solid var(--sv-soft); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+.hb .hb-period select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 1rem; }
+.hb-period:focus-within { outline: 2px solid var(--sv-line); outline-offset: -6px; border-radius: 8px; }
+.hb-top-do { display: none; }
+.hb-foot { position: fixed; inset: auto 0 0; z-index: 10; display: flex; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--hb-edge); background: var(--havn-bg); }
+.hb-ask, .hb-menu { height: 48px; padding: 0 18px; border: 0; border-radius: 8px; background: none; color: var(--havn-text); font: 500 1rem/1.3 var(--havn-font); cursor: pointer; transition: transform 120ms, border-color 120ms; }
+.hb-ask { flex: 1; border: 1px solid var(--havn-border-light); background: var(--sv-surface); color: var(--sv-soft); font-weight: 400; text-align: left; }
+.hb-menu:only-child { flex: 1; }
+.hb-ask:hover { border-color: var(--havn-text-dim); }
+.hb-menu:hover { background: var(--havn-bg-secondary); }
+:is(.hb-ask, .hb-menu):active { transform: scale(0.97); }
+.sv-root[data-writing] .hb-foot { visibility: hidden; }
+/* What a page has to do there comes before the question and the menu. Over a board both are needed: the bar stands on them. */
+.hb:has(> .sv-bar :is(.sv-bar-actions > *, .sv-bar-note, .sv-bar-left > :not([role="status"]:empty))):not(:has(.hb-boards:not([data-still]))) > .hb-foot { display: none; }
+/* The page has the question itself. */
+.hb:has(.hb-panel[data-on] .sv-ask) > .hb-foot .hb-ask { display: none; }
+.hb:has(.hb-panel[data-on] .sv-ask) > .hb-foot .hb-menu { flex: 1; }
+.hb:has(.hb-boards:not([data-still])) > .sv-bar { bottom: var(--hb-foot); }
+.hb .sv-page:not(.hb-page) { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
+
+@media (min-width: 800px) {
+  .hb .hb-havn { display: block; align-self: center; margin: 0; padding: 4px 12px 4px var(--hb-side); font-size: 1.25rem; font-weight: 600; }
+  .hb .hb-havn:hover { background: none; }
+  .hb-top > .sv-logo { margin-left: 12px; }
+  .hb-line { bottom: 13px; }
+  .hb-top-do { flex: none; display: flex; gap: 8px; padding: 0 20px 0 8px; }
+  .hb-top-do .hb-ask { width: 260px; flex: none; }
+  .hb-foot { display: none; }
+}
+@media (min-width: 800px) and (max-width: 1000px) { .hb-top-do .hb-ask { width: 190px; } }
+@media (max-height: 480px) { .hb > .hb-top { height: 44px; } .hb-foot :is(.hb-ask, .hb-menu) { height: 40px; } }
+
+/* ── The boards beside each other ── */
+
+.hb-boards { display: flex; align-items: flex-start; min-height: calc(100vh - var(--hb-top)); min-height: calc(100svh - var(--hb-top)); overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.hb-boards::-webkit-scrollbar { display: none; }
+.hb-panel { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; outline: 0; }
+/* The page is as high as the board that is shown. */
+.hb-panel:not([data-on]) { height: 0; }
+/* One that is being changed has nothing beside it, and its boxes reach outside it. */
+.hb-boards[data-still] { overflow: visible; }
+.hb-boards[data-still] > .hb-panel:not([data-on]) { display: none; }
+.hb .hb-page { max-width: none; margin: 0; padding: 0; }
+.hb-panel > .hb-page { padding-bottom: calc(var(--hb-foot) + 32px); }
+.hb .hb-panel .sv-page:not(.hb-page, .sv-dash) { max-width: none; margin: 0; padding: 24px var(--hb-side); }
+.hb-pad { padding-inline: var(--hb-side); }
+.hb-says > :first-child { margin-top: 20px; }
+.hb-says > :last-child { margin-bottom: 20px; }
+.hb-says > .sv-ask { max-width: 760px; padding-block: 8vh 4vh; }
+.hb-page > .hb-pad:not(.hb-says, .hb-under, .hb-last) > :not(.sv-periods:empty, .sv-sr):first-of-type { margin-top: 16px; }
+.hb-page > .hb-pad:not(.hb-says, .hb-under, .hb-last) > :not(.sv-periods:empty):last-child { margin-bottom: 16px; }
+.hb-under { display: grid; gap: 12px; align-content: start; max-width: 1100px; padding-top: 20px; }
+.hb-under > * { margin: 0 !important; }
+.hb-under > .sv-dash-tools { gap: 4px 24px; }
+.hb-under > .sv-dash-tools :is(.sv-textlink, .sv-more > button) { min-height: 44px; font-size: 1rem; }
+.hb-under .sv-dash-tools .sv-more .sv-menu-list { left: 0; right: auto; top: auto; bottom: calc(100% + 4px); }
+.hb-last { display: grid; gap: 12px; max-width: 1100px; padding-block: 20px 8px; }
+.hb-last:empty { display: none; }
+.hb-page .sv-board-tabs { margin: 0; padding: 0 calc(var(--hb-side) - 4px); }
+.hb-page .sv-board-page + .sv-board-page { margin-top: 0; }
+.hb .hb-page .sv-board-page > h2 { margin: 0; padding: 20px var(--hb-side) 10px; }
+.hb .hb-page .sv-themed { margin: 0; padding: 0; border-radius: 0; }
+
+/* ── A field ── */
+
+/* Its colours are its own, and it keeps them when it has grown. */
+.hb-deep { --hb-f: #14594b; --hb-b: #3e9c87; --hb-d: #c9e4dc; }
+.hb-pale { --hb-f: light-dark(#d9e8e4, #10282a); --hb-b: light-dark(#7db5a7, #2c7566); --hb-p: light-dark(#14594b, #6fe0c9); }
+.hb-white { --hb-b: light-dark(#cde2dc, #1d4a41); --hb-p: var(--hb-of); }
+.hb-ink { --hb-f: light-dark(#0b2a25, #1b2b2e); --hb-b: #2a5a50; --hb-d: #b9d3cc; }
+@supports (color: oklch(from red l c h)) {
+  .hb-deep { --hb-f: oklch(from var(--hb-of) 0.42 min(c, 0.075) h); --hb-b: oklch(from var(--hb-of) 0.63 min(c, 0.1) h); --hb-d: oklch(from var(--hb-of) 0.9 min(c, 0.032) h); }
+  .hb-pale { --hb-f: light-dark(oklch(from var(--hb-of) 0.918 min(c, 0.018) h), oklch(from var(--hb-of) 0.262 min(c, 0.03) h)); --hb-b: light-dark(oklch(from var(--hb-of) 0.73 min(c, 0.063) h), oklch(from var(--hb-of) 0.5 min(c, 0.078) h)); --hb-p: light-dark(oklch(from var(--hb-of) 0.42 min(c, 0.075) h), oklch(from var(--hb-of) 0.84 min(c, 0.11) h)); }
+  .hb-white { --hb-b: light-dark(oklch(from var(--hb-of) 0.895 min(c, 0.026) h), oklch(from var(--hb-of) 0.375 min(c, 0.052) h)); }
+  .hb-ink { --hb-f: light-dark(oklch(from var(--hb-of) 0.262 min(c, 0.038) h), oklch(from var(--hb-of) 0.278 min(c, 0.024) h)); --hb-b: oklch(from var(--hb-of) 0.43 min(c, 0.055) h); --hb-d: oklch(from var(--hb-of) 0.85 min(c, 0.03) h); }
+}
+:is(.hb-deep, .hb-ink) { color-scheme: dark; --hb-t: #fff; --hb-p: #fff; --hb-r: #e58c84; }
+:is(.hb-pale, .hb-white, .hb-words) { --hb-t: var(--havn-text); --hb-d: var(--sv-soft); --hb-r: light-dark(#c9564e, #d77871); }
+.hb-white { --hb-f: light-dark(var(--havn-bg-tertiary), var(--havn-bg-secondary)); --hb-r: light-dark(#f0cfcb, #5a2e2c); }
+.hb-words { --hb-f: var(--havn-bg); --hb-b: color-mix(in srgb, var(--havn-accent) 40%, transparent); --hb-p: var(--havn-accent); }
+.hb-deep, .hb-ink {
+  --havn-text: #fff;
+  --havn-text-secondary: var(--hb-d);
+  --havn-text-dim: var(--hb-d);
+  --sv-soft: var(--hb-d);
+  --hv-soft: var(--hb-d);
+  --havn-accent: #fff;
+  --havn-on-accent: var(--hb-f);
+  --havn-border: color-mix(in srgb, #fff 20%, transparent);
+  --havn-border-light: color-mix(in srgb, #fff 30%, transparent);
+  --havn-btn-border: color-mix(in srgb, #fff 40%, transparent);
+  --havn-btn-bg: color-mix(in srgb, #fff 10%, transparent);
+  --havn-red: #ffb4ab;
+  --havn-yellow: #ffd28a;
+  --havn-green: #a7e8d4;
+  --sv-problem: #ffc9c2;
+  --sv-line: #fff;
+  --hv-1: #a9dfd0;
+  --hv-2: #ffb487;
+  --hv-3: #a5cdff;
+  --hv-4: #ffd97a;
+  --hv-5: #ffb0d3;
+  --hv-6: #c0e58a;
+  --hv-7: #cfc4ff;
+  --hv-8: #ffa5a0;
+  --hv-rest: #bcc4c6;
+}
+:is(.hb-deep, .hb-pale, .hb-white, .hb-ink, .hb-words) { --hv-page: var(--hb-f); --sv-surface: var(--hb-f); --havn-bg: var(--hb-f); --sv-under: var(--hb-f); }
+
+.hb-fields, .hb-cards, .hb-extra { list-style: none; margin: 0; padding: 0; }
+.hb .hb-fields:not(.sv-placed), .hb .hb-cards, .hb-extra { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+.hb .hb-fields > li, .hb .hb-cards > li, .hb-extra > li { position: relative; display: flex; min-width: 0; }
+.hb-panel .sv-tile:not(.sv-editing *, .sv-tile-add) { gap: 4px; padding: 18px var(--hb-side); border: 0; border-bottom: 1px solid var(--hb-edge); border-radius: 0; background: var(--hb-f, var(--sv-surface)); color: var(--hb-t, var(--havn-text)); container-type: inline-size; transition: background-color 120ms; -webkit-touch-callout: none; }
+.hb-panel .sv-tile:is(.hb-deep, .hb-ink):not(.sv-editing *) { border-bottom-color: transparent; }
+.hb-panel .sv-tile-bare:not(.sv-editing *) { background: none; }
+@media (hover: hover) { .hb-panel .sv-tile-open:hover { background: color-mix(in srgb, var(--hb-t, var(--havn-text)) 5%, var(--hb-f, var(--sv-surface))); } }
+.hb-panel .sv-tile-open:active { background: color-mix(in srgb, var(--hb-t, var(--havn-text)) 9%, var(--hb-f, var(--sv-surface))); }
+.hb .hb-panel .sv-tile:not(.sv-editing *) h2 { margin: 0; font-size: 1.0625rem; line-height: 1.3; font-weight: 500; }
+.hb-panel .sv-tile:not(.sv-editing *) h2 a:focus-visible { outline: 0; }
+.hb-panel .sv-tile:has(> h2 a:focus-visible) { outline: 2px solid var(--sv-line); outline-offset: -5px; }
+
+/* The number of a field is as large as it has room for. */
+.hb .hb-fields .sv-tile-figure, .hb .hb-cards .sv-figure, .hb-grown-body :is(.sv-tile-figure, .sv-figure) { font-weight: 600; line-height: 1.12; letter-spacing: -0.02em; }
+.hb .hb-fields .sv-tile-figure, .hb .hb-cards .sv-figure { font-size: min(2rem, calc(165cqw / var(--len, 6))); }
+.hb .hb-first .sv-tile-figure, .hb .hb-first .sv-figure, .hb .hb-grown-body :is(.sv-tile-figure, .sv-figure) { font-size: min(clamp(2.75rem, 13vw, 4.5rem), calc(165cqw / var(--len, 6))); }
+.hb :is(.hb-fields, .hb-cards, .hb-grown-body) :is(.sv-tile-figure, .sv-figure) small { display: block; margin: 0; font-size: 1rem; line-height: 1.3; font-weight: 400; letter-spacing: 0; white-space: normal; color: var(--sv-soft); }
+.hb .hb-fields .sv-tile-grown { font-size: min(calc(2rem * var(--sv-grown)), 21cqw); }
+.hb :is(.hb-fields, .hb-grown-body) .sv-tile-change { font-size: 0.9375rem; }
+.hb :is(.hb-fields, .hb-cards) :is(.hv-chart, .sv-table-scroll) { margin-top: 10px; }
+/* A chart that takes its own presses would take the finger that scrolls past it. */
+@media (pointer: coarse) { .hb-panel .sv-tile-open:not(.sv-editing *) .sv-tile-body :is(svg, .hv-chart) { pointer-events: none; } }
+
+/* ── Bars with their numbers on them ── */
+
+.hb-months { --hb-h: 64px; min-width: 0; }
+.hb-first .hb-months { --hb-h: 170px; margin-top: 18px; }
+.hb-bars { display: flex; margin: 0 -2px; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.hb-bars > li { flex: 1 1 0; min-width: 0; text-align: center; }
+.hb-room { position: relative; display: block; height: var(--hb-h); margin-top: 20px; }
+.hb-room > i { position: absolute; left: 2px; right: 2px; min-height: 2px; background: var(--hb-b, color-mix(in srgb, var(--havn-accent) 45%, transparent)); transition: background-color 120ms; }
+.hb-room > b { position: absolute; left: -6px; right: -6px; padding-bottom: 3px; font-size: 0.8125rem; line-height: 1.2; font-weight: 500; white-space: nowrap; }
+.hb-when { display: block; padding-top: 5px; overflow: hidden; font-size: 0.8125rem; line-height: 1.2; color: var(--sv-soft); white-space: nowrap; }
+.hb-bars > [data-minus] i { background: var(--hb-r, var(--havn-red)); }
+.hb-bars > [data-apart] i { opacity: 0.5; }
+.hb-bars > [data-on] i { background: var(--hb-p, var(--havn-accent)); }
+.hb-bars > [data-on] .hb-when { color: var(--havn-text); font-weight: 600; }
+.hb-bars[data-picked] > :not([data-on]) i { opacity: 0.45; }
+.hb-first .hb-bars:not([data-tight]) .hb-room > b { font-size: 0.9375rem; }
+.hb-unit { margin: 0; font-size: 0.8125rem; line-height: 1.35; color: var(--sv-soft); }
+.hb-months > .hb-unit { margin-top: 2px; }
+.hb-acts { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 6px 0; }
+.hb-acts .sv-textlink { min-height: 40px; color: inherit; }
+
+/* A bar behind each line. */
+.hb-names { display: grid; gap: 3px; margin: 8px 0 4px; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.hb-name { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 40px; padding: 4px 10px 4px 0; border: 0; background: none; color: inherit; font: inherit; font-size: 1rem; text-align: left; }
+.hb-name > i { position: absolute; inset: 0 auto 0 -10px; width: calc((100% + 10px) * var(--part)); border-radius: 0 3px 3px 0; background: var(--hb-b, color-mix(in srgb, var(--havn-accent) 30%, transparent)); }
+.hb-names > [data-minus] .hb-name > i { background: var(--hb-r, var(--havn-red)); }
+.hb-names > [data-rest] .hb-name > i { opacity: 0.5; }
+.hb-name > span { position: relative; min-width: 0; overflow: hidden; line-height: 1.25; text-overflow: ellipsis; }
+.hb-name > b { position: relative; flex: none; font-weight: 600; line-height: 1.25; }
+button.hb-name { cursor: pointer; transition: opacity 100ms; }
+button.hb-name:is(:hover, :active) { opacity: 0.85; filter: none; }
+
+/* A number with its months: on a phone they stand beside it. */
+@media (max-width: 559px) {
+  .hb-fields .sv-tile:not(.hb-first):has(.hb-months) { display: grid; grid-template-columns: minmax(0, 1fr) 168px; column-gap: 16px; align-content: start; }
+  .hb-fields .sv-tile:not(.hb-first) .hb-months { grid-area: 1 / 2 / span 6 / 3; align-self: end; }
+  .hb-fields .sv-tile:not(.hb-first) .hb-months .hb-unit { text-align: right; }
+  .hb-fields .sv-tile:not(.hb-first):has(.hb-months) .sv-tile-figure { font-size: min(2rem, calc((100cqw - 184px) * 1.65 / var(--len, 6))); }
+}
+@media (min-width: 560px) {
+  .hb .hb-fields:not(.sv-placed), .hb .hb-cards, .hb-extra { grid-template-columns: repeat(var(--hb-n), minmax(0, 1fr)); grid-auto-rows: minmax(0, auto); --hb-n: 2; }
+  .hb .hb-fields:not(.sv-placed) > li { grid-column: span var(--w2, 1); grid-row: span var(--h2, 1); }
+  .hb .hb-cards > li:last-child:nth-child(odd), .hb-extra > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (min-width: 800px) {
+  .hb .hb-fields:not(.sv-placed), .hb .hb-cards { --hb-n: 3; }
+  .hb-fields:not(.sv-placed) > li, .hb-cards > li { min-height: 168px; }
+  :is(.hb-fields:not(.sv-placed), .hb-cards) > li:has(.hb-months, .hv-chart) { min-height: 292px; }
+  .hb .hb-fields:not(.sv-placed) > li { grid-column: span var(--w3, 1); grid-row: span var(--h3, 1); }
+  .hb .hb-fields:not(.sv-placed) > li:has(> .hb-words) { min-height: 0; }
+  .hb .hb-cards > li:last-child:nth-child(odd) { grid-column: auto; }
+  .hb .hb-cards > li:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
+  .hb .hb-cards > li:last-child:nth-child(3n + 2) { grid-column: span 2; }
+  .hb-panel .sv-tile:not(.sv-editing *, .sv-tile-add) { padding-block: 24px; border-right: 1px solid var(--hb-edge); }
+  .hb-panel .sv-tile.hb-first:not(.sv-editing *) { padding-block: 32px; }
+  .hb .hb-fields .sv-tile-figure, .hb .hb-cards .sv-figure { font-size: min(2.375rem, calc(165cqw / var(--len, 6))); }
+  .hb .hb-fields .hb-first .sv-tile-figure, .hb .hb-cards .hb-first .sv-figure { font-size: min(4.5rem, calc(165cqw / var(--len, 6))); }
+  .hb-months { --hb-h: 92px; }
+  .hb-fields .hb-months, .hb-cards .hb-months { margin-top: auto; }
+  .hb-first .hb-months { --hb-h: clamp(240px, calc(100vh - 480px), 460px); }
+  .hb-when { font-size: 0.875rem; }
+}
+@media (min-width: 1700px) {
+  .hb .hb-fields:not(.sv-placed), .hb .hb-cards { --hb-n: 4; }
+  .hb .hb-fields:not(.sv-placed) > li { grid-column: span var(--w4, 1); grid-row: span var(--h4, 1); }
+  .hb .hb-cards > li:last-child { grid-column: auto !important; }
+}
+/* Where somebody has decided where each of them stands. */
+.hb .hb-fields.sv-placed { padding: 12px var(--hb-side); }
+.hb-panel .sv-placed .sv-tile:not(.sv-editing *) { padding: 16px; border: 0; container-type: size; }
+.hb .sv-placed .sv-tile-figure { font-size: min(2.375rem, calc(165cqw / var(--len, 6)), 34cqh); }
+.hb .sv-placed .hb-first .sv-tile-figure { font-size: min(4.5rem, calc(165cqw / var(--len, 6)), 30cqh); }
+.hb .sv-placed .hb-months { --hb-h: clamp(48px, calc(100cqh - 210px), 460px); margin-top: auto; }
+
+/* ── A field that has grown ── */
+
+.hb-grown { position: fixed; inset: 0; z-index: 20; }
+.hb-grown-box, .hb-grown-in { position: absolute; inset: 0; }
+.hb-grown-box { overflow: hidden; outline: 0; }
+.hb-grown .hb-grown-in { background: none !important; color: var(--hb-t, var(--havn-text)); }
+.hb-ground { position: absolute; inset: 0; background: var(--hb-f, var(--sv-surface)); transform-origin: 0 0; will-change: transform; }
+.hb-roll { position: absolute; inset: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.hb-width { position: relative; max-width: 1080px; margin: 0 auto; padding: calc(16px + env(safe-area-inset-top)) var(--hb-side) calc(40px + env(safe-area-inset-bottom)); }
+.hb .hb-width > h2 { padding-right: 72px; font-size: 1.0625rem; line-height: 1.3; font-weight: 500; }
+.hb .hb-close { position: absolute; z-index: 2; top: calc(4px + env(safe-area-inset-top)); right: calc(var(--hb-side) - 12px); min-height: 48px; padding: 0 12px; border: 0; background: none; color: inherit; font: 500 1rem/1.3 var(--havn-font); cursor: pointer; }
+.hb .hb-close:hover { text-decoration: underline; text-underline-offset: 4px; }
+.hb-grown .hb-grown-body { display: flex; gap: 6px; padding: 4px 0 0; border: 0; border-radius: 0; background: none; container-type: inline-size; }
+.hb-grown-body .hb-months { --hb-h: clamp(150px, 27vh, 300px); margin-top: 18px; }
+.hb-grown-body .hb-bars { margin: 0 -6px; cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.hb-grown-body .hb-bars:focus-visible { outline-offset: 6px; }
+.hb-grown-body .hb-when { min-height: 24px; }
+.hb-grown-body .hb-name { min-height: 48px; }
+.hb-grown-body:has(.hb-bars[data-picked]) .sv-tile-change { visibility: hidden; }
+.hb-grown-body .sv-tile-foot { margin-top: 0; font-size: 0.9375rem; }
+.hb-grown-body > .sv-tile-body { display: contents; }
+.hb-grown-foot { padding-top: 16px; }
+@media (min-width: 800px) {
+  .hb-width { padding-top: 40px; }
+  .hb .hb-grown .hb-close { top: 27px; }
+  .hb-grown-body .hb-months { --hb-h: clamp(200px, calc(100vh - 480px), 420px); }
+  .hb-grown-body .hb-bars:not([data-tight]) .hb-room > b { font-size: 0.9375rem; }
+  .hb-grown-body .hb-room > i { left: 4px; right: 4px; }
+}
+
+/* ── The question and the menu ── */
+
+.hb-quiet :is(.hb-close, .hb-sheet nav a):focus-visible { outline: 0; }
+.hb-over { position: fixed; inset: 0; z-index: 30; display: flex; align-items: flex-end; background: rgb(5 20 17 / 0.45); animation: hb-dim 160ms ease-out; }
+.hb-sheet-trap { width: 100%; max-height: 88%; display: flex; outline: 0; animation: hb-up 240ms cubic-bezier(0.2, 0.85, 0.25, 1); }
+.hb-sheet { position: relative; flex: 1; min-width: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 20px var(--hb-side) calc(20px + env(safe-area-inset-bottom)); border-radius: 14px 14px 0 0; background: light-dark(var(--havn-bg-tertiary), var(--havn-bg-secondary)); }
+.hb-over[data-leaving] { opacity: 0; transition: opacity 180ms ease-in; }
+.hb-over[data-leaving] .hb-sheet-trap { transform: translateY(40px); transition: transform 180ms ease-in; }
+@keyframes hb-dim { from { background-color: transparent; } }
+@keyframes hb-up { from { transform: translateY(60%); opacity: 0.4; } }
+.hb .hb-sheet > .hb-close { top: 10px; }
+.hb-over-ask .hb-sheet-trap { height: 100%; max-height: none; }
+.hb-over-ask .hb-sheet { border-radius: 0; padding-top: calc(56px + env(safe-area-inset-top)); background: var(--havn-bg); }
+.hb-before { margin-top: 28px; }
+.hb-before > h3 { margin-bottom: 4px; color: var(--sv-soft); }
+.hb-menu-boards, .hb-menu-pages, .hb-menu-more { margin: 0; padding: 0; list-style: none; }
+.hb-sheet nav :is(a, button) { display: flex; align-items: center; width: 100%; min-height: 46px; padding: 6px 0; border: 0; background: none; color: inherit; font: 400 1.0625rem/1.3 var(--havn-font); text-align: left; text-decoration: none; cursor: pointer; transition: color 120ms; }
+.hb-sheet nav :is(a, button):is(:hover, :active, [aria-current]) { color: var(--sv-line); }
+.hb-sheet nav .hb-menu-boards a { min-height: 50px; padding-right: 72px; font-size: 1.3125rem; font-weight: 500; }
+.hb-sheet nav .hb-menu-boards .hb-menu-all { min-height: 44px; padding-right: 0; color: var(--sv-soft); font-size: 1.0625rem; font-weight: 400; }
+:is(.hb-menu-pages, .hb-menu-more) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+nav > * + :is(.hb-menu-pages, .hb-menu-more) { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--hb-edge); }
+.hb-sheet nav .hb-menu-more :is(a, button) { min-height: 44px; font-size: 1rem; }
+.hb-sheet nav .hb-menu-last :is(a, button) { color: var(--sv-soft); }
+.hb-menu-me { margin-top: 10px; color: var(--sv-soft); font-size: 0.875rem; }
+@media (min-width: 800px) {
+  .hb-over { align-items: flex-start; justify-content: flex-end; padding: 62px 20px 20px; }
+  .hb-sheet-trap { width: 400px; max-height: 100%; animation-name: hb-down; }
+  .hb-sheet { border-radius: 10px; }
+  .hb-over-ask { justify-content: center; }
+  .hb-over-ask .hb-sheet-trap { width: min(760px, 100%); height: auto; max-height: 100%; }
+  .hb-over-ask .hb-sheet { padding-block: 56px 28px; }
+}
+@keyframes hb-down { from { transform: translateY(-12px); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .hb-over, .hb-sheet-trap { animation: none; }
+  .hb-over[data-leaving], .hb-over[data-leaving] .hb-sheet-trap { transition: none; transform: none; }
+  .hb :is(.hb-ask, .hb-menu):active { transform: none; }
+}
+@media (forced-colors: active) {
+  .hb-room > i, .hb-name > i, .hb-line { background: CanvasText; forced-color-adjust: none; }
+  .hb-name > i { opacity: 0.25; }
+}
+@media print {
+  .hb-foot, .hb-grown, .hb-over, .hb-panel:not([data-on]) { display: none !important; }
+  .hb-boards { display: block; overflow: visible; }
+}

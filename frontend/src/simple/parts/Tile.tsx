@@ -45,6 +45,10 @@ import Slicer from "../../filters/Slicer";
 import { isSet, type Choices } from "../../filters/words";
 import { useNarrow } from "../motion";
 import { PaperContext, type WrittenTable } from "../../print/onPaper";
+import { Months, NameRows } from "../boards/Bars";
+import { CLOSED, FieldContext, useField } from "../boards/context";
+import { drawsMonths, drawsNames, namesIn } from "../boards/draws";
+import { useGrown } from "../boards/useGrown";
 import PaperTable from "../../print/PaperTable";
 
 /** What a tile on a big screen tries first. It then shows as many rows as there is height for. */
@@ -58,6 +62,8 @@ const FEW_LARGE = 4;
  */
 const PLAIN_NARROW = 3;
 const PLAIN_WIDE = 6;
+/** The lines of a table in a field that is not open. */
+const FIELD_LINES = 6;
 
 /** `items` where there is room for `most`, as `few` in engine/dashboards/forms.py: never one or two left out, nor half a week. */
 function few<T>(items: T[], most: number | null, order?: PictureData["order"], ends?: [number, number] | null, measured = false): { items: T[]; ends?: [number, number] | null } {
@@ -365,6 +371,7 @@ export function timeBeside(locale: Locale, tile: Dated, said: string[] = []): st
 export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit, href }: { tile: TileData; large?: number; rows?: number; said?: string | null; plain?: boolean; fit?: boolean; href?: string | null }) {
   const { locale, t } = useCopy();
   const rowsOf = useContext(TileRows);
+  const field = useField();
   const { form, problem } = tile;
   const name = tile.title;
   const narrow = useNarrow();
@@ -442,12 +449,22 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
   const measure = tile.metric ? measureOf({ label: counts, unit: tile.unit, title: name, unitSaid: has && picture?.form !== "bars" && !picture?.split }) : undefined;
   const when = lately ?? (at && at !== said && !saidAlready(top?.said ?? [], at) ? at : null);
   const span = top && [readOn(top.said.join(", "), when), top.among, at && ownTime(locale, tile) && t("period.whatever")].filter(Boolean).join(", ");
+  // On a board the numbers stand on the bars, or beside the names, where that is all there is to show.
+  const months = !!field && !chart && !picture && drawsMonths(tile);
+  const names = !field || chart || (listed && plain) ? null : picture ? namesIn(picture, tile.look) : form === "bars" && drawsNames(tile.look, ends) ? bars : null;
+  const fits = field && !tile.lead && top ? ({ "--len": top.text.length } as CSSProperties) : undefined;
   return (
     <>
-      {has && !meter && (
+      {has && !meter && field?.picked && (
+        <p className="sv-tile-figure" style={fits}>
+          {field.picked.text}
+          <small>{field.picked.when}</small>
+        </p>
+      )}
+      {has && !meter && !field?.picked && (
         <p
           className={`sv-tile-figure${tile.lead ? " sv-named" : ""}${grownBy ? " sv-tile-grown" : ""}`}
-          style={grownBy ? ({ "--sv-grown": grownBy } as CSSProperties) : undefined}
+          style={grownBy ? ({ "--sv-grown": grownBy } as CSSProperties) : fits}
         >
           {tile.lead ? top!.text : card ? <span style={card.color ? { color: card.color } : undefined}>{card.text}</span> : top!.text}
           {span && <small>{span}</small>}
@@ -494,8 +511,10 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
         />
       )}
       {chart && picture && <LeftOut of={picture} />}
+      {months && <Months points={tile.points!} grain={tile.grain} unit={tile.unit} marked={marked} name={name} column={tile.mark_column} say={(v) => say(v)} />}
+      {names && names.length > 0 && <NameRows rows={names} unit={tile.unit} amounts={how} name={name} column={tile.mark_column} rest={picture?.rest} note={picture ? <LeftOut of={picture} /> : left} />}
       <Marked column={tile.mark_column}>
-        {!chart && picture && !(listed && plain) && (
+        {!chart && picture && !names && !(listed && plain) && (
           <Picture
             picture={drawn ? { ...picture, rows: all ? picture.rows : drawn.items, rest: picture.rest && all, left: all ? picture.left : null, shown: drawn.items.length, ends: drawn.ends } : picture}
             name={name}
@@ -508,7 +527,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
             total={tile.lead ? null : totalOfAll(tile.of, tile.value)}
           />
         )}
-        {!chart && !picture && (form === "line" || form === "column") && !!tile.points?.length && (
+        {!months && !chart && !picture && (form === "line" || form === "column") && !!tile.points?.length && (
           <CountedIn.Provider value={wordOf(counts, tile.unit, tile.type)}>
             <TimeChart
               points={tile.points}
@@ -527,7 +546,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
             />
           </CountedIn.Provider>
         )}
-        {!chart && !picture && form === "bars" && bars.length > 0 && !(listed && plain) && (
+        {!names && !chart && !picture && form === "bars" && bars.length > 0 && !(listed && plain) && (
           <Bars
             rows={bars}
             // Eight times "dager" says no more than once in the figure above.
@@ -549,7 +568,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
         )}
       </Marked>
       {!chart && form === "table" && tile.table && !(listed && (plain || tile.table.columns.length < 3)) && (
-        <SmallTable table={tile.table} label={name} most={most} measured={!!large} plain={plain} config={made?.config} amounts={how} of={tile.metric} onOpen={rowsOf ? (at) => rowsOf(tile, at) : undefined} />
+        <SmallTable table={tile.table} label={name} most={field && !field.open ? FIELD_LINES : most} measured={!!large} plain={plain} config={made?.config} amounts={how} of={tile.metric} onOpen={rowsOf ? (at) => rowsOf(tile, at) : undefined} />
       )}
       {(how === "thousand" || how === "million") && form !== "figure" && !(form === "table" && made?.config?.columnFormats) && <p className="sv-tile-note">{t(`tile.in_${how}s`)}</p>}
       {tile.left_out && <p className="sv-tile-note">{tile.left_out}</p>}
@@ -600,6 +619,7 @@ function LeftOut({ of }: { of: PictureData }) {
 
 function SqlBody({ tile, large, rows: room, fit }: { tile: TileData; large: number; rows: number; fit?: boolean }) {
   const { locale } = useCopy();
+  const field = useField();
   const { result } = tile;
   if (!result) return null;
   const { columns, rows } = result;
@@ -634,7 +654,7 @@ function SqlBody({ tile, large, rows: room, fit }: { tile: TileData; large: numb
   return (
     <SmallTable
       label={tile.title}
-      most={large ? room : null}
+      most={large ? room : field && !field.open ? FIELD_LINES : null}
       measured={!!large}
       config={tile.config}
       table={{
@@ -720,11 +740,16 @@ interface Props {
   fit?: boolean;
   /** Told when there is not height enough on the big screen for what the tile shows. */
   cramped?: (tile: string) => void;
+  /** Its colours on a board, where a tile is a field that grows when it is pressed. */
+  tone?: string;
   children?: ReactNode;
 }
 
+/** How long a field that is closing leaves the page before something else is done to it. */
+const CLOSED_MS = 120;
+
 /** One tile as it is read. The title is the link; a click anywhere on the tile that is not on a control follows it too. */
-export default function Tile({ tile, large, said, href, plain, quiet = plain, fit, cramped, children }: Props) {
+export default function Tile({ tile, large, said, href, plain, quiet = plain, fit, cramped, tone, children }: Props) {
   const [body, rows] = useRoom(tile, large, cramped);
   const offered = useContext(TileMarks);
   const page = useContext(FilterContext);
@@ -735,25 +760,63 @@ export default function Tile({ tile, large, said, href, plain, quiet = plain, fi
   const units = unitsNote(tile.made?.config ?? (tile.form === "table" ? null : (tile.config as ChartConfig | null)), tile.title, locale);
   const named = namesTime(locale, tile) ? tile.title : over(tile.title, tile.time);
   const dates = datesBeside(locale, tile, said);
+  // On a board it is a field, which grows when it is pressed. What is only read, or used where it stands, does not.
+  const inField = tone !== undefined;
+  const grows = inField && tile.form !== "text" && !tile.image && !tile.filter && !tile.problem;
+  const { press, grown, close } = useGrown(grows);
+  // What changes the page closes the field first, so that the page is seen to change.
+  const inside = useMemo<MarkActions | null>(
+    () => marks && ((...at) => marks(...at).map((a, i) => (i ? { ...a, run: () => (close(), setTimeout(a.run, CLOSED_MS)) } : a))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [marks],
+  );
+  const beside = (
+    <>
+      {units && <span className="sv-small">{` ${units}`}</span>}
+      {dates && <span className="sv-small sv-tile-dates">{` ${dates}`}</span>}
+    </>
+  );
+  const shown = (acts: MarkActions | null) => (
+    <OnPageContext.Provider value={here}>
+      <MarkContext.Provider value={acts}>
+        <TileBody tile={tile} large={large} rows={rows} said={said} plain={plain} fit={fit && !inField} href={href} />
+      </MarkContext.Provider>
+    </OnPageContext.Provider>
+  );
   return (
-    <article className={`sv-tile${href ? " sv-tile-open" : ""}${tile.note?.plain ? " sv-tile-bare" : ""}`} style={surface(tile.background)} onClick={openTile(href, state)}>
-      {tile.title && <h2>{href ? <Link href={href} state={state}>{named}</Link> : named}{units && <span className="sv-small">{` ${units}`}</span>}{dates && <span className="sv-small sv-tile-dates">{` ${dates}`}</span>}</h2>}
-      {children}
-      {!plain && <PeriodNote tile={tile} />}
-      <div ref={body} className="sv-tile-body">
-        <ToAnswer href={href} state={state}>
-          <OnPageContext.Provider value={here}>
-            <MarkContext.Provider value={marks}>
-              <TileBody tile={tile} large={large} rows={rows} said={said} plain={plain} fit={fit} href={href} />
-            </MarkContext.Provider>
-          </OnPageContext.Provider>
-        </ToAnswer>
-      </div>
-      <div className="sv-tile-foot">
-        <TileNotes tile={tile} />
-        {plain && <PeriodNote tile={tile} />}
-        <TrustLine tile={tile} quiet={quiet} />
-      </div>
-    </article>
+    <>
+      <FieldContext.Provider value={inField ? CLOSED : null}>
+        <article className={`sv-tile${href || grows ? " sv-tile-open" : ""}${tile.note?.plain ? " sv-tile-bare" : ""}${tone ? ` ${tone}` : ""}`} style={surface(tile.background)} onClickCapture={press} onClick={openTile(href, state)}>
+          {tile.title && <h2>{href ? <Link href={href} state={state}>{named}</Link> : named}{beside}</h2>}
+          {children}
+          {!plain && <PeriodNote tile={tile} />}
+          <div ref={body} className="sv-tile-body">
+            <ToAnswer href={href} state={state}>
+              {shown(marks)}
+            </ToAnswer>
+          </div>
+          <div className="sv-tile-foot">
+            <TileNotes tile={tile} />
+            {plain && <PeriodNote tile={tile} />}
+            <TrustLine tile={tile} quiet={quiet} />
+          </div>
+        </article>
+      </FieldContext.Provider>
+      {grown({
+        title: <>{named}{beside}</>,
+        href,
+        state,
+        children: (
+          <>
+            <PeriodNote tile={tile} />
+            <div className="sv-tile-body">{shown(inside)}</div>
+            <div className="sv-tile-foot">
+              <TileNotes tile={tile} />
+              <TrustLine tile={tile} />
+            </div>
+          </>
+        ),
+      })}
+    </>
   );
 }

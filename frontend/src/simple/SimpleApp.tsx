@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../AuthContext";
 import SessionGate from "../SessionGate";
@@ -54,10 +54,18 @@ import "./simple.css";
 import Waiting from "../Waiting";
 import { endViewAs, viewAs } from "../viewAs";
 import { brought } from "./brought";
+import { OfferedContext, useBoardsChosen } from "./boards/choice";
+import { useBoards } from "./boards/context";
+import Frame from "./boards/Frame";
+import Pager from "./boards/Pager";
+import "./boards/boards.css";
 
 function Page() {
   const { t } = useCopy();
   const route = useRoute();
+  const bar = useContext(BarContext);
+  const boards = useBoards();
+  if (boards && (route.page === "home" || route.page === "dashboard")) return <Pager open={route.page === "dashboard" ? route.id : null} bar={bar} />;
   switch (route.page) {
     case "home":
       return <Home />;
@@ -194,30 +202,9 @@ function Shell({ off }: { off: boolean }) {
   useCellSum();
   const away = useAway<HTMLDivElement>();
   const old = useOldNumbers();
-  return (
-    <EngineerContext.Provider value={engineer}>
-    <div className="sv" ref={away}>
-      {viewAs() && (
-        <div className="sv-as" role="status">
-          <span>{t(AS_ROLE[viewAs()!] ?? "as.person", { name: viewAs()!.replace(/^user:/, "") })}</span>
-          <button type="button" className="sv-textlink" onClick={endViewAs}>{t("as.end")}</button>
-        </div>
-      )}
-      {!off && <WentBack />}
-      <header className="sv-top">
-        <Link href="/simple" aria-label={`havn, ${t("nav.home").toLowerCase()}`}>
-          havn
-        </Link>
-        {!off && (
-          <TopLinks />
-        )}
-        {!off && <MeMenu />}
-        {off && engineer && (
-          <Link href="/" className="sv-top-right">
-            {t("nav.engineer")}
-          </Link>
-        )}
-      </header>
+  const boards = useBoardsChosen() && !off;
+  const under = (
+    <>
       {old && (
         <p className="sv-old" role="status">
           {t("state.old", { when: when(locale, new Date(old).toISOString()) })}
@@ -238,6 +225,37 @@ function Shell({ off }: { off: boolean }) {
         )}
       </main>
       <div className="sv-bar" ref={setBar} />
+    </>
+  );
+  return (
+    <EngineerContext.Provider value={engineer}>
+    <div className={boards ? "sv hb" : "sv"} ref={away}>
+      {viewAs() && (
+        <div className="sv-as" role="status">
+          <span>{t(AS_ROLE[viewAs()!] ?? "as.person", { name: viewAs()!.replace(/^user:/, "") })}</span>
+          <button type="button" className="sv-textlink" onClick={endViewAs}>{t("as.end")}</button>
+        </div>
+      )}
+      {!off && <WentBack />}
+      {boards ? (
+        <Frame>{under}</Frame>
+      ) : (
+        <>
+          <header className="sv-top">
+            <Link href="/simple" aria-label={`havn, ${t("nav.home").toLowerCase()}`}>
+              havn
+            </Link>
+            {!off && <TopLinks />}
+            {!off && <MeMenu />}
+            {off && engineer && (
+              <Link href="/" className="sv-top-right">
+                {t("nav.engineer")}
+              </Link>
+            )}
+          </header>
+          {under}
+        </>
+      )}
     </div>
     </EngineerContext.Provider>
   );
@@ -314,7 +332,9 @@ export default function SimpleApp() {
     );
   const shell = (
     <LocaleContext.Provider value={locale}>
-      <Shell off={!config.enabled} />
+      <OfferedContext.Provider value>
+        <Shell off={!config.enabled} />
+      </OfferedContext.Provider>
     </LocaleContext.Provider>
   );
   return config.enabled ? (

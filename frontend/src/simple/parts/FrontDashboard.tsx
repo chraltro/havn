@@ -32,17 +32,19 @@ import { tileName, type Holding } from "./TileGrid";
 
 type Front = { dashboard: Dashboard | null; build: boolean };
 
-/** The dashboard for the front page: null while it is looked up, `dashboard: null` when there is none. */
-/** The dashboard on the front page. `awaited`: there was one here last time, and it is on its way. */
-export function useFront(): { front: Front | null; awaited?: boolean; reload: () => Promise<void>; choose: () => Promise<void> } {
+/**
+ * The dashboard on the front page: null while it is looked up, `dashboard: null` when there is none.
+ * `awaited`: there was one here last time, and it is on its way. `elsewhere`: something else draws it.
+ */
+export function useFront(elsewhere = false): { front: Front | null; awaited?: boolean; reload: () => Promise<void>; choose: () => Promise<void> } {
   const { locale } = useCopy();
-  const list = useLoad<DashboardList>(() => dashboards.list(locale), [locale], () => listKey(locale));
+  const list = useLoad<DashboardList | null>(async () => (elsewhere ? null : dashboards.list(locale)), [locale, elsewhere], () => (elsewhere ? null : listKey(locale)));
   // Until the list has said which one it is, the one shown last time is asked for.
-  const id = list.data ? list.data.front : list.failure ? null : lastFront();
+  const id = elsewhere ? null : list.data ? list.data.front : list.failure ? null : lastFront();
   const listed = list.data?.front;
   useEffect(() => {
-    if (listed !== undefined) rememberFront(listed);
-  }, [listed]);
+    if (listed !== undefined && !elsewhere) rememberFront(listed);
+  }, [listed, elsewhere]);
   const shown = useLoad<Dashboard | null>(
     async () => (id ? dashboards.get(id, chosenPeriod(id), locale) : null),
     [id, locale],

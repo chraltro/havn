@@ -14,10 +14,12 @@ interface Props {
   edit: () => void;
   order: (slug: string, order: string[]) => unknown;
   remove: (answer: AnswerCard) => void;
+  /** The ground of each, on a board. */
+  tone?: (at: number) => string;
 }
 
 /** The answers the reader has put on their front page, which they move and take off as they like. */
-export default function FrontCards({ answers, pending, checking, editing, edit, order, remove }: Props) {
+export default function FrontCards({ answers, pending, checking, editing, edit, order, remove, tone }: Props) {
   const { t } = useCopy();
   const box = useRef<HTMLUListElement>(null);
   const [menu, setMenu] = useState<{ answer: AnswerCard; x: number; y: number } | null>(null);
@@ -40,11 +42,12 @@ export default function FrontCards({ answers, pending, checking, editing, edit, 
   });
   return (
     <>
-      <ul className="sv-cards" ref={box} data-holds="" data-arranging={editing ? "" : undefined}>
-        {answers.map((a) => (
+      <ul className={tone ? "sv-cards hb-cards" : "sv-cards"} ref={box} data-holds="" data-arranging={editing ? "" : undefined}>
+        {answers.map((a, i) => (
           <AnswerTile
             key={a.slug}
             answer={a}
+            tone={tone?.(i)}
             pending={pending}
             checking={checking.includes(a.slug)}
             tools={editing && <HoldTools name={a.title} label={t("dash.off_front")} remove={() => remove(a)} />}

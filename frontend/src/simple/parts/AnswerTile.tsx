@@ -4,6 +4,10 @@ import { measureOf } from "../../charts/measure";
 import Waiting from "../../Waiting";
 import TimeChart from "../../charts/TimeChart";
 import { CountedIn } from "../../charts/Tooltip";
+import { Months, NameRows } from "../boards/Bars";
+import { CLOSED, FieldContext, useField } from "../boards/context";
+import { drawsMonths, namesIn } from "../boards/draws";
+import { useGrown } from "../boards/useGrown";
 import { useCopy } from "../context";
 import { measuredAs, over, when, wordOf } from "../format";
 import { ofOne, overTime } from "../chartLook";
@@ -27,12 +31,15 @@ const POINTS = 13;
 /** The chart of a saved answer in small; nothing for one without. */
 export function SmallChart({ answer, height = 130 }: { answer: AnswerCard; height?: number }) {
   const { locale } = useCopy();
+  const field = useField();
   const { headline, chart } = answer;
   const measure = headline ? measureOf({ label: columnLabel(locale, headline.metric, headline.label ?? undefined), unit: headline.unit, title: answer.title, unitSaid: !headline.opening }) : undefined;
   if (!headline || headline.impossible) return null;
   if (headline.picture) {
     const { picture } = headline;
     if (!picture.rows.length) return null;
+    const names = field && namesIn(picture, headline.look);
+    if (names) return <NameRows rows={names} unit={headline.unit} amounts={headline.look?.amounts} name={answer.title} rest={picture.rest} />;
     return <Picture picture={picture} look={headline.look} name={answer.title} measure={measure} height={height} fill={picture.form !== "bars"} total={headline.lead ? null : totalOfAll(headline.of, headline.value)} />;
   }
   if (headline.periods.length > 1) {
@@ -41,6 +48,9 @@ export function SmallChart({ answer, height = 130 }: { answer: AnswerCard; heigh
     const points = headline.periods.slice(0, Math.max(POINTS, own + 2)).reverse();
     if (points.every((p) => p[1] === null)) return null;
     const at = points.findIndex((p) => p[0] === headline.period);
+    const marked = at < 0 ? null : { start: points[at][0].slice(0, 10), end: points[at + 1]?.[0].slice(0, 10) ?? "9999-12-31" };
+    if (field && drawsMonths({ form: overTime(chart) === "line" ? "line" : "column", grain: headline.grain, points, look: headline.look }))
+      return <Months points={points} grain={headline.grain} unit={headline.unit} marked={marked} name={answer.title} say={measuredAs(locale, headline.look?.amounts, headline.unit)} />;
     return (
       <CountedIn.Provider value={wordOf(columnLabel(locale, headline.metric, headline.label ?? undefined), headline.unit, headline.type)}>
         <TimeChart
@@ -48,7 +58,7 @@ export function SmallChart({ answer, height = 130 }: { answer: AnswerCard; heigh
           form={overTime(chart)}
           grain={headline.grain}
           unit={headline.unit}
-          marked={at < 0 ? null : { start: points[at][0].slice(0, 10), end: points[at + 1]?.[0].slice(0, 10) ?? "9999-12-31" }}
+          marked={marked}
           name={columnLabel(locale, headline.metric, headline.label ?? undefined).toLowerCase()}
           config={ofOne(headline.look, headline.metric)}
           measure={measure}
@@ -88,59 +98,82 @@ function SmallList({ answer }: { answer: AnswerCard }) {
   );
 }
 
-/** A saved answer on the front page: the number, one sentence, its chart in small, and whether it is checked. */
-export default function AnswerTile({ answer, pending, checking, tools }: { answer: AnswerCard; pending?: boolean; checking: boolean; tools?: ReactNode }) {
+function AnswerBody({ answer, pending, checking }: { answer: AnswerCard; pending?: boolean; checking: boolean }) {
   const { locale, t } = useCopy();
+  const field = useField();
   const { headline, preview } = answer;
   const opening = openedWith(locale, headline);
   const line = checksLine(locale, answer.checks, answer.status, checking);
   const href = `/simple/a/${encodeURIComponent(answer.slug)}`;
   return (
+    <>
+      {pending ? (
+        <Waiting label={t("state.loading")} />
+      ) : opening ? (
+        <Opening of={opening} label={answer.title} />
+      ) : headline && headline.value !== null ? (
+        <>
+          {field?.picked ? (
+            <p className="sv-figure">
+              {field.picked.text} <small>{field.picked.when}</small>
+            </p>
+          ) : (
+            <Figure headline={headline} live />
+          )}
+          <p className="sv-cap">{headlineSentence(locale, headline, preview?.columns ?? [], true)}</p>
+          {headline.left && <p className="sv-cap">{headline.left}</p>}
+          <Told of={headline.told} className="sv-cap" said />
+        </>
+      ) : (
+        <p className="sv-cap">{headline?.yours && !preview?.rows.length ? headline.yours : headline?.period && !headline.impossible ? headlineSentence(locale, headline, []) : headline?.covers && headline.value === null && !headline.few && !headline.impossible ? headline.covers : t(headline?.few ? "tile.few" : headline?.impossible ? "figure.impossible" : preview ? "home.no_figure" : "home.unreadable")}</p>
+      )}
+      {headline?.yours && !!preview?.rows.length && <p className="sv-small">{headline.yours}</p>}
+      <Caveat text={answer.caveat} short />
+      {!opening && (
+        <ToAnswer href={href}>
+          {isList(answer) ? (
+            <SmallList answer={answer} />
+          ) : headline?.than_usual ? (
+            // The day is said in words, and the other days are there for whoever wants them.
+            <Disclosure label={t("tile.days")}>
+              <SmallChart answer={answer} />
+            </Disclosure>
+          ) : (
+            <SmallChart answer={answer} />
+          )}
+        </ToAnswer>
+      )}
+      {headline?.comparison?.spans && chartHolds(locale, headline) && <p className="sv-tile-note">{chartHolds(locale, headline)}</p>}
+      {headline?.covers && <p className="sv-tile-note">{headline.covers}</p>}
+      {preview && (
+        <p className="sv-line sv-tile-foot">
+          {line.tone !== "pass" && <Mark tone={line.tone} />}
+          <span>{trustLine(locale, line, answer.updated_at && when(locale, answer.updated_at))}</span>
+        </p>
+      )}
+    </>
+  );
+}
+
+/** A saved answer on the front page: the number, one sentence, its chart in small, and whether it is checked. */
+export default function AnswerTile({ answer, pending, checking, tools, tone }: { answer: AnswerCard; pending?: boolean; checking: boolean; tools?: ReactNode; tone?: string }) {
+  const { headline } = answer;
+  const href = `/simple/a/${encodeURIComponent(answer.slug)}`;
+  const name = over(answer.title, answer.time);
+  const { press, grown } = useGrown(tone !== undefined && !pending && !!headline && !headline.impossible);
+  const inside = <AnswerBody answer={answer} pending={pending} checking={checking} />;
+  return (
     <li data-tile={answer.slug}>
       {tools}
-      <article className="sv-tile sv-tile-open" onClick={openTile(href)}>
-        <h2>
-          <Link href={href}>{over(answer.title, answer.time)}</Link>
-        </h2>
-        {pending ? (
-          <Waiting label={t("state.loading")} />
-        ) : opening ? (
-          <Opening of={opening} label={answer.title} />
-        ) : headline && headline.value !== null ? (
-          <>
-            <Figure headline={headline} live />
-            <p className="sv-cap">{headlineSentence(locale, headline, preview?.columns ?? [], true)}</p>
-            {headline.left && <p className="sv-cap">{headline.left}</p>}
-            <Told of={headline.told} className="sv-cap" said />
-          </>
-        ) : (
-          <p className="sv-cap">{headline?.yours && !preview?.rows.length ? headline.yours : headline?.period && !headline.impossible ? headlineSentence(locale, headline, []) : headline?.covers && headline.value === null && !headline.few && !headline.impossible ? headline.covers : t(headline?.few ? "tile.few" : headline?.impossible ? "figure.impossible" : preview ? "home.no_figure" : "home.unreadable")}</p>
-        )}
-        {headline?.yours && !!preview?.rows.length && <p className="sv-small">{headline.yours}</p>}
-        <Caveat text={answer.caveat} short />
-        {!opening && (
-          <ToAnswer href={href}>
-            {isList(answer) ? (
-              <SmallList answer={answer} />
-            ) : headline?.than_usual ? (
-              // The day is said in words, and the other days are there for whoever wants them.
-              <Disclosure label={t("tile.days")}>
-                <SmallChart answer={answer} />
-              </Disclosure>
-            ) : (
-              <SmallChart answer={answer} />
-            )}
-          </ToAnswer>
-        )}
-        {headline?.comparison?.spans && chartHolds(locale, headline) && <p className="sv-tile-note">{chartHolds(locale, headline)}</p>}
-        {headline?.covers && <p className="sv-tile-note">{headline.covers}</p>}
-        {preview && (
-          <p className="sv-line sv-tile-foot">
-            {line.tone !== "pass" && <Mark tone={line.tone} />}
-            <span>{trustLine(locale, line, answer.updated_at && when(locale, answer.updated_at))}</span>
-          </p>
-        )}
-      </article>
+      <FieldContext.Provider value={tone === undefined ? null : CLOSED}>
+        <article className={`sv-tile sv-tile-open${tone ? ` ${tone}` : ""}`} onClickCapture={press} onClick={openTile(href)}>
+          <h2>
+            <Link href={href}>{name}</Link>
+          </h2>
+          {inside}
+        </article>
+      </FieldContext.Provider>
+      {grown({ title: name, href, children: inside })}
     </li>
   );
 }

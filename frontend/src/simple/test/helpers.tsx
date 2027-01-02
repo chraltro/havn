@@ -45,6 +45,8 @@ export type Handler = (url: string, init: RequestInit) => Reply | Promise<Reply>
 export function serve(handler: Handler, remember = false) {
   // Another server: a page opened now is not to show first what an earlier one in the same test left.
   if (!remember) seen.forget();
+  // The view in its look from before, unless the test says otherwise (boards.test.tsx).
+  if (!localStorage.getItem("havn_simple_shape")) localStorage.setItem("havn_simple_shape", "before");
   const calls: { at: string; body: any; was?: any }[] = [];
   vi.stubGlobal(
     "fetch",

@@ -4,6 +4,7 @@ import { useCopy } from "../context";
 import { keepQuestion, keptQuestion, type KeptQuestion } from "../keptQuestion";
 import { isMine } from "../mine";
 import { lostNetwork } from "../problems";
+import { useRoute } from "../route";
 import { start as open, type Begun, type Known } from "../start";
 import type { Home } from "../types";
 
@@ -52,6 +53,10 @@ export function useStart(home: Home | null, resume = false) {
     };
   }, []);
 
+  // What outlives the page it was started from is ready again on the next.
+  const at = JSON.stringify(useRoute());
+  useEffect(() => setStarting(false), [at]);
+
   const send = async (kind: Kind, known: Known, kept: KeptQuestion | null) => {
     if (busy.current) return;
     busy.current = true;
@@ -60,6 +65,7 @@ export function useStart(home: Home | null, resume = false) {
     try {
       await open(kind, locale, known, begun, keep);
       keepQuestion(null);
+      if (here.current) setWaiting(null);
     } catch (e) {
       if (known.ask && !(e instanceof StatusError) && lostNetwork(e)) {
         keep();

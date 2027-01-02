@@ -1201,7 +1201,7 @@ describe("the shell", () => {
     const again = await visit("/simple/settings", (at) => (at === "GET /simple/settings" ? { body: { can_manage: false } } : { status: 404, body: {} }));
     expect(await screen.findByText(/Enheten har høy kontrast på/)).toBeInTheDocument();
     await again.user.click(screen.getByRole("button", { name: "Meny" }));
-    expect(screen.queryByRole("menuitem", { name: /^Bytt til/ })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /^Bytt til (lys|mørk)/ })).toBeNull();
   });
 
   it("lets the bar slide away for somebody reading downwards, and back", async () => {

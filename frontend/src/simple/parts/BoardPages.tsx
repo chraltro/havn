@@ -3,6 +3,7 @@ import { BrandContext } from "../../charts/brand";
 import { useCopy } from "../context";
 import type { Dashboard, Tile } from "../dashboards";
 import { useMedia } from "../motion";
+import { hasBackground } from "../themes";
 import { STACKED } from "./placing";
 import TileGrid, { type Edits, type Holding } from "./TileGrid";
 
@@ -37,7 +38,7 @@ function Pages({ board, page: asked, onPage, children, ...grid }: Props) {
   const stacked = useMedia(STACKED);
   const [own, setOwn] = useState<string | null>(null);
   const { tiles, arranged, own_colours: colours, pages = [] } = board;
-  const show = { ...grid, arranged, colours, pages };
+  const show = { ...grid, arranged, colours, pages, themed: hasBackground(board.theme) };
   if (pages.length < 2) return <TileGrid {...show} tiles={tiles}>{children}</TileGrid>;
   const on = (id: string) => tiles.filter((x) => (x.page ?? pages[0].id) === id);
   if (stacked)

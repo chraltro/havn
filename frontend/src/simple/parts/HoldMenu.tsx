@@ -18,6 +18,9 @@ interface Props {
   close: () => void;
 }
 
+/** topInPlace.ts moves the page a pixel and back, which is nobody scrolling. */
+const SLACK = 4;
+
 /** What can be done with the tile that was held, where the finger was. */
 export default function HoldMenu({ x, y, label, items, close }: Props) {
   const { box, onKeyDown } = useMenu(true, close);
@@ -26,7 +29,8 @@ export default function HoldMenu({ x, y, label, items, close }: Props) {
   // The finger that opened it may have taken the keyboard elsewhere, and the tile scrolls away from under it.
   useEffect(() => {
     const key = (e: globalThis.KeyboardEvent) => e.key === "Escape" && shut.current();
-    const scroll = () => shut.current();
+    const from = window.scrollY;
+    const scroll = () => Math.abs(window.scrollY - from) > SLACK && shut.current();
     document.addEventListener("keydown", key);
     window.addEventListener("scroll", scroll, { passive: true });
     return () => {

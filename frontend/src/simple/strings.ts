@@ -2,11 +2,13 @@
 import { JUDGE_STRINGS } from "../judge/words";
 import { TIDY_STRINGS } from "../tidy/words";
 import { BOOK_STRINGS } from "./bookStrings";
+import { BOARD_STRINGS } from "./boards/strings";
 import { DASH_STRINGS } from "./dashStrings";
 import type { Locale } from "./types";
 
 export const STRINGS = {
   ...BOOK_STRINGS,
+  ...BOARD_STRINGS,
   ...DASH_STRINGS,
   ...JUDGE_STRINGS,
   ...TIDY_STRINGS,

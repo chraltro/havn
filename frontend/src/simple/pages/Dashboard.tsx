@@ -3,6 +3,7 @@ import { Kept, sawDashboard, type Steps } from "../../api";
 import { simple, StatusError } from "../api";
 import { useOthers, writing } from "./useOthers";
 import { dashboardPath } from "../../navigation";
+import { useBoards, usePanel } from "../boards/context";
 import { asChosen, filtersInAddress, withFilters } from "../../filterAddress";
 import { useCopy, useEngineerLink } from "../context";
 import {
@@ -138,7 +139,22 @@ function AddTile({ list, on, add, id }: { list: DashboardList | null; on: string
   );
 }
 
-export default function Dashboard({ id }: { id: string }) {
+interface Props {
+  id: string;
+  /** The tiles on it, or none where it could not be read, for the page it stands on. */
+  onTiles?: (tiles: TileData[]) => void;
+  /** What follows right after the tiles, on a board. */
+  children?: ReactNode;
+}
+
+export default function Dashboard({ id, onTiles, children }: Props) {
+  const boards = useBoards();
+  const panel = usePanel();
+  // One beside the board that is looked at reads its numbers, and does nothing else until it is its turn.
+  const on = !panel || panel.on;
+  /** It has been looked at: one beside the page on the screen has shown nobody its numbers yet. */
+  const [shown, setShown] = useState(on);
+  if (on && !shown) setShown(true);
   const { ShowSomebody } = brought();
   const { locale, t, why } = useCopy();
   const engineer = useEngineerLink();
@@ -146,7 +162,7 @@ export default function Dashboard({ id }: { id: string }) {
   const period = useRef(chosenPeriod(id));
   const [chosen, setChosen] = useState(period.current);
   const [waiting, setWaiting] = useState(false);
-  const picked = useRef<Picked>({ ...NOTHING_PICKED, filters: filtersInAddress() });
+  const picked = useRef<Picked>(on ? { ...NOTHING_PICKED, filters: filtersInAddress() } : NOTHING_PICKED);
   const [chose, setChose] = useState(picked.current);
   const [page, setPage] = useState<string | null>(null);
   const [rowsOf, setRowsOf] = useState<MarkAt | null>(null);
@@ -156,7 +172,7 @@ export default function Dashboard({ id }: { id: string }) {
     () => dashboardKey(id, period.current, locale, picked.current),
   );
   const [list, setList] = useState<DashboardList | null>(null);
-  const [editing, setEditing] = useState(() => !!(window.history.state as { edit?: boolean } | null)?.edit);
+  const [editing, setEditing] = useState(() => on && !!(window.history.state as { edit?: boolean } | null)?.edit);
   /** Something was moved or taken off by holding it, which can be undone at once. */
   const [held, setHeld] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -183,12 +199,22 @@ export default function Dashboard({ id }: { id: string }) {
     if (edit && !list) dashboards.list(locale).then(setList, () => {});
   }, [edit, list, locale]);
 
-  useStaleChecks(data?.tiles, reload);
+  useEffect(() => {
+    if (data || failure) onTiles?.(data?.tiles ?? []);
+  }, [data, failure, onTiles]);
+  const still = boards?.setStill;
+  useEffect(() => {
+    if (!panel || !on) return;
+    still?.(edit && !empty);
+    return () => still?.(false);
+  }, [panel, on, edit, empty, still]);
+
+  useStaleChecks(on ? data?.tiles : undefined, reload);
   const updating = !!data?.refresh.running;
   const [by, setOthers] = useState<Steps["others"] | null>(null);
   useEffect(() => sawDashboard(id, data?.steps), [id, data?.steps]);
   // What others do meanwhile comes on by itself, but not under the hands of somebody who is writing.
-  useOthers(id, data?.steps?.rev, locale, (steps) => {
+  useOthers(id, on ? data?.steps?.rev : undefined, locale, (steps) => {
     if (line.current.waiting || writing() || document.documentElement.dataset.lifting !== undefined) return;
     setOthers(steps.others);
     return reload();
@@ -197,10 +223,10 @@ export default function Dashboard({ id }: { id: string }) {
   ahead.current = data;
   const shownPeriod = data?.period.id;
   useEffect(() => {
-    if (!ahead.current || !shownPeriod || updating || edit || isPicked(picked.current)) return;
+    if (!on || !ahead.current || !shownPeriod || updating || edit || isPicked(picked.current)) return;
     return readAhead(ahead.current, locale);
-  }, [shownPeriod, updating, edit, locale]);
-  useProgress(updating, () => dashboards.progress(id), reload, (refresh) => setData((d) => d && { ...d, refresh }));
+  }, [on, shownPeriod, updating, edit, locale]);
+  useProgress(updating && on, () => dashboards.progress(id), reload, (refresh) => setData((d) => d && { ...d, refresh }));
   // Said to whoever saw it start.
   const [fresh, setFresh] = useState(false);
   const [updates, setUpdates] = useState(0);
@@ -311,7 +337,7 @@ export default function Dashboard({ id }: { id: string }) {
     return () => on.forEach((kind) => document.removeEventListener(kind, note));
   }, []);
   useEffect(() => {
-    if (!edit) return;
+    if (!edit || !on) return;
     const press = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
       const way = !(e.ctrlKey || e.metaKey) || e.altKey ? null : key === "z" ? (e.shiftKey ? "redo" : "undo") : key === "y" ? "redo" : null;
@@ -323,7 +349,7 @@ export default function Dashboard({ id }: { id: string }) {
     };
     window.addEventListener("keydown", press);
     return () => window.removeEventListener("keydown", press);
-  }, [back, edit, redoes, undoes]);
+  }, [back, edit, on, redoes, undoes]);
 
   const latest = useRef<(next: Picked) => Promise<void>>(async () => {});
   const others = data?.pages;
@@ -358,7 +384,25 @@ export default function Dashboard({ id }: { id: string }) {
     [chose, id, starts],
   );
 
-  if (!data) return <LoadState failure={failure} retry={reload} />;
+  // The address bar is the board's that is looked at: it gets back what was chosen here, unless it says something itself.
+  const wasOn = useRef(on);
+  useEffect(() => {
+    const came = on && !wasOn.current;
+    wasOn.current = on;
+    if (!came) return;
+    if ((window.history.state as { edit?: boolean } | null)?.edit) setEditing(true);
+    const asked = filtersInAddress();
+    if (Object.keys(asked).length) void latest.current({ ...picked.current, filters: asked });
+    else if (isPicked(picked.current)) window.history.replaceState(window.history.state, "", withFilters(window.location.pathname + window.location.search, picked.current.filters));
+  }, [on]);
+
+  if (!data)
+    return (
+      <>
+        <LoadState failure={failure} retry={reload} />
+        {failure && children}
+      </>
+    );
 
   const pick = async (next: string | null, all = edit) => {
     const usual = next === null || (next === data.usual_period && !data.own_periods);
@@ -528,6 +572,7 @@ export default function Dashboard({ id }: { id: string }) {
       await dashboards.onFront(id, on);
       setData((d) => d && { ...d, front: on });
       setNote(t(on ? "answer.on_front" : "answer.off_front"));
+      boards?.renamed();
     } catch (e) {
       setNote(why(e));
     }
@@ -567,98 +612,143 @@ export default function Dashboard({ id }: { id: string }) {
     : load.failed.length > 0
       ? data.can.refresh && t("dash.refresh_failed", { sources: load.failed.join(", ") })
       : fresh && t(changed === null ? "dash.refreshed" : changed === 0 ? "dash.refreshed_none" : changed === 1 ? "dash.refreshed_one" : "dash.refreshed_some", { count: changed ?? 0 });
+  // On a board the tiles are what there is, from edge to edge, and what is done to them stands under them.
+  const field = !!panel && !edit;
+  const acts = (
+    <>
+      {data.can.change && !edit && !asking && (
+        <button type="button" className="sv-textlink sv-small" onClick={() => setEditing(true)}>
+          {t("dash.change")}
+        </button>
+      )}
+      {ShowSomebody && data.can.share && !empty && !edit && (
+        <ShowSomebody as="link" kind="dashboard" about={id} title={data.title} say={setNote} />
+      )}
+      {more}
+    </>
+  );
+  const strip = !empty && <FilterStrip board={data} picked={chose} onPick={choose} onView={view} />;
+  const ownChoice = !empty && (!edit || !!chosenPeriod(id)) && !waiting && !eachItsOwn && (
+    <OwnChoice
+      period={data.period}
+      usual={data.usual_period}
+      mine={data.own_periods && !!chosenPeriod(id)}
+      onPick={(next) => void pick(next)}
+      onBack={() => pick(null)}
+      onAll={data.can.change ? () => pick(data.period.id, true) : undefined}
+    />
+  );
+  const notes = (
+    <>
+      {by && (
+        <p className="sv-small" role="status">
+          {t(by.undone ? "dash.others_undid" : "dash.others", { who: by.who, what: by.what })}
+        </p>
+      )}
+      {data.waits && !updating && <p className="sv-small">{t("dash.waits")}</p>}
+      {!empty && !edit && yours.map((said) => <p key={said} className="sv-small">{said}</p>)}
+    </>
+  );
+  const tiles = (
+    <div className={`sv-board${hasBackground(data.theme) ? " sv-themed" : ""}`} style={themed(data.theme)}>
+      <FilterContext.Provider value={filterPage}>
+      <TileRows.Provider value={edit ? null : openRows}>
+      <TileMarks.Provider value={edit ? null : marks}>
+      <Saving.Provider value={saving}>
+        <BoardPages board={data} page={page} onPage={setPage} edits={edit ? edits : null} hold={data.can.change ? hold : null} links quiet editor={inEngineer ? tileEditor : null}>
+          {edit && <AddTile list={list} on={data.tiles.flatMap((x) => x.answer ?? [])} add={add} id={id} />}
+        </BoardPages>
+      </Saving.Provider>
+      </TileMarks.Provider>
+      </TileRows.Provider>
+      </FilterContext.Provider>
+    </div>
+  );
+  const under = (
+    <>
+      {checked && <p className="sv-front-checked sv-small">{checked}</p>}
+      {!edit && !empty && (
+        <div className="sv-noprint sv-moved">
+          <Moved answers={shown ? [...new Set(data.tiles.flatMap((x) => x.answer ?? []))] : []} updates={updates} onFound={setChanged} />
+        </div>
+      )}
+      <PageChecked tiles={data.tiles} signed={data.signed} sign={data.can.change ? (on) => save(null, () => dashboards.change(id, { checked: on }, locale), true) : undefined} />
+      {begins && <p className="sv-small">{t("front.begins", { month: named(locale, begins, "month") })}</p>}
+      <Samples names={data.samples} />
+      {!edit && <OneName names={data.names} />}
+      {!edit && changeBox}
+    </>
+  );
   return (
-    <div className="sv-page sv-dash">
+    <div className={`sv-page sv-dash${field ? " hb-page" : ""}`}>
       {paper}
-      <div className="sv-dash-head sv-wide">
-        {edit ? (
-          <>
-            <Heading name={data.title} hidden />
-            <GrowingName
-              className="sv-title-input"
-              label={t("dash.name")}
-              name={data.title}
-              maxLength={80}
-              autoFocus={!window.matchMedia?.("(pointer: coarse)").matches}
-              save={(title) => {
-                setSaid(t("dash.name_saved"));
-                save((d) => ({ ...d, title }), () => dashboards.change(id, { title }, locale));
-              }}
-            />
-          </>
-        ) : (
-          <>
-            <Logo />
-            <Heading name={data.title} />
-          </>
-        )}
-        <div className="sv-dash-tools">
-          {!empty && <PeriodPicker period={data.period} chosen={waiting && chosen ? chosen : data.period.id} own={eachItsOwn} onPick={(next) => void pick(next)} />}
-          {data.can.change && !edit && !asking && (
-            <button type="button" className="sv-textlink sv-small" onClick={() => setEditing(true)}>
-              {t("dash.change")}
-            </button>
-          )}
-          {ShowSomebody && data.can.share && !empty && !edit && (
-            <ShowSomebody as="link" kind="dashboard" about={id} title={data.title} say={setNote} />
-          )}
-          {more}
-        </div>
-        {!empty && <FilterStrip board={data} picked={chose} onPick={choose} onView={view} />}
-        {!empty && (!edit || !!chosenPeriod(id)) && !waiting && !eachItsOwn && (
-          <OwnChoice
-            period={data.period}
-            usual={data.usual_period}
-            mine={data.own_periods && !!chosenPeriod(id)}
-            onPick={(next) => void pick(next)}
-            onBack={() => pick(null)}
-            onAll={data.can.change ? () => pick(data.period.id, true) : undefined}
-          />
-        )}
-        {by && (
-          <p className="sv-small" role="status">
-            {t(by.undone ? "dash.others_undid" : "dash.others", { who: by.who, what: by.what })}
-          </p>
-        )}
-        {data.waits && !updating && <p className="sv-small">{t("dash.waits")}</p>}
-        {!empty && !edit && yours.map((said) => <p key={said} className="sv-small">{said}</p>)}
-        {edit && !empty && <p className="sv-small">{t("period.for_all")}</p>}
-        {edit && !empty && (
-          <Disclosure label={t("theme.look")}>
-            <ThemePanel theme={data.theme ?? null} change={dress} />
-          </Disclosure>
-        )}
-      </div>
-      {empty && <p className="sv-lead">{t(edit ? "dash.empty" : "dash.empty_reader")}</p>}
-      <div className="sv-wide" aria-busy={waiting} data-waiting={waiting ? "" : undefined}>
-        {edit && changeBox}
-        <div className={`sv-board${hasBackground(data.theme) ? " sv-themed" : ""}`} style={themed(data.theme)}>
-          <FilterContext.Provider value={filterPage}>
-          <TileRows.Provider value={edit ? null : openRows}>
-          <TileMarks.Provider value={edit ? null : marks}>
-          <Saving.Provider value={saving}>
-            <BoardPages board={data} page={page} onPage={setPage} edits={edit ? edits : null} hold={data.can.change ? hold : null} links quiet editor={inEngineer ? tileEditor : null}>
-              {edit && <AddTile list={list} on={data.tiles.flatMap((x) => x.answer ?? [])} add={add} id={id} />}
-            </BoardPages>
-          </Saving.Provider>
-          </TileMarks.Provider>
-          </TileRows.Provider>
-          </FilterContext.Provider>
-        </div>
-        {checked && <p className="sv-front-checked sv-small">{checked}</p>}
-        {!edit && !empty && (
-          <div className="sv-noprint sv-moved">
-            <Moved answers={[...new Set(data.tiles.flatMap((x) => x.answer ?? []))]} updates={updates} onFound={setChanged} />
+      {field ? (
+        <>
+          <Heading name={data.title} hidden />
+          <div className="hb-pad">
+            {!empty && <PeriodPicker period={data.period} chosen={waiting && chosen ? chosen : data.period.id} own={eachItsOwn} onPick={(next) => void pick(next)} slot={on ? (boards?.period ?? null) : null} />}
+            {strip}
+            {notes}
           </div>
-        )}
-        <PageChecked tiles={data.tiles} signed={data.signed} sign={data.can.change ? (on) => save(null, () => dashboards.change(id, { checked: on }, locale), true) : undefined} />
-        {begins && <p className="sv-small">{t("front.begins", { month: named(locale, begins, "month") })}</p>}
-        <Samples names={data.samples} />
-        {!edit && <OneName names={data.names} />}
-        {!edit && changeBox}
-      </div>
+          {empty && <p className="sv-lead hb-pad">{t("dash.empty_reader")}</p>}
+          <div aria-busy={waiting} data-waiting={waiting ? "" : undefined}>
+            {tiles}
+          </div>
+          {children}
+          <div className="hb-pad hb-under">
+            {ownChoice}
+            {under}
+            <div className="sv-dash-tools">{acts}</div>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="sv-dash-head sv-wide">
+            {edit ? (
+              <>
+                <Heading name={data.title} hidden />
+                <GrowingName
+                  className="sv-title-input"
+                  label={t("dash.name")}
+                  name={data.title}
+                  maxLength={80}
+                  autoFocus={!window.matchMedia?.("(pointer: coarse)").matches}
+                  save={(title) => {
+                    setSaid(t("dash.name_saved"));
+                    save((d) => ({ ...d, title }), () => dashboards.change(id, { title }, locale).finally(() => boards?.renamed()));
+                  }}
+                />
+              </>
+            ) : (
+              <>
+                <Logo />
+                <Heading name={data.title} />
+              </>
+            )}
+            <div className="sv-dash-tools">
+              {!empty && <PeriodPicker period={data.period} chosen={waiting && chosen ? chosen : data.period.id} own={eachItsOwn} onPick={(next) => void pick(next)} />}
+              {acts}
+            </div>
+            {strip}
+            {ownChoice}
+            {notes}
+            {edit && !empty && <p className="sv-small">{t("period.for_all")}</p>}
+            {edit && !empty && (
+              <Disclosure label={t("theme.look")}>
+                <ThemePanel theme={data.theme ?? null} change={dress} />
+              </Disclosure>
+            )}
+          </div>
+          {empty && <p className="sv-lead">{t(edit ? "dash.empty" : "dash.empty_reader")}</p>}
+          <div className="sv-wide" aria-busy={waiting} data-waiting={waiting ? "" : undefined}>
+            {edit && changeBox}
+            {tiles}
+            {under}
+          </div>
+        </>
+      )}
       {data.can.ask && data.suggestions.length > 0 && (
-        <section className="sv-section">
+        <section className={field ? "sv-section hb-pad" : "sv-section"}>
           <h2>{t("dash.ideas")}</h2>
           <ul className="sv-rows sv-open">
             {data.suggestions.map((s) => (

@@ -6,7 +6,7 @@ import { simple } from "../api";
 import { useCopy, useEngineerLink } from "../context";
 import { span, when } from "../format";
 import ActionBar from "../parts/ActionBar";
-import AskBox, { ReadyOnPhone } from "../parts/AskBox";
+import AskBox, { ReadyOnPhone, Waits } from "../parts/AskBox";
 import Button, { ButtonLink } from "../parts/Button";
 import Disclosure from "../parts/Disclosure";
 import FirstNumber from "../parts/FirstNumber";
@@ -23,7 +23,7 @@ import PageFoot from "../parts/PageFoot";
 import Recent from "../parts/Recent";
 import SourcesLine, { SourcesAmiss } from "../parts/SourcesLine";
 import Working from "../parts/Working";
-import { dashboards } from "../dashboards";
+import { dashboards, type Tile } from "../dashboards";
 import { readHome } from "../home";
 import { isWaiting, takeBack as takeItBack } from "../later";
 import { wasCancelled } from "../mine";
@@ -31,8 +31,12 @@ import { navigate } from "../route";
 import type { AnswerCard, Home as HomeData } from "../types";
 import { answerKey, homeKey, seen } from "../seen";
 import { useYesterday } from "../useYesterday";
+import { useBoards } from "../boards/context";
+import JudgeField from "../boards/JudgeField";
+import Dashboard from "./Dashboard";
+import { useAsking } from "./useAsking";
 import { useLoad } from "./useLoad";
-import { isUnused, useStart } from "./useStart";
+import { isUnused } from "./useStart";
 
 const OPEN = {
   new_source: "home.open_new_source",
@@ -44,6 +48,8 @@ const OPEN = {
   source_tables: "home.open_source_tables",
   load_source: "home.open_load_source",
 } as const;
+
+const NONE: Tile[] = [];
 
 /** Answers that are listed for somebody who cannot ask. */
 const NEWEST = 6;
@@ -58,17 +64,18 @@ const ANSWERED = ["proposal", "result", "swap", "findings"];
 const WORKING = ["planning", "building", "telling"];
 type Deleted = { deleted: string; title: string; whole: boolean };
 
-const sameWords = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ");
-/** An answer that is not saved is not kept up to date: the day after, it is worked out again. */
-const isToday = (at: string) => new Date(at).toDateString() === new Date().toDateString();
-
 /** The answers the reader has put on their front page, in the order they came there. */
 const onFront = (data: HomeData | null | undefined) => (data?.answers ?? []).filter((a) => a.front).sort((a, b) => a.front!.localeCompare(b.front!));
 
+/** The front page's answers after its dashboard: numbers on the light ground, lists on the page's own, or the first on the dark one where there is no dashboard. */
+const toneAt = (answers: AnswerCard[], first: boolean) => (i: number) => (first && !i ? "hb-first hb-deep" : answers[i].headline ? "hb-pale" : "hb-white");
+
 export default function Home() {
+  const boards = useBoards();
   const { locale, t, why } = useCopy();
   const { data, setData, failure, reload } = useLoad<HomeData>(() => readHome(locale), [locale], () => homeKey(locale));
-  const { front, awaited, reload: reloadFront, choose } = useFront();
+  const { front, awaited, reload: reloadFront, choose } = useFront(!!boards);
+  const [tiles, setTiles] = useState<Tile[] | null>(null);
   const engineer = useEngineerLink();
   const [allOpen, setAllOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -85,7 +92,12 @@ export default function Home() {
   }, [gone]);
   const [followed, setFollowed] = useState(false);
   const [checking, setChecking] = useState<string[]>([]);
-  const { start, starting, problem, waiting, takeBack } = useStart(data, true);
+  const own = useAsking(data, !boards);
+  const { start, starting, problem, waiting, takeBack, ask, recent, ready, empty, canAsk } = boards ? { ...own, ...boards.asking } : own;
+  const tell = boards?.tell;
+  useEffect(() => {
+    if (data) tell?.(data);
+  }, [data, tell]);
   const checked = useRef(new Set<string>());
   const [editing, setEditing] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
@@ -96,8 +108,10 @@ export default function Home() {
   }, [done, editing]);
 
   const pending = !!data?.pending;
+  // With only a dashboard on the page nothing here is missing them, and the server is busy with that.
+  const unhurried = !!boards?.front && !tiles && !onFront(data).length;
   useEffect(() => {
-    if (!pending) return;
+    if (!pending || unhurried) return;
     let gone = false;
     simple.home(locale).then(
       (got) => !gone && setData(got),
@@ -107,7 +121,7 @@ export default function Home() {
     return () => {
       gone = true;
     };
-  }, [pending, locale, setData]);
+  }, [pending, unhurried, locale, setData]);
 
   useYesterday(
     data?.late,
@@ -118,13 +132,14 @@ export default function Home() {
     },
   );
 
+  // The tiles of the dashboard that is here, which is known to have none where there is no dashboard.
+  const drawn = boards ? (boards.front ? tiles : boards.front === null ? NONE : null) : front && (front.dashboard?.tiles ?? NONE);
   // An answer built since its last check shows a number nothing vouches for yet.
   useEffect(() => {
-    if (!front) return;
+    if (!drawn) return;
     // The dashboard sees to the answers that are on it.
-    const tiles = front.dashboard?.tiles ?? [];
     const due = onFront(data)
-      .filter((a) => a.status === "stale" && !checked.current.has(a.slug) && !tiles.some((x) => x.answer === a.slug))
+      .filter((a) => a.status === "stale" && !checked.current.has(a.slug) && !drawn.some((x) => x.answer === a.slug))
       .map((a) => a.slug);
     if (!due.length) return;
     due.forEach((slug) => checked.current.add(slug));
@@ -138,7 +153,7 @@ export default function Home() {
         setData((now) => now && { ...now, answers: now.answers.map((a) => (a.slug === slug ? { ...a, checks: got.checks, status } : a)) });
       }
     })();
-  }, [data, front, locale, setData]);
+  }, [data, drawn, locale, setData]);
 
   // The answers on this page open at once, also where there is no signal.
   const ahead = onFront(data).slice(0, AHEAD).map((a) => a.slug).join("\n");
@@ -185,22 +200,12 @@ export default function Home() {
   // A load that runs is told once: by the line about the day when it brings that, and else by one of its own.
   const loads = begun.filter((s) => s.kind === "load_source" && s.state === "loading");
   const open = begun.filter((s) => !answeredOnes.includes(s) && !working.includes(s) && !loads.includes(s));
-  const recent = (data.recent ?? []).filter((a) => !a.id || !wasCancelled(a.id));
-  const before = (text: string) => recent.find((a) => !a.changed && !a.deleted && a.text && sameWords(a.text) === sameWords(text) && (a.slug || isToday(a.at)));
-  const ask = (known: Parameters<typeof start>[1] & object) => {
-    const there = known.ask && "text" in known.ask ? before(known.ask.text) : undefined;
-    if (there) navigate(there.slug ? `/simple/a/${encodeURIComponent(there.slug)}` : `/simple/new/${encodeURIComponent(there.id!)}`);
-    else start("new_question", known);
-  };
-  const empty = !data.sources.length && !data.answers.length && !data.has_data;
-  const canAsk = data.can_ask && !empty;
-  const ready = (data.ready ?? []).filter((r) => !recent.some((a) => a.text && sameWords(a.text) === sameWords(r.text)));
   const board = front?.dashboard;
   // One that is a tile on the dashboard there is not shown twice.
-  const chosen = onFront(data).filter((a) => !board?.tiles.some((x) => x.answer === a.slug));
-  const moving = [...new Set([...(board?.tiles ?? []).flatMap((x) => x.answer ?? []), ...chosen.map((a) => a.slug)])];
+  const chosen = onFront(data).filter((a) => !drawn?.some((x) => x.answer === a.slug));
+  const moving = [...new Set([...(drawn ?? []).flatMap((x) => x.answer ?? []), ...chosen.map((a) => a.slug)])];
   // With nothing on it the front page is no wider than the question.
-  const bare = !!front && !board && !chosen.length;
+  const bare = !!drawn && !(boards ? boards.front : board) && !chosen.length;
   const mayAdd = data.can_connect || data.can_upload;
   const all = onFront(data).map((a) => a.slug);
   /** Shows the answers in this order, with those left out taken off, and keeps it. */
@@ -289,34 +294,29 @@ export default function Home() {
         )}
         {alert}
         {asked}
-        <PageFoot />
+        {!boards && <PageFoot />}
       </div>
     );
-  return (
-    <div className={`sv-page sv-home${bare ? "" : " sv-wide"}`}>
-      {!canAsk && front && <Heading name={t("nav.home")} hidden />}
-      {canAsk ? (
-        <AskBox
-          ready={ready}
-          busy={starting}
-          first={data.recent && !recent.length ? data.claude : undefined}
-          waiting={waiting}
-          onTakeBack={takeBack}
-          lead={data.answers.length || data.first_number ? undefined : t("home.no_answers_text")}
-          onAsk={(known) => ask({ ask: known })}
-          asked={recent.length > 0}
-        >
-          {data.by_hand && (
-            <Link className="sv-textlink" href="/simple/figure">
-              {t("figure.make")}
-            </Link>
-          )}
-        </AskBox>
-      ) : (
-        <Heading name={t("home.title")} hidden={!!data.answers.length} tab="havn">
-          {data.answers.length ? undefined : t("home.no_answers_reader")}
-        </Heading>
+  const question = (
+    <AskBox
+      ready={ready}
+      busy={starting}
+      first={data.recent && !recent.length ? data.claude : undefined}
+      waiting={waiting}
+      onTakeBack={takeBack}
+      lead={data.answers.length || data.first_number ? undefined : t("home.no_answers_text")}
+      onAsk={(known) => ask({ ask: known })}
+      asked={recent.length > 0}
+    >
+      {data.by_hand && (
+        <Link className="sv-textlink" href="/simple/figure">
+          {t("figure.make")}
+        </Link>
       )}
+    </AskBox>
+  );
+  const says = (
+    <>
       {alert}
       {gone && (
         <p className="sv-line" role="status">
@@ -338,7 +338,7 @@ export default function Home() {
         </p>
       )}
       {data.late && <Late of={data.late} busy={starting} onLoad={data.can_load ? () => start("load_source") : undefined} />}
-      {data.first_number && front && !front.dashboard && (
+      {data.first_number && (boards ? boards.front === null : front && !board) && (
         <FirstNumber
           number={data.first_number}
           mayChange={canAsk}
@@ -356,6 +356,134 @@ export default function Home() {
         </p>
       )}
       {asked}
+    </>
+  );
+  const review = !!data.review?.length && (
+    <ul className="sv-rows sv-open">
+      {data.review.map((r) => (
+        <li key={r.id}>
+          <span>
+            {r.title}, {span(locale, r.period)}
+            <span className="sv-small sv-below">{t(r.refresh_failed ? "reports.review_failed" : "reports.review")}</span>
+          </span>
+          <ButtonLink small href={`/simple/reports/${encodeURIComponent(r.id)}`}>
+            {t("reports.open")}
+          </ButtonLink>
+        </li>
+      ))}
+    </ul>
+  );
+  const bar = (editing || done) && (
+    <ActionBar left={<span role="status">{done?.said}</span>}>
+      {done?.undo && (
+        <Button key="undo" onClick={() => done.undo!()}>
+          {t("tile.undo")}
+        </Button>
+      )}
+      {editing && (
+        <Button key="done" kind="primary" onClick={() => (setEditing(false), setDone(null))}>
+          {t("dash.done")}
+        </Button>
+      )}
+    </ActionBar>
+  );
+  const nothing = (
+    <>
+      {bare && !data.first_number && data.answers.length > 0 && <p className="sv-small sv-empty-front">{t("home.none_front")}</p>}
+      {/* Whoever only reads has nothing to ask here, and would else see nothing of what the others have made. */}
+      {!data.can_ask && bare && data.answers.length > 0 && (
+        <section className="sv-section">
+          <h2>{t("home.newest")}</h2>
+          <ul className="sv-rows sv-recent">
+            {data.answers.slice(0, NEWEST).map((a) => (
+              <li key={a.slug}>
+                <Link className="sv-textlink" href={`/simple/a/${encodeURIComponent(a.slug)}`}>
+                  {a.title}
+                </Link>
+                {a.updated_at && <span className="sv-small">{t("answers.loaded", { when: when(locale, a.updated_at) })}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+  const left = open.length > 0 && (
+    <ul className="sv-rows sv-open">
+      {open.slice(0, allOpen ? undefined : 1).map((s) => (
+        <li key={s.id}>
+          <span>
+            {t(OPEN[s.kind as keyof typeof OPEN] ?? OPEN.new_question)}
+            {s.about ? `: ${s.about}` : s.private ? ` ${t("home.open_private")}` : ""}
+            <span className="sv-small sv-below">{when(locale, s.updated_at)}</span>
+          </span>
+          <Button kind="quiet" small onClick={() => discard(s.id)}>
+            {t("action.discard")}
+          </Button>
+          <Button small onClick={() => navigate(`/simple/new/${encodeURIComponent(s.id)}`)}>
+            {t("action.resume")}
+          </Button>
+        </li>
+      ))}
+      {open.length > 1 && (
+        <li>
+          <button type="button" className="sv-textlink sv-small" aria-expanded={allOpen} onClick={() => setAllOpen(!allOpen)}>
+            {allOpen ? t("home.open_fewer") : t("home.open_more", { count: open.length - 1 })}
+          </button>
+        </li>
+      )}
+    </ul>
+  );
+  if (boards) {
+    const cards = chosen.length > 0 && drawn && (
+      <FrontCards answers={chosen} pending={pending} checking={checking} editing={editing} edit={() => setEditing(true)} order={reorder} remove={takeOff} tone={toneAt(chosen, !drawn.length)} />
+    );
+    const after = (
+      <>
+        {cards}
+        {!!data.judge?.length && <JudgeField lists={data.judge} />}
+      </>
+    );
+    return (
+      <div className="sv-page sv-home hb-page">
+        {!boards.front && <Heading name={t("nav.home")} tab="havn" hidden />}
+        <div className="hb-pad hb-says">
+          {bare && canAsk ? question : waiting && <Waits onTakeBack={takeBack} />}
+          {says}
+          {review}
+        </div>
+        {boards.front ? (
+          <Dashboard key={boards.front} id={boards.front} onTiles={setTiles}>
+            {after}
+          </Dashboard>
+        ) : drawn ? (
+          after
+        ) : (
+          <div className="hb-pad">
+            <Waiting label={t("state.loading")} lines={6} />
+          </div>
+        )}
+        {bar}
+        <div className="hb-pad hb-last">
+          {nothing}
+          {left}
+          <SourcesAmiss sources={data.sources} />
+          {data.sources.length > 0 && <SourcesLine sources={data.sources} />}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className={`sv-page sv-home${bare ? "" : " sv-wide"}`}>
+      {!canAsk && front && <Heading name={t("nav.home")} hidden />}
+      {canAsk ? (
+        question
+      ) : (
+        <Heading name={t("home.title")} hidden={!!data.answers.length} tab="havn">
+          {data.answers.length ? undefined : t("home.no_answers_reader")}
+        </Heading>
+      )}
+      {says}
       {!!data.judge?.length && (
         <ul className="sv-rows sv-open">
           {data.judge.map((j) => (
@@ -371,21 +499,7 @@ export default function Home() {
           ))}
         </ul>
       )}
-      {!!data.review?.length && (
-        <ul className="sv-rows sv-open">
-          {data.review.map((r) => (
-            <li key={r.id}>
-              <span>
-                {r.title}, {span(locale, r.period)}
-                <span className="sv-small sv-below">{t(r.refresh_failed ? "reports.review_failed" : "reports.review")}</span>
-              </span>
-              <ButtonLink small href={`/simple/reports/${encodeURIComponent(r.id)}`}>
-                {t("reports.open")}
-              </ButtonLink>
-            </li>
-          ))}
-        </ul>
-      )}
+      {review}
       {front && (board || chosen.length > 0) && (
         <div className="sv-front-edit sv-noprint">
           {editing ? (
@@ -419,63 +533,9 @@ export default function Home() {
       {chosen.length > 0 && front && (
         <FrontCards answers={chosen} pending={pending} checking={checking} editing={editing} edit={() => setEditing(true)} order={reorder} remove={takeOff} />
       )}
-      {(editing || done) && (
-        <ActionBar left={<span role="status">{done?.said}</span>}>
-          {done?.undo && (
-            <Button key="undo" onClick={() => done.undo!()}>
-              {t("tile.undo")}
-            </Button>
-          )}
-          {editing && (
-            <Button key="done" kind="primary" onClick={() => (setEditing(false), setDone(null))}>
-              {t("dash.done")}
-            </Button>
-          )}
-        </ActionBar>
-      )}
-      {front && !board && !chosen.length && !data.first_number && data.answers.length > 0 && <p className="sv-small sv-empty-front">{t("home.none_front")}</p>}
-      {/* Whoever only reads has nothing to ask here, and would else see nothing of what the others have made. */}
-      {front && !data.can_ask && !board && !chosen.length && data.answers.length > 0 && (
-        <section className="sv-section">
-          <h2>{t("home.newest")}</h2>
-          <ul className="sv-rows sv-recent">
-            {data.answers.slice(0, NEWEST).map((a) => (
-              <li key={a.slug}>
-                <Link className="sv-textlink" href={`/simple/a/${encodeURIComponent(a.slug)}`}>
-                  {a.title}
-                </Link>
-                {a.updated_at && <span className="sv-small">{t("answers.loaded", { when: when(locale, a.updated_at) })}</span>}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {open.length > 0 && (
-        <ul className="sv-rows sv-open">
-          {open.slice(0, allOpen ? undefined : 1).map((s) => (
-            <li key={s.id}>
-              <span>
-                {t(OPEN[s.kind as keyof typeof OPEN] ?? OPEN.new_question)}
-                {s.about ? `: ${s.about}` : s.private ? ` ${t("home.open_private")}` : ""}
-                <span className="sv-small sv-below">{when(locale, s.updated_at)}</span>
-              </span>
-              <Button kind="quiet" small onClick={() => discard(s.id)}>
-                {t("action.discard")}
-              </Button>
-              <Button small onClick={() => navigate(`/simple/new/${encodeURIComponent(s.id)}`)}>
-                {t("action.resume")}
-              </Button>
-            </li>
-          ))}
-          {open.length > 1 && (
-            <li>
-              <button type="button" className="sv-textlink sv-small" aria-expanded={allOpen} onClick={() => setAllOpen(!allOpen)}>
-                {allOpen ? t("home.open_fewer") : t("home.open_more", { count: open.length - 1 })}
-              </button>
-            </li>
-          )}
-        </ul>
-      )}
+      {bar}
+      {nothing}
+      {left}
       <SourcesAmiss sources={data.sources} />
       <div className="sv-folds sv-home-folds">
         {canAsk && recent.length > 0 && (
