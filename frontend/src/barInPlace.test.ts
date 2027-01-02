@@ -6,7 +6,7 @@ let edge: number;
 let height: number;
 let bar: HTMLElement;
 let stop: () => void;
-const moved = () => parseFloat(document.documentElement.style.getPropertyValue("--havn-drop")) || 0;
+const moved = () => parseFloat(document.documentElement.style.getPropertyValue("--edge-drop")) || 0;
 const back = () => window.dispatchEvent(new PopStateEvent("popstate"));
 
 beforeEach(() => {

@@ -33,9 +33,9 @@ export function barInPlace() {
   if (next === drop) return;
   drop = next;
   const style = document.documentElement.style;
-  if (drop) style.setProperty("--havn-drop", `${drop}px`);
-  else style.removeProperty("--havn-drop");
-  style.setProperty("--havn-moved", String(drop));
+  if (drop) style.setProperty("--edge-drop", `${drop}px`);
+  else style.removeProperty("--edge-drop");
+  style.setProperty("--edge-moved", String(drop));
   // Beside the number of the build, while there is one: a picture of the screen then says what the phone did.
   document.querySelector(".hv-build")?.toggleAttribute("data-moved", drop > 0);
 }
@@ -71,6 +71,6 @@ export function keepBarInPlace(): () => void {
     clearInterval(again);
     on.forEach(([at, type]) => at?.removeEventListener(type, soon));
     drop = 0;
-    document.documentElement.style.removeProperty("--havn-drop");
+    document.documentElement.style.removeProperty("--edge-drop");
   };
 }

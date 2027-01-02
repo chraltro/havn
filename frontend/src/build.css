@@ -4,4 +4,4 @@
 }
 @media print { .hv-build { display: none; } }
 /* barInPlace.ts has moved the lower edge. */
-.hv-build[data-moved]::before { content: counter(moved) " "; counter-reset: moved var(--havn-moved, 0); }
+.hv-build[data-moved]::before { content: counter(moved) " "; counter-reset: moved var(--edge-moved, 0); }

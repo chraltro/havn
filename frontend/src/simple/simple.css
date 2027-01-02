@@ -224,7 +224,7 @@
 .sv-bar {
   position: fixed;
   /* barInPlace.ts: how far above the edge of the screen the phone has left it. */
-  inset: auto 0 calc(-1 * var(--havn-drop, 0px)) 0;
+  inset: auto 0 calc(-1 * var(--edge-drop, 0px)) 0;
   z-index: 10;
   background: var(--havn-bg);
   border-top: 1px solid var(--havn-border);
@@ -242,7 +242,7 @@
   .sv > .sv-bar { transition: transform var(--sv-enter) var(--sv-ease); }
   .sv[data-away] > .sv-bar { transform: translateY(100%); }
   .sv > .sv-top { position: relative; height: 44px; }
-  .sv > .sv-bar .sv-bar-in { padding-block: 6px calc(6px + var(--havn-under, 0px)); }
+  .sv > .sv-bar .sv-bar-in { padding-block: 6px calc(6px + var(--edge-under, 0px)); }
 }
 .sv-bar-in {
   display: flex;
@@ -251,7 +251,7 @@
   gap: var(--sv-2) var(--sv-4);
   max-width: calc(var(--sv-column) + 2 * var(--sv-side));
   margin: 0 auto;
-  padding: 14px var(--sv-side) calc(14px + var(--havn-under, 0px));
+  padding: 14px var(--sv-side) calc(14px + var(--edge-under, 0px));
 }
 .sv-bar-note { flex: 1 0 100%; display: flex; gap: var(--sv-3); align-items: center; justify-content: space-between; }
 .sv-bar-left { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sv-3); flex: 1 1 200px; color: var(--sv-soft); font-size: 0.875rem; }
@@ -727,7 +727,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
   /* The number is what the table is read for, so it stays on screen when the rest scrolls. */
   .sv-by-name tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--sv-under); }
   .sv-table .sv-kept { position: sticky; right: 0; padding-left: var(--sv-2); background: var(--sv-under); }
-  .sv-bar-in { padding-top: 12px; padding-bottom: calc(12px + var(--havn-under, 0px)); }
+  .sv-bar-in { padding-top: 12px; padding-bottom: calc(12px + var(--edge-under, 0px)); }
   .sv-bar-left { flex-basis: 100%; }
   .sv .sv-more { position: static; }
   .sv-titlerow, .sv-dash-tools { position: relative; }
@@ -888,7 +888,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
 /* The last tile on the page needs room under it for them. */
 .sv-dash:has(.sv-tile-panel) { padding-bottom: 460px; }
 /* With a finger they are a sheet over the bar, and the tile stands above them. */
-.sv-tile-sheet { inset: auto 0 0; top: auto; max-width: none; max-height: 46vh; max-height: 46dvh; padding-inline: max(var(--sv-side), (100% - 640px) / 2); padding-bottom: calc(var(--sv-4) + var(--havn-under, 0px)); border-width: 1px 0 0; border-radius: 0; box-shadow: 0 -8px 24px rgb(0 0 0 / 0.18); }
+.sv-tile-sheet { inset: auto 0 0; top: auto; max-width: none; max-height: 46vh; max-height: 46dvh; padding-inline: max(var(--sv-side), (100% - 640px) / 2); padding-bottom: calc(var(--sv-4) + var(--edge-under, 0px)); border-width: 1px 0 0; border-radius: 0; box-shadow: 0 -8px 24px rgb(0 0 0 / 0.18); }
 .sv > .sv-bar:has(.sv-tile-sheet) { transform: none; }
 .sv:has(.sv-tile-sheet) .sv-board { padding-bottom: 46vh; }
 .sv-tile-acts { position: sticky; top: calc(-1 * var(--sv-3)); z-index: 1; display: flex; align-items: center; gap: var(--sv-2); margin: calc(-1 * var(--sv-3)) 0 var(--sv-2); padding: var(--sv-3) 0 var(--sv-2); background: var(--havn-bg); }

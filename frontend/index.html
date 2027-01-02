@@ -45,7 +45,7 @@
 
       /* What to keep free under the lowest line: the strip a phone is swiped from. Some browsers can count their own
          bar in. No phone's strip is as high as that, and the page then ends above the bar: nothing is to be kept free. */
-      :root { --havn-under: min(env(safe-area-inset-bottom, 0px), max(0px, (60px - env(safe-area-inset-bottom, 0px)) * 99)); }
+      :root { --edge-under: min(env(safe-area-inset-bottom, 0px), max(0px, (60px - env(safe-area-inset-bottom, 0px)) * 99)); }
 
       #wait { position: fixed; inset: 0; display: grid; place-items: center; animation: wait 0.2s 0.2s both; }
       #root:not(:empty) ~ #wait { display: none; }
