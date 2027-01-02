@@ -46,7 +46,6 @@ import CompanyBrand from "../looks/CompanyBrand";
 import { useTextSizes } from "./textSize";
 import { pullToLoad } from "./pullToLoad";
 import { keepTopInPlace } from "./topInPlace";
-import { keepScreenFit } from "../fitScreen";
 import { keepWritingInView } from "../whileWriting";
 import { readPage } from "./early";
 import { pageKey, seen } from "./seen";
@@ -295,7 +294,6 @@ export default function SimpleApp() {
   useEffect(keepTopInPlace, []);
   useEffect(() => pullToLoad(), []);
   useEffect(keepWritingInView, []);
-  useEffect(keepScreenFit, []);
 
   const NewPassword = brought().pages?.["new-password"];
   const chosen = chosenLanguage();

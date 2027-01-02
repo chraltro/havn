@@ -6,7 +6,13 @@ let view: HTMLMetaElement;
 let seen: number;
 let written: string[];
 let follows: boolean;
+let resize: () => void;
 const replace = vi.fn();
+/** The browser changes how much of the page is on the screen, and says so. */
+const shows = (width: number) => ((seen = width), resize());
+const fingers = (type: string, n: number) => document.dispatchEvent(Object.assign(new Event(type), { touches: Array(n).fill(0) }));
+const fits = () => vi.waitFor(() => expect(seen).toBe(473), { timeout: 2500 });
+const later = () => new Promise((r) => setTimeout(r, 1200));
 
 /** An iPhone whose browser shows pages at 85 %: 473 wide on a screen of 402, and enlarged by the phone. */
 beforeEach(() => {
@@ -28,7 +34,7 @@ beforeEach(() => {
   });
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("coarse") }));
   vi.stubGlobal("CSS", { supports: () => true });
-  vi.stubGlobal("visualViewport", { get width() { return seen; } });
+  vi.stubGlobal("visualViewport", { get width() { return seen; }, addEventListener: (_: string, f: () => void) => (resize = f), removeEventListener: () => (resize = () => {}) });
   vi.stubGlobal("location", { href: "http://havn/simple", replace });
   Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, get: () => 473 });
 });
@@ -66,13 +72,77 @@ describe("a page an iPhone has enlarged by itself", () => {
     await fitScreen(true);
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     const stop = keepScreenFit();
-    const touch = new Event("touchstart");
-    Object.assign(touch, { touches: [1, 2] });
-    document.dispatchEvent(touch);
-    await fitScreen(true);
+    seen = 473;
+    fingers("touchstart", 2);
+    fingers("touchend", 0);
+    shows(402);
+    await later();
     expect(written).toEqual([]);
     leaveZoom();
     await vi.waitFor(() => expect(seen).toBe(473));
+    stop();
+  });
+
+  it("is put back when the phone's Back has made it larger, whatever page it is on", async () => {
+    seen = 473;
+    const stop = keepScreenFit();
+    seen = 402;
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await fits();
+    // The phone may be later than the step back, and say only that the page has grown.
+    shows(402);
+    await fits();
+    // Or say nothing at all.
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await new Promise((r) => setTimeout(r, 600));
+    seen = 402;
+    await fits();
+    stop();
+  });
+
+  it("is put back after two fingers that only tried to get out of it", async () => {
+    const stop = keepScreenFit();
+    fingers("touchstart", 2);
+    fingers("touchend", 0);
+    await fits();
+    stop();
+  });
+
+  it("keeps what two fingers did when something closes on a page to be read, and not on another", async () => {
+    const stop = keepScreenFit();
+    await fits();
+    document.documentElement.classList.add("sv-zoom");
+    fingers("touchstart", 2);
+    shows(402);
+    fingers("touchend", 0);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await later();
+    expect(seen).toBe(402);
+    document.documentElement.classList.remove("sv-zoom");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await fits();
+    stop();
+  });
+
+  it("waits while a field is written in, and gives up on a phone that will not", async () => {
+    seen = 473;
+    const stop = keepScreenFit();
+    await later();
+    const field = document.body.appendChild(document.createElement("input"));
+    field.focus();
+    shows(402);
+    await later();
+    expect(seen).toBe(402);
+    field.blur();
+    await fits();
+    field.remove();
+    follows = false;
+    written = [];
+    for (let i = 0; i < 12; i++) {
+      shows(402);
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    expect(written.length).toBeLessThanOrEqual(10);
     stop();
   });
 });

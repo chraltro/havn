@@ -69,6 +69,8 @@ All notable changes to havn are documented in this file.
   withheld from wages. Answers that are saved already have it too.
 
 ### Fixed
+- On an iPhone whose browser shows pages smaller than usual, the page no longer stays too wide for the screen after
+  going back, or after closing what came up over it. It holds for every page, shared links included.
 - Simple view: the menu that comes up when a field is held no longer closes by itself when the page is at its top.
 - Someone with only the simple view got an error, in English, when they opened "To be reviewed".
 - What is overdue is measured on the same day in an answer in words as in any other, and says which. Customers are called
