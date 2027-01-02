@@ -4,6 +4,7 @@ import { simple } from "../api";
 import { LocaleContext } from "../context";
 import Cash from "../pages/Cash";
 import type { Cash as Data, CashWeek, MatchRows } from "../sourceTypes";
+import { seen } from "../seen";
 import { typedAmount } from "../typedAmount";
 
 const none = { columns: [], rows: [], row_count: 0, truncated: false, sum: 0 } as unknown as MatchRows;
@@ -42,7 +43,11 @@ const show = async (data: Partial<Data> = {}) => {
 };
 const plain = () => document.body.textContent!.replace(/[\u00a0\u202f]/g, " ");
 
-beforeEach(() => sessionStorage.clear());
+beforeEach(() => {
+  sessionStorage.clear();
+  // What the test before this one read would else be shown first.
+  seen.forget();
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -57,7 +62,6 @@ it("says the lowest week first, and how far off it usually is", async () => {
 
 it("warns when the usual miss is more than what is left", async () => {
   await show({ lowest: { ...given.lowest, miss: 25_000 } });
-  // What the test before this one read is shown first, and then this.
   await waitFor(() => expect(plain()).toContain("bommer vanligvis med 25 000 kr så langt fram, så det kan også bli minus"));
 });
 

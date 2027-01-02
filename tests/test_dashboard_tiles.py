@@ -623,7 +623,7 @@ def test_figures_are_the_metric_over_the_period(c):
     assert got["period"].pop("quarters")[:5] == ["2026-Q4", "2026-Q3", "2026-Q2", "2026-Q1", "2025-Q4"]
     assert got["period"] | {"months": len(got["period"]["months"])} == {
         "id": "last12", "kind": "last12", "start": "2025-12-01", "end": "2026-12-01", "first": "2025-01-01",
-        "last": "2026-11-01", "months": 23}
+        "last": "2026-11-01", "months": 23, "book_years": []}
     assert got["period"]["months"][0] == "2026-11"
     rev, margin, per, owed = got["tiles"]
     assert rev["value"] == revenue(11, 22) and rev["in_period"] and rev["unit"] == "kr"
