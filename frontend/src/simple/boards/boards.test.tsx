@@ -167,6 +167,14 @@ describe("the boards", () => {
     expect(await screen.findByRole("textbox")).toHaveFocus();
   });
 
+  it("has one field to ask in: what to change on a board is written once it is being changed", async () => {
+    const { user } = await visit("/simple");
+    await waitFor(() => expect(fields()).toBeGreaterThan(0));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await user.click((await screen.findAllByRole("button", { name: "Endre" }))[0]);
+    expect(await screen.findByLabelText("Hva vil du endre eller legge til?")).toBeInTheDocument();
+  });
+
   it("opens a field over the page, and Escape puts it back", async () => {
     const { user } = await visit("/simple");
     await waitFor(() => expect(fields()).toBeGreaterThan(0));

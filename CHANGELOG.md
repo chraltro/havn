@@ -20,6 +20,7 @@ All notable changes to havn are documented in this file.
 ### Changed
 - Simple view on a phone: the menu is one list with what is seldom used behind "More in havn", the page under a menu or a
   sheet stands still, what is pressed shows it at once, and a page that is opened no longer goes empty first.
+- Simple view: a dashboard has one field to ask in. The one for what to change or add on it is under "Change".
 - Simple view: a new look for the dashboards. They stand side by side, full width, and are swiped between on a phone;
   the question and the menu are always at hand. A number over time has its numbers on the bars, and a press on a field
   lets it grow to the whole window, where each bar can be picked and the rows behind it opened. "Previous look" in the

@@ -46,6 +46,8 @@
 /* The page has the question itself. */
 .hb:has(.hb-panel[data-on] .sv-ask) > .hb-foot .hb-ask { display: none; }
 .hb:has(.hb-panel[data-on] .sv-ask) > .hb-foot .hb-menu { flex: 1; }
+/* While a board is changed there is a field for that on the page, and no other beside it. */
+.hb:has(.hb-boards[data-still]) > .hb-top .hb-ask { display: none; }
 .hb:has(.hb-boards:not([data-still])) > .sv-bar { bottom: calc(var(--hb-foot) - var(--edge-drop, 0px)); }
 .hb .sv-page:not(.hb-page) { padding-bottom: calc(140px + var(--edge-under, 0px)); }
 

@@ -677,7 +677,8 @@ export default function Dashboard({ id, onTiles, children }: Props) {
       {begins && <p className="sv-small">{t("front.begins", { month: named(locale, begins, "month") })}</p>}
       <Samples names={data.samples} />
       {!edit && <OneName names={data.names} />}
-      {!edit && changeBox}
+      {/* On a board the field to ask in is in the bar. What is written to change the board is behind "Change", with the rest of it. */}
+      {!edit && !field && changeBox}
     </>
   );
   return (
