@@ -51,21 +51,22 @@ describe("the notes", () => {
   it("keeps what was written when it could not be added", async () => {
     const user = userEvent.setup();
     render(<NotesPanel />);
-    const field = (await screen.findAllByLabelText("New note"))[1];
+    await user.click((await screen.findAllByRole("button", { name: "New note" }))[1]);
+    const field = screen.getByLabelText("New note");
     await user.type(field, "Short answers");
     api.request.mockRejectedValueOnce(new Error("It is there already."));
-    await user.click(screen.getAllByRole("button", { name: "Add" })[1]);
+    await user.click(button("Add"));
     expect(await screen.findByRole("alert")).toHaveTextContent("It is there already.");
     expect(field).toHaveValue("Short answers");
-    await user.click(screen.getAllByRole("button", { name: "Add" })[1]);
-    await waitFor(() => expect(field).toHaveValue(""));
+    await user.click(button("Add"));
+    await waitFor(() => expect(field).not.toBeInTheDocument());
   });
 
   it("lets somebody who only reads suggest one, and take the suggestion back", async () => {
     const user = userEvent.setup();
     answers({ can_write: false, suggested: [{ id: "ccc", text: "Leave out our own firm", by: "Per" }] });
     render(<NotesPanel />);
-    expect(await screen.findByLabelText("Suggest a note for everyone")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Suggest a note for everyone" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Change “Revenue is without VAT”" })).toBeNull();
     await user.click(button("Withdraw"));
     expect(sent()).toEqual([["DELETE", "/simple/notes/suggested/ccc", undefined]]);
@@ -76,7 +77,7 @@ describe("the notes", () => {
     render(<NotesPanel first="aaa" />);
     expect(await screen.findByRole("textbox", { name: "Note" })).toHaveValue("Revenue is without VAT");
     expect(screen.queryByRole("heading")).toBeNull();
-    expect(screen.getAllByLabelText("New note")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "New note" })).toHaveLength(1);
   });
 });
 

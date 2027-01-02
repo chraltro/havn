@@ -46,11 +46,17 @@ beforeEach(() => {
   getCDCStatus.mockResolvedValue([]);
 });
 
+/** The ways to bring in something new, behind one button once there is a connector. */
+const addData = async (name) => {
+  fireEvent.click(await screen.findByRole("button", { name: "Add data" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: new RegExp(`^${name}`) }));
+};
+
 describe("DataSourcesPanel", () => {
   it("goes on from the import page to the databases that are read by a connector", async () => {
     render(<DataSourcesPanel addOutput={vi.fn()} showConfirm={vi.fn()} />);
     await screen.findByRole("button", { name: "Manage (1)" });
-    fireEvent.click(screen.getByRole("button", { name: "Database Import" }));
+    await addData("Database Import");
     const kinds = screen.getByRole("combobox");
     expect([...kinds.options].map((o) => o.text)).toEqual(["PostgreSQL", "MySQL", "SQLite", "Snowflake"]);
     fireEvent.change(kinds, { target: { value: "snowflake" } });
@@ -59,14 +65,14 @@ describe("DataSourcesPanel", () => {
 
   it("says in words when a connector runs", async () => {
     render(<DataSourcesPanel addOutput={vi.fn()} showConfirm={vi.fn()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Recurring Connector" }));
+    await addData("Recurring Connector");
     expect(screen.getByRole("button", { name: "Set up Snowflake" })).toHaveTextContent("Unless you choose otherwise: Every day at 06:00");
   });
 
   it("takes a file that is dropped on the page", async () => {
     uploadFile.mockResolvedValue({ name: "a.csv", path: "data/a.csv", size: 10 });
     render(<DataSourcesPanel addOutput={vi.fn()} showConfirm={vi.fn()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Upload file" }));
+    await addData("Upload file");
     const file = new File(["a"], "a.csv");
     fireEvent.drop(screen.getByRole("button", { name: "Choose file" }).parentElement, { dataTransfer: { files: [file] } });
     await waitFor(() => expect(uploadFile).toHaveBeenCalledWith(file));
@@ -123,7 +129,7 @@ describe("DataSourcesPanel", () => {
     uploadFile.mockResolvedValue({ name: "2024 kjøp.csv", path: "/p/data/2024 kjøp.csv", size: 10 });
     importFile.mockResolvedValue({ status: "error", error: "Error when sniffing file" });
     const { container } = render(<DataSourcesPanel addOutput={vi.fn()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Upload file" }));
+    await addData("Upload file");
     fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(["a"], "2024 kjøp.csv")] } });
     await waitFor(() => expect(screen.getByPlaceholderText("auto")).toHaveValue("_2024_kjop"));
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
@@ -139,7 +145,7 @@ describe("DataSourcesPanel", () => {
     importFile.mockReset();
     importFile.mockResolvedValue({ status: "success", rows: 1, table: "landing.budget" });
     const { container } = render(<DataSourcesPanel addOutput={vi.fn()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Upload file" }));
+    await addData("Upload file");
     fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(["a"], "Budget.xlsx")] } });
     const pick = await screen.findByLabelText("Sheet");
     expect(pick).toHaveValue("Income");
@@ -170,7 +176,7 @@ describe("DataSourcesPanel", () => {
     uploadFile.mockResolvedValue({ name: "staff.csv", path: "data/staff.csv", size: 10 });
     importFile.mockResolvedValue({ status: "success", rows: 2, table: "landing.staff", held: [{ table: "staff", column: "annual_salary", why: "looks like somebody's pay" }] });
     const { container } = render(<DataSourcesPanel addOutput={vi.fn()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Upload file" }));
+    await addData("Upload file");
     fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(["a"], "staff.csv")] } });
     await waitFor(() => expect(screen.getByPlaceholderText("auto")).toHaveValue("staff"));
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
@@ -185,7 +191,7 @@ describe("DataSourcesPanel", () => {
     const { container } = render(
       <DataSourcesPanel addOutput={vi.fn()} showConfirm={showConfirm} tables={[{ schema: "landing", name: "sales" }]} />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Upload file" }));
+    await addData("Upload file");
     fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(["a"], "Sales.csv")] } });
     await waitFor(() => expect(screen.getByPlaceholderText("auto")).not.toHaveValue(""));
 
@@ -202,7 +208,7 @@ describe("DataSourcesPanel", () => {
     let finish;
     uploadFile.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
     render(<DataSourcesPanel addOutput={vi.fn()} showConfirm={vi.fn()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Upload file" }));
+    await addData("Upload file");
 
     const input = document.querySelector('input[type="file"]');
     fireEvent.change(input, { target: { files: [new File(["a,b\n1,2\n"], "data.csv", { type: "text/csv" })] } });

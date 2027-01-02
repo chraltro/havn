@@ -4,8 +4,6 @@ import { simple } from "../api";
 import { useCopy } from "../context";
 import { amount, dateText, period, whole, withUnit } from "../format";
 import { useNarrow } from "../motion";
-import ActionBar from "../parts/ActionBar";
-import { ButtonLink } from "../parts/Button";
 import DataTable from "../parts/DataTable";
 import Disclosure from "../parts/Disclosure";
 import Field from "../parts/Field";
@@ -248,9 +246,6 @@ export default function Matching(asked: Asked) {
           )}
         </>
       )}
-      <ActionBar>
-        <ButtonLink href="/simple">{t("action.home")}</ButtonLink>
-      </ActionBar>
     </div>
   );
 }

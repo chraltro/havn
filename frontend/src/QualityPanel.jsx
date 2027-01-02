@@ -159,17 +159,6 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate, onQ
     setRunningContracts(false);
   };
 
-  // Stats
-  // The same models as on Home: those with a file, built or not, and no seeds.
-  const totalModels = freshness.filter(m => (m.kind || "model") === "model").length;
-  const staleModels = freshness.filter(m => m.is_stale).length;
-  const passedAssertions = assertions.filter(a => a.passed === true).length;
-  const waitingAssertions = assertions.filter(a => a.passed == null).length;
-  const assertionRate = assertions.length > 0 && loadErrors.assertions === undefined ? Math.round((passedAssertions / assertions.length) * 100) : null;
-  const passedContracts = contractHistory.filter(c => c.passed === true).length;
-  const contractRate = contractHistory.length > 0 && loadErrors.history === undefined ? Math.round((passedContracts / contractHistory.length) * 100) : null;
-  const anomalyCount = anomalies.filter((a) => !a.settled_at).length;
-
   // Each tab shows the errors of the loads it depends on in place of its table.
   const tabLoads = {
     'All checks': [['freshness data', loadErrors.freshness], ['assertions', loadErrors.assertions], ['contracts', loadErrors.contracts], ['contract run history', loadErrors.history], ['anomalies', loadErrors.anomalies]],
@@ -352,34 +341,6 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate, onQ
   return (
     <div style={s.container}>
       <div style={s.header}>
-        <div className="havn-cards" style={s.cards}>
-          <div style={s.card}>
-            <div style={s.cardLabel}>Models</div>
-            <div style={s.cardValue}>{!known || loadErrors.freshness !== undefined ? '–' : totalModels}</div>
-          </div>
-          <div style={{ ...s.card, ...(staleModels > 0 && loadErrors.freshness === undefined ? s.cardAlert : {}) }}>
-            <div style={s.cardLabel}>Stale</div>
-            <div style={{ ...s.cardValue, color: staleModels > 0 ? 'var(--havn-red)' : 'var(--havn-text-dim)' }}>{!known || loadErrors.freshness !== undefined ? '–' : staleModels}</div>
-          </div>
-          <div style={s.card}>
-            <div style={s.cardLabel}>Assertions</div>
-            <div style={{ ...s.cardValue, color: assertionRate == null ? 'var(--havn-text-dim)' : assertionRate === 100 ? 'var(--havn-green)' : assertionRate >= 80 ? 'var(--havn-yellow)' : 'var(--havn-red)' }}>
-              {assertionRate != null ? `${assertionRate}%` : '–'}
-            </div>
-            {assertionRate != null && <div style={s.cardDetail}>{passedAssertions}/{assertions.length} passed{waitingAssertions ? `, ${waitingAssertions} not run` : ''}</div>}
-          </div>
-          <div style={s.card}>
-            <div style={s.cardLabel}>Contracts</div>
-            <div style={{ ...s.cardValue, color: contractRate == null ? 'var(--havn-text-dim)' : contractRate === 100 ? 'var(--havn-green)' : contractRate >= 80 ? 'var(--havn-yellow)' : 'var(--havn-red)' }}>
-              {contractRate != null ? `${contractRate}%` : '–'}
-            </div>
-            {contractRate != null && <div style={s.cardDetail}>{passedContracts}/{contractHistory.length} passed</div>}
-          </div>
-          <div style={s.card}>
-            <div style={s.cardLabel}>Anomalies</div>
-            <div style={{ ...s.cardValue, color: anomalyCount > 0 ? 'var(--havn-yellow)' : 'var(--havn-text-dim)' }}>{!known || loadErrors.anomalies !== undefined ? '–' : anomalyCount}</div>
-          </div>
-        </div>
         <div className="havn-tabs" style={s.tabs} role="tablist" aria-label="Quality views">
           {SUB_TABS.filter(t => t !== 'To go through' || t === tab || assertions.some(a => /^judged\(/.test(a.expression))).map(t => (
             <button key={t} type="button" role="tab" aria-selected={tab === t} style={{ ...s.tab, ...(tab === t ? s.tabActive : {}) }} onClick={() => setTab(t)}>{$t(t)}</button>

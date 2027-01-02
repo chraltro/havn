@@ -51,7 +51,7 @@ const ONBOARDING_STEPS = [
     description: "{Ingest scripts|Python files in ingest/ that pull raw data from external sources into landing/} bring data in, {SQL transforms|.sql files in transform/ that define how data moves between schema layers} shape it layer by layer through bronze, silver, and gold, and {export scripts|Python files in export/ that send finished data to external systems} send it out. The file tree on the left is your pipeline.",
     phoneDescription: "Python files in ingest/ bring data in, SQL files in transform/ shape it layer by layer through bronze, silver and gold, and Python files in export/ send it out. The file tree is your pipeline. Open it with More, then Files and tables.",
     illustration: "data-flow",
-    navigate: "Overview",
+    navigate: "Editor",
     highlight: '[data-havn-guide="files-pane"]',
     position: "beside-sidebar",
     autoSelectTable: false,

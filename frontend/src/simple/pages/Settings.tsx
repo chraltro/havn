@@ -4,14 +4,13 @@ import { useCopy } from "../context";
 import { period, whole } from "../format";
 import { chooseLanguage, LANGUAGES } from "../language";
 import { chooseLook, useHighContrast, useLookChoice, type LookChoice } from "../look";
-import ActionBar from "../parts/ActionBar";
-import Button, { ButtonLink } from "../parts/Button";
+import Button from "../parts/Button";
 import { read, unfit } from "../parts/AddOwn";
 import Field from "../parts/Field";
 import Disclosure from "../parts/Disclosure";
-import Heading from "../parts/Heading";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
+import PageTitle from "../parts/PageTitle";
 import LooksPanel from "../../looks/LooksPanel";
 import { forgetLogo, LogoPicture } from "../parts/Logo";
 import { MorningList } from "../parts/Morning";
@@ -32,7 +31,9 @@ export default function Settings() {
   const { data, failure, reload } = useLoad<Data>(() => simple.settings(), [], () => pageKey("settings", locale));
   return (
     <div className="sv-page">
-      <Heading name={t("settings.title")} />
+      <PageTitle name={t("settings.title")} />
+      <section className="sv-set">
+      <h2>{t("settings.for_you")}</h2>
       <Field
         field={{ name: "language", label: t("settings.language"), help: t("settings.language_help"), type: "select", required: true, options: LANGUAGES }}
         value={locale}
@@ -60,52 +61,54 @@ export default function Settings() {
         onChange={(v) => chooseTextSize(v as TextSize)}
       />
       <MorningList manages={data?.can_manage} />
-      {OwnPassword && data?.logins && <OwnPassword />}
-      <p className="sv-section">
-        <Link className="sv-textlink" href="/simple/rules">
-          {t("rules.title")}
-        </Link>
-        <span className="sv-small sv-below">{t("rules.what")}</span>
-      </p>
-      <p className="sv-section">
-        <Link className="sv-textlink" href="/simple/notes">
-          {t("notes.title")}
-        </Link>
-        <span className="sv-small sv-below">{t("notes.what")}</span>
-      </p>
-      <p className="sv-section">
-        <Link className="sv-textlink" href="/simple/data">
-          {t("datause.title")}
-        </Link>
-      </p>
-      {!data ? (
-        <LoadState failure={failure} retry={reload} />
-      ) : (
-        data.can_manage && (
-          <>
-            {People && <People data={data} onChange={reload} />}
+      {OwnPassword && data?.logins && (
+        <Disclosure label={t("settings.row_password")}>
+          <OwnPassword />
+        </Disclosure>
+      )}
+      </section>
+      <section className="sv-set">
+        <h2>{t("settings.for_all")}</h2>
+        <To href="/simple/rules" name={t("rules.title")} says={t("rules.what")} />
+        <To href="/simple/notes" name={t("notes.title")} says={t("notes.what")} />
+        {People && data?.can_manage && (
+          <Disclosure label={<Named name={t("settings.row_people")} says={t("settings.row_people_what")} />}>
+            <People data={data} onChange={reload} />
+          </Disclosure>
+        )}
+        {data?.can_manage && (
+          <Disclosure label={t("settings.row_looks")}>
             <OwnLogo />
             <OwnLook />
-            <Model data={data} />
-            {brought().pages?.links && (
-              <p className="sv-section">
-                <Link className="sv-textlink" href="/simple/links">
-                  {t("links.title")}
-                </Link>
-              </p>
-            )}
-            {DeleteWorkspace && <DeleteWorkspace />}
-          </>
-        )
-      )}
-      <ActionBar>
-        <ButtonLink href="/simple">
-          {t("action.home")}
-        </ButtonLink>
-      </ActionBar>
+          </Disclosure>
+        )}
+      </section>
+      <section className="sv-set">
+        <h2>{t("settings.for_data")}</h2>
+        <To href="/simple/data" name={t("datause.title")} />
+        {data?.can_manage && brought().pages?.links && <To href="/simple/links" name={t("links.title")} />}
+        {data?.can_manage && <Model data={data} />}
+      </section>
+      {!data ? <LoadState failure={failure} retry={reload} /> : data.can_manage && DeleteWorkspace && <DeleteWorkspace />}
     </div>
   );
 }
+
+const Named = ({ name, says }: { name: string; says?: string }) => (
+  <>
+    {name}
+    {says && <span className="sv-small sv-below">{says}</span>}
+  </>
+);
+
+/** A line that goes to a page of its own. */
+const To = ({ href, name, says }: { href: string; name: string; says?: string }) => (
+  <Link className="sv-set-to" href={href}>
+    <span>
+      <Named name={name} says={says} />
+    </span>
+  </Link>
+);
 
 /** The company's colours, font and way of writing amounts, beside its logo. */
 export function OwnLook() {
@@ -226,8 +229,7 @@ function Model({ data }: { data: Data }) {
   const tokens = whole(locale, usage.tokens);
   const month = period(locale, `${usage.month}-01`, "month");
   return (
-    <section className="sv-section">
-      <h2>{t("settings.model")}</h2>
+    <Disclosure label={t("settings.model")} open={!model.ready || !!usage.cap_reached}>
       <p>{t(model.ready ? "settings.model_ready" : "settings.model_missing", { name: model.ready && model.name.startsWith("Claude") ? t("settings.claude") : model.name })}</p>
       <p>
         {usage.questions !== undefined && t("settings.questions", { count: usage.questions, month })} {t(model.own_sign_in ? "settings.no_bill" : "settings.bill")}
@@ -242,6 +244,6 @@ function Model({ data }: { data: Data }) {
       </p>
       </Disclosure>
       {usage.cap_reached && <p>{t("settings.capped")}</p>}
-    </section>
+    </Disclosure>
   );
 }

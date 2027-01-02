@@ -64,7 +64,8 @@ describe("an answer by e-mail every morning", () => {
   it("is stopped from the settings", async () => {
     const calls = serve((at) => ({ body: at.startsWith("GET") ? { mail: [{ slug: "losses", title: "Taper", to: "roar@example.no" }] } : {} }));
     show(<MorningList />);
-    await userEvent.click(await screen.findByRole("button", { name: /Taper/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "E-post hver morgen" }));
+    await userEvent.click(screen.getByRole("button", { name: /Taper/ }));
     await waitFor(() => expect(screen.queryByRole("link", { name: "Taper" })).toBeNull());
     expect(calls[calls.length - 1].at).toBe("DELETE /simple/answers/losses/morning");
   });

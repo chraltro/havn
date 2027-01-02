@@ -3,9 +3,8 @@ import { simple } from "../api";
 import { useCopy } from "../context";
 import { moment, span } from "../format";
 import { saysPeriod } from "../parts/ReportBody";
-import ActionBar from "../parts/ActionBar";
 import Button, { ButtonLink } from "../parts/Button";
-import Heading from "../parts/Heading";
+import PageTitle from "../parts/PageTitle";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import { ScheduleText } from "../parts/ReportSchedule";
@@ -51,7 +50,13 @@ export default function Reports() {
   const { edit } = data.can;
   return (
     <div className="sv-page">
-      <Heading name={t("reports.title")} />
+      <PageTitle name={t("reports.title")} problem={problem}>
+        {edit && (
+          <ButtonLink kind="primary" href="/simple/reports/new">
+            {t("reports.new")}
+          </ButtonLink>
+        )}
+      </PageTitle>
       <p className="sv-lead">{t("reports.text")}</p>
       {data.reports.length ? (
         <ul className="sv-rows sv-options">
@@ -82,16 +87,6 @@ export default function Reports() {
           </ul>
         </section>
       )}
-      <ActionBar note={problem ?? undefined}>
-        <ButtonLink href="/simple">
-          {t("action.home")}
-        </ButtonLink>
-        {edit && (
-          <ButtonLink kind="primary" href="/simple/reports/new">
-            {t("reports.new")}
-          </ButtonLink>
-        )}
-      </ActionBar>
     </div>
   );
 }

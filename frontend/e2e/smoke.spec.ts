@@ -119,8 +119,8 @@ test.describe("havn UI smoke tests", () => {
     await expect(main(page).getByRole("button", { name: /Run contracts/ })).toBeVisible();
   });
 
-  test("Sentinel checks the sources", async ({ page }) => {
-    await goTo(page, "Sentinel");
+  test("Schema drift checks the sources", async ({ page }) => {
+    await goTo(page, "Schema drift");
     await main(page).getByRole("button", { name: "Run schema check" }).click();
     await expect(main(page).getByText(/source\(s\) checked/)).toBeVisible({ timeout: 15_000 });
   });

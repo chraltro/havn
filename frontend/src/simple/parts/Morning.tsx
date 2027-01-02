@@ -4,6 +4,7 @@ import { useCopy } from "../context";
 import { YESTERDAY, type Morning as Data } from "../types";
 import ActionBar from "./ActionBar";
 import Button, { ButtonLink } from "./Button";
+import Disclosure from "./Disclosure";
 import Link from "./Link";
 
 /** The answer by e-mail every morning: where to, or that it is on, or who can set e-mail up here. */
@@ -149,9 +150,10 @@ export function MorningList({ manages }: { manages?: boolean }) {
   };
   // Whoever gets none and cannot set it up has nothing to read here.
   if (!mail.length && !can.set_up && !manages) return null;
+  const failed = mail.some((m) => m.problem);
   return (
-    <section className="sv-section">
-      <h2>{t("morning.title")}</h2>
+    // One that could not be sent is not left for somebody to find.
+    <Disclosure key={failed ? "failed" : "goes"} label={t("morning.title")} open={failed}>
       {!mail.length && can.set_up && <p className="sv-small">{t("morning.how")}</p>}
       {mail.length > 0 && (
         <ul className="sv-rows">
@@ -196,6 +198,6 @@ export function MorningList({ manages }: { manages?: boolean }) {
           }}
         />
       )}
-    </section>
+    </Disclosure>
   );
 }

@@ -4,12 +4,12 @@ import { PipelineMenu } from "./PipelineMenu";
 import { SimpleViewLink } from "./SimpleViewLink";
 import usePhone from "../usePhone";
 import { useCan } from "../AuthContext";
-import { tabName } from "../navigation";
+import { Menu } from "./Menu";
 
-/** Top bar: where you are, the omnibox, run status, actions, environment, user. */
+/** Top bar: the pages of where you are, the omnibox, run status, actions, environment, user. */
 export function AppHeader({
   currentUser, handleLogout, running, cancelPipeline, runContracts, runPipeline, handleBranchChange,
-  showConfirm, activeTab, currentSectionDef, subTabs, recentStatus, setPaletteOpen, steps,
+  showConfirm, recentStatus, setPaletteOpen, steps, tabs,
   rememberFocusForPalette, handleRunLintWithReload, navigateToTab,
 }) {
   const phone = usePhone();
@@ -17,11 +17,7 @@ export function AppHeader({
   return (
     <header className="havn-header" style={styles.header} role="banner">
       {phone && <SimpleViewLink className="havn-simple-link" />}
-      <span className="havn-crumb" style={styles.crumb}>
-        {currentSectionDef?.label || "Home"}
-        {subTabs.length > 0 && <span style={{ color: "var(--havn-text-dim)" }}> / </span>}
-        {subTabs.length > 0 && <b style={styles.crumbTab}>{tabName(activeTab)}</b>}
-      </span>
+      {tabs}
 
       {/* Omnibox: opens the command palette, which searches models, tables,
           files and commands. */}
@@ -81,15 +77,14 @@ export function AppHeader({
         )}
         <EnvironmentSwitcher showConfirm={showConfirm} onBranchChange={handleBranchChange} />
         {currentUser && (
-          <div className="havn-userinfo" style={styles.userInfo}>
-            <button type="button" style={styles.userName} onClick={() => navigateToTab("Settings:password")} title="Your password and settings">
-              {currentUser.display_name || currentUser.username}
-            </button>
-            <span style={styles.userRole}>{currentUser.role}</span>
-            {currentUser.username !== "local" && (
-              <button onClick={handleLogout} style={styles.logoutBtn} aria-label="Logout">Logout</button>
-            )}
-          </div>
+          <Menu
+            className="havn-userinfo" align="right" title="You and your settings" label={currentUser.display_name || currentUser.username}
+            head={<>{currentUser.display_name || currentUser.username} <small>{currentUser.role}</small></>}
+            items={[
+              { label: "Your password and settings", onPick: () => navigateToTab("Settings:password") },
+              currentUser.username !== "local" && { label: "Logout", onPick: handleLogout },
+            ]}
+          />
         )}
       </div>
     </header>

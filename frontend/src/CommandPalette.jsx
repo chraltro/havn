@@ -2,7 +2,7 @@ import { $t } from "./words";
 import { useState, useEffect, useRef, useMemo } from "react";
 import FocusTrap from "./FocusTrap";
 import { useCan } from "./AuthContext";
-import { tabAllowed } from "./navigation";
+import { pagesFor, tabAllowed } from "./navigation";
 import { rankName } from "./searchRank";
 import Name, { FOLDS } from "./Name";
 import useNamedThings from "./useNamedThings";
@@ -138,6 +138,10 @@ export default function CommandPalette({ isOpen, onClose, files, tables, streams
       can("write") && { name: $t("Tidy up models"), secondary: "Merge models about the same thing, remove unused ones", words: "merge duplicate consolidate optimize clean", icon: "\u2261", action: () => { onNavigate("Tidy up models"); onClose(); } },
       tabAllowed("Git", can) && { name: $t("Git"), secondary: "Commit, push, branch", icon: "G", action: () => { onNavigate("Git"); onClose(); } },
     ].filter(Boolean);
+    // Every other page by its name, those under More too.
+    for (const { name, about, tab } of pagesFor(can)) {
+      if (!commands.some((c) => c.name === name)) commands.push({ name, secondary: about, icon: "\u2192", action: () => { onNavigate(tab); onClose(); } });
+    }
     for (const cmd of commands) {
       items.push({ id: `cmd:${cmd.name}`, category: "Commands", ...cmd });
     }

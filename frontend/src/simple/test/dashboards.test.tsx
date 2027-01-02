@@ -128,9 +128,11 @@ describe("updating the numbers", () => {
       show(<Dashboard id={ID} />);
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       now = { ...refresh, running: true, done: 1, total: 2 };
-      await user.click(await screen.findByRole("button", { name: "Oppdater tallene" }));
+      await user.click(await screen.findByRole("button", { name: "Mer" }));
+      await user.click(screen.getByRole("menuitem", { name: "Oppdater tallene" }));
       expect(sent(calls).map(([at]) => at)).toEqual([`POST ${AT}/refresh`]);
-      await waitFor(() => expect(screen.queryByRole("button", { name: "Oppdater tallene" })).toBeNull());
+      await user.click(screen.getByRole("button", { name: "Mer" }));
+      expect(screen.getByRole("menuitem", { name: "Oppdater tallene" }), "not twice at once").toBeDisabled();
       await act(() => vi.advanceTimersByTimeAsync(3100));
       expect(await screen.findByText(/1 av 2 kilder er ferdige/)).toBeInTheDocument();
       // The numbers are read again when it is done, not over and over on the way.
@@ -144,9 +146,10 @@ describe("updating the numbers", () => {
   });
 
   it("names what failed, and can be tried again", async () => {
-    await open(board({ refresh: { ...refresh, failed: ["Eksempelfirma"] } }));
+    const { calls, user } = await open(board({ refresh: { ...refresh, failed: ["Eksempelfirma"] } }));
     expect(screen.getByText(/oppdatering av Eksempelfirma ble ikke fullført/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Oppdater tallene" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Prøv igjen" }));
+    expect(sent(calls).map(([at]) => at)).toEqual([`POST ${AT}/refresh`]);
   });
 });
 
@@ -808,7 +811,8 @@ describe("the list of dashboards", () => {
     const calls = serve((at) => (at.startsWith("GET") ? { body: list() } : { body: { id: "new1", title: "Oversikt", answers: [], contents: [] } }));
     show(<Dashboards />);
     expect(await screen.findByRole("link", { name: /Oversikt/ })).toHaveTextContent(/og 2 til/);
-    await userEvent.click(screen.getByRole("button", { name: "Start med et tomt" }));
+    await userEvent.click(screen.getByRole("button", { name: "Nytt dashbord" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /^Start med et tomt/ }));
     await waitFor(() => expect(window.location.pathname).toBe("/simple/d/new1"));
     expect(sent(calls)).toEqual([["POST /simple/dashboards", { title: "Oversikt", answer: null }]]);
   });

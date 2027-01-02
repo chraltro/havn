@@ -169,7 +169,8 @@ export default function HomePanel({
               : "No pipeline runs yet"}
           </div>
         </div>
-        {can("execute") && (
+        {/* The top bar runs it on every page. Here only until it has been done once. */}
+        {!last && can("execute") && (
           <div className="havn-run-box" style={s.run}>
             <button style={s.btnPrimary} onClick={onRunPipeline} disabled={running} aria-describedby="havn-run-says"
                     title={running ? "A run is already in progress" : undefined}>

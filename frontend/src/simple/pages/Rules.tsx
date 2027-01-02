@@ -5,12 +5,11 @@ import { simple, StatusError } from "../api";
 import { dateFormat, TAG } from "../../charts/format";
 import { useCopy } from "../context";
 import { moment, period } from "../format";
-import ActionBar from "../parts/ActionBar";
-import Button, { ButtonLink } from "../parts/Button";
+import Button from "../parts/Button";
 import { currencies } from "../parts/Currency";
 import Disclosure from "../parts/Disclosure";
 import Field from "../parts/Field";
-import Heading from "../parts/Heading";
+import PageTitle from "../parts/PageTitle";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import { pageKey } from "../seen";
@@ -24,9 +23,10 @@ export default function Rules() {
   if (!data) return <LoadState failure={failure} retry={reload} />;
   return (
     <div className="sv-page">
-      <Heading name={t("rules.title")} />
+      <PageTitle behind name={t("rules.title")} />
       <p className="sv-lead">{t("rules.text")}</p>
       <Written data={data} />
+      <div className="sv-set sv-section">
       {data.can_change && <Currency data={data} onChange={reload} />}
       {data.can_change && <BookYear data={data} onChange={reload} />}
       {data.can_change && <Week data={data} onChange={reload} />}
@@ -39,11 +39,7 @@ export default function Rules() {
           {data.in_git && <InGit house={data.house} />}
         </>
       )}
-      <ActionBar>
-        <ButtonLink href="/simple/settings">
-          {t("settings.title")}
-        </ButtonLink>
-      </ActionBar>
+      </div>
     </div>
   );
 }

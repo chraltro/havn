@@ -734,7 +734,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
   .sv-one-answer { --sv-h1: 1.375rem; padding-top: var(--sv-4); }
   .sv-one-answer > .sv-titlerow { gap: var(--sv-1) var(--sv-4); margin-bottom: var(--sv-3); }
   .sv-one-answer h1 { text-wrap: wrap; }
-  .sv .sv-dash-tools .sv-more .sv-menu-list { left: 0; right: auto; }
+  .sv .sv-dash-tools .sv-more .sv-menu-list { left: auto; right: 0; }
   .sv .sv-bar .sv-more .sv-menu-list { left: var(--sv-side); }
   .sv-bar-actions { flex: 1; gap: var(--sv-2); margin-left: 0; }
   .sv-bar-actions .sv-btn { flex: 1 1 auto; padding: var(--sv-1) 10px; font-size: 0.875rem; }
@@ -1543,3 +1543,73 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 .sv :is(.sv-dashlist, .sv-source-title) .sv-more .sv-menu-list { left: auto; right: 0; }
 .sv-judge > h1 { margin-bottom: var(--sv-4); }
 .sv-judge { --hv-judge-top: calc(56px + env(safe-area-inset-top)); }
+
+/* ── A page's name, and the one thing to do there ── */
+
+.sv-back { display: inline-flex; align-items: center; min-height: 32px; margin-top: -12px; color: var(--sv-soft); font-size: 0.875rem; text-decoration: none; }
+.sv-back::before { content: ""; width: 7px; height: 7px; margin: 0 7px 0 2px; border: solid currentColor; border-width: 0 0 1.5px 1.5px; transform: rotate(45deg); }
+.sv-back:hover { color: var(--havn-text); }
+.sv-pagetitle { align-items: center; justify-content: space-between; gap: var(--sv-3) var(--sv-4); }
+.sv-pagetitle + .sv-lead { margin-top: 0; }
+.sv-pagedo { flex: none; }
+.sv-pagedo > .sv-btn, .sv-more-do { min-height: 40px; }
+.sv-more-do::after { content: ""; flex: none; width: 6px; height: 6px; margin: -3px 0 0 10px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.sv .sv-pagedo .sv-more { position: relative; }
+.sv .sv-pagedo .sv-more .sv-menu-list { left: auto; right: 0; box-shadow: 0 10px 28px color-mix(in srgb, #000 14%, transparent); }
+.sv-menu-says { display: grid; padding: 10px 0; }
+
+/* A line that is pressed anywhere takes colour under the pointer. */
+.sv-options > li > a.sv-option, .sv-dashlist > li > a.sv-option { width: calc(100% + 24px); margin-inline: -12px; padding-inline: 12px; border-radius: var(--havn-radius); transition: background-color 0.12s; }
+.sv-options > li > a.sv-option:hover, .sv-dashlist > li > a.sv-option:hover { background: var(--havn-bg-tertiary); }
+.sv-options > li > a.sv-option:hover .sv-option-name, .sv-dashlist > li > a.sv-option:hover .sv-option-name { text-decoration: none; }
+.sv-option-when { grid-template-columns: 1fr auto; align-items: baseline; }
+.sv-option-when .sv-option-text { font-size: 0.84375rem; }
+
+/* ── Settings: a name to the left, what it is to the right, and the large ones folded ── */
+
+.sv-set + .sv-set { margin-top: var(--sv-8); }
+.sv-set > h2 { margin-bottom: var(--sv-1); color: var(--sv-soft); font-size: 0.9375rem; }
+.sv-set > * + * { border-top: 1px solid var(--havn-border); }
+.sv-set > h2 + * { border-top: 1px solid var(--havn-border-light); }
+.sv-set .sv-section { margin-top: 0; padding: var(--sv-3) 0; }
+.sv-set > .sv-section > h2, .sv-set .sv-fold-body > .sv-section:first-child > h2, .sv-set .sv-fold-body > form > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sv-set .sv-fold-body > .sv-section { padding: 0 0 var(--sv-4); }
+.sv-set .sv-fold-body > .sv-section + .sv-section { margin-top: var(--sv-4); }
+.sv-set > .sv-field { padding: var(--sv-3) 0; }
+.sv-set > .sv-field, .sv-set > .sv-section > .sv-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--sv-4); margin-top: 0; }
+.sv-set > .sv-field > label, .sv-set > .sv-section > .sv-field > label { margin: 0; font-weight: 400; font-size: 1rem; }
+.sv-set > .sv-field > .sv-small, .sv-set > .sv-section > .sv-field > .sv-small { grid-row: 2; margin: 0; max-width: 52ch; }
+.sv-set > .sv-field > :is(select, input), .sv-set > .sv-section > .sv-field > :is(select, input) { grid-area: 1 / 2 / span 2; width: auto; height: 38px; min-width: 150px; max-width: 320px; border-color: var(--havn-border-light); }
+.sv-set > .sv-field:not(:has(> .sv-small)) > select, .sv-set > .sv-section > .sv-field:not(:has(> .sv-small)) > select { grid-row: 1; }
+.sv-set > .sv-section > .sv-field > input { width: 84px; min-width: 0; text-align: right; }
+.sv-set > .sv-field > .sv-field-error, .sv-set > .sv-section > .sv-field > .sv-field-error { grid-column: 1 / -1; }
+.sv-set > .sv-section > :is(p, .sv-btn) { margin: var(--sv-2) 0 0; font-size: 0.875rem; }
+.sv-set-to { display: flex; align-items: center; justify-content: space-between; gap: var(--sv-4); min-height: 52px; padding: var(--sv-3) 0; color: var(--havn-text); font-size: 1rem; text-decoration: none; }
+.sv-set-to::after { content: ""; flex: none; width: 7px; height: 7px; margin-right: 5px; border: solid var(--sv-soft); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); transition: transform 0.12s; }
+.sv-set-to:hover::after { transform: translateX(3px) rotate(45deg); border-color: var(--havn-text); }
+.sv-set :is(.sv-set-to, .sv-fold-line) .sv-small { margin: 2px 0 0; font-weight: 400; }
+.sv-set .sv-fold-line { align-items: center; min-height: 52px; padding: var(--sv-3) 0; font-size: 1rem; }
+.sv-pagetitle + .sv-set { margin-top: var(--sv-6); }
+@media (max-width: 720px) {
+  .sv-set > .sv-field > select, .sv-set > .sv-section > .sv-field > select { min-width: 0; max-width: 46vw; }
+}
+@media (prefers-reduced-motion: reduce) { .sv-set-to::after { transition: none; } }
+
+/* When a source was loaded and when it will be, on one line. */
+.sv-sources .sv-line:has(> .sv-source-often) { flex-wrap: wrap; }
+.sv-sources .sv-source-often select { border-color: transparent; }
+.sv-sources .sv-source-often select:is(:hover, :focus) { border-color: var(--sv-soft); }
+.sv-set .sv-fold-body form > h2 + .sv-field { margin-top: 0; }
+.sv-set .sv-fold-line:hover > :first-child { text-decoration: none; }
+.sv-set .sv-fold-line:hover::after { border-color: var(--havn-text); }
+/* Its button says the same. */
+.sv-set ~ .sv-section > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 720px) {
+  /* The period gives way, so that what is done to the dashboard stays on one line. */
+  .sv-dash .sv-dash-tools:not(:has(.sv-own-dates)) { flex-wrap: nowrap; }
+  .sv-dash .sv-periods-one { flex: 0 1 150px; min-width: 0; }
+  .sv-dash .sv-periods-one:not(:has(.sv-own-dates)) > select.sv-btn { width: 100%; min-width: 0; }
+  .sv-dash .sv-dash-tools .sv-textlink { white-space: nowrap; }
+}
+.hv-note-new:first-child, .hv-notes p:has(> .hv-looks-btn:only-child) { margin-top: 8px; }
+.sv-field + p[role="status"] { margin-top: var(--sv-4); }

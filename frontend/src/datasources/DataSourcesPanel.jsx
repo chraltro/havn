@@ -16,7 +16,8 @@ import { FileImportForm, FilePreview } from "./FileImport";
 import { describeCron } from "../orchestration/cron";
 import { DatabaseImportForm } from "./DatabaseImportForm";
 import { NoConnectors, ConnectorList, ActiveConnectors } from "./ConnectorList";
-import { MethodGrid } from "./MethodGrid";
+import { METHODS, MethodGrid } from "./MethodGrid";
+import { Menu } from "../shell/Menu";
 
 /** What a sync brought, a line for each table. */
 export function syncedLines(name, { tables = [], duration_ms: ms }) {
@@ -433,9 +434,12 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
       <div style={st.header}>
         <span style={st.title}>Data Sources</span>
         {configured.length > 0 && (
-          <button onClick={() => setView("manage")} style={st.btn}>
-            Manage ({configured.length})
-          </button>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button onClick={() => setView("manage")} style={st.btn}>
+              Manage ({configured.length})
+            </button>
+            {!noPython && <Menu className="havn-pop-primary" align="right" label="Add data" items={METHODS.map((m) => ({ label: m.label, about: m.desc, onPick: () => setView(m.to) }))} />}
+          </div>
         )}
       </div>
       <div style={st.content}>
@@ -446,10 +450,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
             {successBanner.held?.map((h) => <div key={h.column}>{heldLine(h)}</div>)}
           </div>
         )}
-        <div style={st.homeDesc}>
-          Bring data into your warehouse from files, databases, or recurring connectors.
-        </div>
-        <MethodGrid setView={setView} noPython={noPython} simpleView={simpleView} />
+        {(configured.length === 0 || noPython) && <MethodGrid setView={setView} noPython={noPython} simpleView={simpleView} />}
         {loadErrors.configured !== undefined && (
           <LoadError what="connectors" error={loadErrors.configured} onRetry={loadData} style={{ marginTop: 16 }} />
         )}
@@ -458,8 +459,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
         )}
         {configured.length > 0 && (
           <ActiveConnectors
-            setView={setView} configured={configured} syncing={syncing} health={health}
-            doSync={doSync}
+            configured={configured} syncing={syncing} health={health} doSync={doSync}
           />
         )}
       </div>

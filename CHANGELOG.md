@@ -14,6 +14,18 @@ All notable changes to havn are documented in this file.
   check “Invoiced excluding VAT”". It needs Claude Code as the provider; the others answer all at once.
 
 ### Changed
+- Both views are calmer. Each page shows its main thing, and the rest is one press behind it.
+- Simple view: what a page is for stands beside its name, such as "New dashboard" and "Connect a data source", and the bar
+  at the bottom is there only when there is something to decide. The settings are one list, with the large ones folded.
+- Simple view: a dashboard has "Change", "Show somebody" and "More" on one line with the period. "Show on a big
+  screen" and "Update the numbers" are under "More".
+- Simple view: answers that are not saved are folded under the saved ones, and a line is pressed anywhere.
+- Engineer view: the tabs stand in the top bar. Ask, Docs, Subscriptions, Live, Unit Tests, Schema drift and Diff are
+  under "More", each with what it is for, and the search finds every page by its name.
+- Engineer view: files and tables are beside the editor, and one press away on the other pages. The output opens when
+  something runs.
+- Engineer view: "Quality" opens with one line that says how the checks went. "Data Sources" opens with the connectors
+  that are there, and "Add data" has the ways to bring in more.
 - An amount that is worked out from several tables, such as order lines in euro with a cost price that changes, is
   checked line by line against the source. Such questions used to end without an answer.
 - A ledger that only has the invoice number in its text, as "Invoice 50001", is matched with the list of invoices.

@@ -37,9 +37,9 @@ describe("QualityPanel load errors", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Anomalies" }));
     expect(screen.getByRole("alert").textContent).toContain("Could not load anomalies: anomaly store unavailable");
     expect(screen.queryByText(/No anomalies detected/)).toBeNull();
-    // The card must not claim a count either.
-    const card = screen.getByText("Anomalies", { selector: "div" }).parentElement;
-    expect(card.textContent).not.toMatch(/\b0\b/);
+    // Nor does the page with every check leave it out in silence.
+    fireEvent.click(screen.getByRole("tab", { name: "All checks" }));
+    expect(screen.getByText(/^Unusual numbers.*: Could not be read$/)).toBeInTheDocument();
   });
 
   it("does not turn a failed assertions load into a pass rate", async () => {
@@ -47,8 +47,7 @@ describe("QualityPanel load errors", () => {
     render(<QualityPanel addOutput={vi.fn()} />);
     await screen.findByText("silver.a");
 
-    const card = screen.getByText("Assertions", { selector: "div" }).parentElement;
-    expect(card.textContent).not.toContain("%");
+    expect(screen.getByText(/^Assertions.*: Could not be read$/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Assertions" }));
     expect(screen.getByRole("alert").textContent).toContain("Could not load assertions: boom");
     expect(screen.queryByText("No assertions defined")).toBeNull();

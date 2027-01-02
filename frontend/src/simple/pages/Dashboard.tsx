@@ -539,8 +539,8 @@ export default function Dashboard({ id }: { id: string }) {
     <More
       button={moreButton}
       items={[
-        // Nobody shows a board on a big screen from a phone every day, and there is little room at the bottom of one.
-        narrow && !empty && !edit && { label: t("dash.present"), onPick: present },
+        !empty && !edit && { label: t("dash.present"), onPick: present },
+        data.can.refresh && load.jobs > 0 && !edit && { label: t("answer.refresh"), off: updating, onPick: () => void refresh() },
         !empty && { label: t("report.print"), onPick: print },
         !empty && { label: t(data.front ? "dash.off_front" : "dash.front"), onPick: () => void toFront(!data.front) },
         data.can.change && !empty && { label: t("dash.copy"), onPick: copy },
@@ -596,6 +596,11 @@ export default function Dashboard({ id }: { id: string }) {
         )}
         <div className="sv-dash-tools">
           {!empty && <PeriodPicker period={data.period} chosen={waiting && chosen ? chosen : data.period.id} own={eachItsOwn} onPick={(next) => void pick(next)} />}
+          {data.can.change && !edit && !asking && (
+            <button type="button" className="sv-textlink sv-small" onClick={() => setEditing(true)}>
+              {t("dash.change")}
+            </button>
+          )}
           {ShowSomebody && data.can.share && !empty && !edit && (
             <ShowSomebody as="link" kind="dashboard" about={id} title={data.title} say={setNote} />
           )}
@@ -696,12 +701,12 @@ export default function Dashboard({ id }: { id: string }) {
               <span aria-hidden>{said}</span>
             ) : (
               <>
-                {data.can.refresh && load.jobs > 0 && !updating && (
+                {held ? <span aria-hidden>{said}</span> : <span role="status">{status}</span>}
+                {data.can.refresh && load.failed.length > 0 && !updating && (
                   <button type="button" className="sv-textlink" onClick={refresh}>
-                    {t("answer.refresh")}
+                    {t("action.retry")}
                   </button>
                 )}
-                {held ? <span aria-hidden>{said}</span> : <span role="status">{status}</span>}
               </>
             )
           }
@@ -719,16 +724,6 @@ export default function Dashboard({ id }: { id: string }) {
           {edit && !empty && (
             <Button key="done" kind="primary" onClick={() => setEditing(false)}>
               {t("dash.done")}
-            </Button>
-          )}
-          {!edit && data.can.change && (
-            <Button key="change" onClick={() => setEditing(true)}>
-              {t("dash.change")}
-            </Button>
-          )}
-          {!edit && !empty && !narrow && (
-            <Button key="present" kind={typing ? "secondary" : "primary"} onClick={present}>
-              {t("dash.present")}
             </Button>
           )}
         </ActionBar>

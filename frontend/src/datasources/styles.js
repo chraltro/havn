@@ -7,47 +7,13 @@ export const st = {
 
   // Home view
   homeDesc: { fontSize: "14px", color: "var(--havn-text-secondary)", marginBottom: "20px" },
-  methodGrid: { display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "12px", maxWidth: "800px", marginBottom: "24px" },
-  methodCard: {
-    padding: "24px 20px",
-    background: "var(--havn-bg-secondary)",
-    border: "1px solid var(--havn-border)",
-    borderRadius: "var(--havn-radius-lg)",
-    cursor: "pointer",
-    textAlign: "center",
-    transition: "border-color 0.15s",
-  },
-  methodIcon: {
-    width: "40px",
-    height: "40px",
-    margin: "0 auto 12px",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    background: "var(--havn-bg-tertiary)",
-    borderRadius: "var(--havn-radius-lg)",
-    color: "var(--havn-accent)",
-  },
-  methodName: { fontSize: "14px", fontWeight: 600, color: "var(--havn-text)", marginBottom: "6px" },
+  methods: { maxWidth: "640px", marginBottom: "24px" },
   methodDesc: { fontSize: "12px", color: "var(--havn-text-secondary)", lineHeight: 1.5 },
 
   // Configured connectors on home
-  configuredSection: {
-    borderTop: "1px solid var(--havn-border)",
-    paddingTop: "16px",
-    maxWidth: "600px",
-  },
+  configuredSection: { maxWidth: "760px" },
   configuredHeader: { fontSize: "12px", fontWeight: 600, color: "var(--havn-text-secondary)", marginBottom: "8px", textTransform: "uppercase", letterSpacing: "0.3px" },
-  configuredRow: { display: "flex", alignItems: "center", gap: "8px", padding: "6px 0", fontSize: "13px" },
-  manageLink: {
-    background: "none",
-    border: "none",
-    color: "var(--havn-accent)",
-    cursor: "pointer",
-    fontSize: "12px",
-    fontWeight: 500,
-    padding: "8px 0 0",
-  },
+  configuredRow: { display: "flex", alignItems: "center", gap: "8px", padding: "10px 0", fontSize: "13px", borderBottom: "1px solid var(--havn-border)" },
 
   // Shared styles
   btn: { padding: "4px 12px", background: "var(--havn-btn-bg)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-text)", cursor: "pointer", fontSize: "11px", fontWeight: 500 },

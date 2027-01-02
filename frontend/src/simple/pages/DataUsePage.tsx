@@ -1,20 +1,13 @@
 import { useCopy } from "../context";
-import ActionBar from "../parts/ActionBar";
-import { ButtonLink } from "../parts/Button";
 import DataUse from "../parts/DataUse";
-import Heading from "../parts/Heading";
+import PageTitle from "../parts/PageTitle";
 
 export default function DataUsePage() {
   const { t } = useCopy();
   return (
     <div className="sv-page">
-      <Heading name={t("datause.title")} />
+      <PageTitle behind name={t("datause.title")} />
       <DataUse />
-      <ActionBar>
-        <ButtonLink href="/simple">
-          {t("action.home")}
-        </ButtonLink>
-      </ActionBar>
     </div>
   );
 }

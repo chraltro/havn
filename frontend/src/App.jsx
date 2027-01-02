@@ -11,7 +11,7 @@ import { keepScreenFit } from "./fitScreen";
 import { keepWritingInView } from "./whileWriting";
 import { pullToLoad } from "./simple/pullToLoad";
 import { keepTopInPlace } from "./simple/topInPlace";
-import { TAB_TO_SECTION, SECTION_DEFAULT, placeForAgent, sectionsFor, tabAllowed, tabName } from "./navigation";
+import { TAB_TO_SECTION, SECTION_DEFAULT, placeForAgent, sectionsFor, tabAllowed } from "./navigation";
 import RunSummary, { concerns } from "./RunSummary";
 import SessionGate from "./SessionGate";
 import ResizeHandle from "./ResizeHandle";
@@ -33,7 +33,9 @@ import { preloadEverything, prepareSection, NewModelDialog, prepareTab, Editor, 
 import { putAway } from "./runCard";
 import { styles } from "./shell/styles";
 import { useCellSum } from "./table/cellSum";
+import "./shell/shell.css";
 import "./shell/phone.css";
+import { FilesToggle, SubTabs } from "./shell/SubTabs";
 import usePhone from "./usePhone";
 import { notifyFilesChanged } from "./filesChanged";
 import { useConfirm } from "./shell/useConfirm";
@@ -129,19 +131,14 @@ function AppContent() {
     });
   }, []);
   const phone = usePhone();
-  const subTabsRef = useRef(null);
-  // The row of tabs may be wider than the page, with the open one out of sight.
-  useEffect(() => {
-    subTabsRef.current?.querySelector('[data-havn-active="true"]')?.scrollIntoView?.({ block: "nearest", inline: "center" });
-  }, [phone, activeTab]);
   // On a phone the output is one line over the bottom bar until it is opened,
   // and the choice made on a desktop is left alone.
   const [phoneOutputOpen, setPhoneOutputOpen] = useState(false);
   const outputIsCollapsed = phone ? !phoneOutputOpen : outputCollapsed;
   // The file sidebar opens over the page on a phone.
   const [filesOpen, setFilesOpen] = useState(false);
-  // A query needs the width more than the list of files, which is there for who asks for it.
-  const [queryFiles, setQueryFiles] = useState(() => localStorage.getItem("havn_query_files") === "true");
+  // The editor has the files beside it. The other pages need the width more, and have them for who asks.
+  const [beside, setBeside] = useState(() => ({ editor: localStorage.getItem("havn_editor_files") !== "false", other: localStorage.getItem("havn_query_files") === "true" }));
   const [agentWidth, onAgentResize, onAgentResizeStart] = useResizable("havn_agent_width", 340, 240, 600);
 
   // Editor navigation
@@ -311,7 +308,15 @@ function AppContent() {
     navigateToTab(tab);
   };
 
-  const fullWidthPage = activeSection === "Overview" || activeSection === "Ship" || (activeTab === "Query" && !queryFiles);
+  const where = shownTab === "Editor" ? "editor" : "other";
+  const fullWidthPage = subTabs.length === 0 || !beside[where];
+  const toggleFiles = () => {
+    localStorage.setItem(where === "editor" ? "havn_editor_files" : "havn_query_files", String(!beside[where]));
+    setBeside({ ...beside, [where]: !beside[where] });
+  };
+  const pages = { tabs: subTabs, shown: shownTab, dirty, onGo: navigateToTab, onPrepare: (tab) => prepareTab(tab, can) };
+  // With nothing in it the output is out of the way, unless somebody has opened it.
+  const showOutput = running || output.length > 0 || (!phone && !outputCollapsed);
 
   return (
     <div style={styles.frame} className="havn-frame">
@@ -332,10 +337,10 @@ function AppContent() {
       <AppHeader
         currentUser={currentUser} handleLogout={handleLogout} running={running}
         steps={steps} cancelPipeline={cancelPipeline} runContracts={runContracts} runPipeline={runPipeline}
-        handleBranchChange={handleBranchChange} showConfirm={showConfirm} activeTab={activeTab}
-        currentSectionDef={currentSectionDef} subTabs={subTabs} recentStatus={recentStatus}
+        handleBranchChange={handleBranchChange} showConfirm={showConfirm} recentStatus={recentStatus}
         setPaletteOpen={setPaletteOpen} rememberFocusForPalette={rememberFocusForPalette}
         handleRunLintWithReload={handleRunLintWithReload} navigateToTab={navigateToTab}
+        tabs={!phone && subTabs.length > 0 && <SubTabs {...pages} files={<FilesToggle open={beside[where]} onToggle={toggleFiles} />} />}
       />
 
       <WentBackNotice onNews={refreshAll} />
@@ -366,37 +371,21 @@ function AppContent() {
 
         {/* Content */}
         <div style={styles.content} role="main">
-          {/* Sub-tab bar (shown when section has multiple tabs) */}
-          {subTabs.length > 0 && (
-            <div ref={subTabsRef} className="havn-subtabs" style={styles.subTabBar} data-havn-hint="tab-bar" data-havn-guide="sub-tab-bar">
-              {subTabs.map((tab) => (
-                <button
-                  aria-current={shownTab === tab ? "page" : undefined}
-                  key={tab}
-                  data-havn-tab=""
-                  data-havn-active={shownTab === tab ? "true" : "false"}
-                  onClick={() => navigateToTab(tab)}
-                  onMouseEnter={() => prepareTab(tab, can)}
-                  onTouchStart={() => prepareTab(tab, can)}
-                  onFocus={() => prepareTab(tab, can)}
-                  style={shownTab === tab ? styles.subTabActive : styles.subTab}
-                >
-                  {tab === "Editor" && dirty ? tab + " *" : tabName(tab)}
-                </button>
-              ))}
-              {phone && shownTab === "Editor" && (
-                <button type="button" className="havn-open-files" style={styles.btn} onClick={() => setFilesOpen(true)}>Files</button>
-              )}
-              {!phone && shownTab === "Query" && (
-                <button type="button" aria-pressed={queryFiles} style={{ ...styles.subTab, marginLeft: "auto" }} title={queryFiles ? "Close the list of files" : "Show the list of files"}
-                        onClick={() => { localStorage.setItem("havn_query_files", String(!queryFiles)); setQueryFiles(!queryFiles); }}>
-                  {queryFiles ? "Hide files" : "Files"}
-                </button>
-              )}
-              {/* Editor file actions inline */}
-              {activeFile && shownTab === "Editor" && !activeFile.endsWith(".dpnb") && (
+          {phone && subTabs.length > 0 && (
+            <SubTabs {...pages} phone>
+              {shownTab === "Editor" && <button type="button" className="havn-open-files" style={styles.btn} onClick={() => setFilesOpen(true)}>Files</button>}
+            </SubTabs>
+          )}
+
+          {shownTab === "Editor" && activeFile && (
+            <div className="havn-filebar">
+              <FileTabs
+                paths={fileTabs.paths} activeFile={activeFile} isDirty={fileTabs.isDirty}
+                onOpen={openFile} onClose={closeFile} onCloseOthers={closeOthers}
+              />
+              {!activeFile.endsWith(".dpnb") && (
                 <EditorFileActions
-                  running={running} bindStatus={bindStatus} activeFile={activeFile} dirty={dirty}
+                  running={running} bindStatus={bindStatus} activeFile={activeFile} dirty={dirty} named={fileTabs.paths.length > 1}
                   setGoToLine={setGoToLine} runOnSave={runOnSave} setRunOnSave={setRunOnSave}
                   saveFile={saveFile} runCurrentFile={runCurrentFile}
                   isTransformFile={isTransformFile} runnable={isRunnable(activeFile, fileContent)} bindStatusText={bindStatusText}
@@ -405,13 +394,6 @@ function AppContent() {
                 />
               )}
             </div>
-          )}
-
-          {shownTab === "Editor" && (
-            <FileTabs
-              paths={fileTabs.paths} activeFile={activeFile} isDirty={fileTabs.isDirty}
-              onOpen={openFile} onClose={closeFile} onCloseOthers={closeOthers}
-            />
           )}
 
           {fileProblem && (
@@ -568,12 +550,13 @@ function AppContent() {
           )}
 
           {/* Output */}
-          {!phone && !outputCollapsed && <ResizeHandle
+          {!phone && showOutput && !outputCollapsed && <ResizeHandle
             direction="vertical"
             onResize={(delta) => onOutputResize(-delta)}
             onResizeStart={onOutputResizeStart}
           />}
-          {(!phone || running || output.length > 0) && <div data-havn-guide="output" style={{ flexShrink: 0 }}>
+          {!showOutput && !onboardingOpen && <div className="havn-tip"><Hint page={activeTab} onNavigate={navigateToTab} /></div>}
+          {showOutput && <div data-havn-guide="output" style={{ flexShrink: 0 }}>
             {running && progress > 0 && (
               <div style={{ height: 3, background: "var(--havn-bg-secondary)", width: "100%" }}>
                 <div style={{ height: 3, background: "var(--havn-accent)", width: `${Math.round(progress * 100)}%`, transition: "width 0.3s ease" }} />

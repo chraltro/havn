@@ -128,11 +128,6 @@ export default function Figure({ to }: { to: string | null }) {
       <div className="sv-page">
         <Heading name={t("figure.title")} />
         <p className="sv-lead">{t("figure.none")}</p>
-        <ActionBar>
-          <ButtonLink href="/simple">
-            {t("action.home")}
-          </ButtonLink>
-        </ActionBar>
       </div>
     );
 

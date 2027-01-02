@@ -2,15 +2,14 @@ import { useState } from "react";
 import { when } from "../format";
 import { useCopy } from "../context";
 import { dashboards, listKey, type DashboardCard, type DashboardList } from "../dashboards";
-import ActionBar from "../parts/ActionBar";
 import Button from "../parts/Button";
 import DeleteBoard from "../parts/DeleteBoard";
 import Disclosure from "../parts/Disclosure";
 import GrowingName from "../parts/GrowingName";
-import Heading from "../parts/Heading";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import More from "../parts/More";
+import PageTitle from "../parts/PageTitle";
 import { navigate } from "../route";
 import { start } from "../start";
 import { useLoad } from "./useLoad";
@@ -121,11 +120,16 @@ export default function Dashboards() {
       {t("dash.describe")}
     </Button>
   );
-  // In the text the one to press comes first, in the bar it is outermost.
-  const actions = none ? <>{madeOne}{described}{emptyOne}</> : <>{emptyOne}{described}{madeOne}</>;
+  const ways = [
+    data.can.build && !bare && { label: t("dash.make"), says: t("dash.make_says"), off: busy, onPick: () => make("new_dashboard", { at_once: true }) },
+    data.can.build && !bare && { label: t("dash.describe"), says: t("dash.describe_says"), off: busy, onPick: () => make("new_dashboard") },
+    data.can.change && data.answers.length > 0 && { label: t("dash.new"), says: t("dash.new_says"), off: busy, onPick: create },
+  ].filter((x) => !!x);
   return (
     <div className="sv-page">
-      <Heading name={t("dash.title")}>{none ? t("dash.none") : undefined}</Heading>
+      <PageTitle name={t("dash.title")} says={none ? t("dash.none") : undefined} problem={note}>
+        {!none && (ways.length ? <More label={t("dash.another")} off={busy} items={ways} /> : madeOne)}
+      </PageTitle>
       {justGone && (
         <p role="status">
           {t("bin.gone", { title: justGone.title })}{" "}
@@ -177,15 +181,15 @@ export default function Dashboards() {
       {!none && deleted}
       {none ? (
         <>
-          {note && (
-            <p className="sv-error" role="alert">
-              {note}
-            </p>
-          )}
-          <p className="sv-actions">{actions}</p>
+          <p className="sv-actions">
+            {madeOne}
+            {described}
+            {emptyOne}
+          </p>
           {deleted}
         </>
-      ) : asking ? (
+      ) : (
+        asking && (
         <DeleteBoard
           key={asking}
           id={asking}
@@ -201,8 +205,7 @@ export default function Dashboards() {
             setAsking(null);
           }}
         />
-      ) : (
-        <ActionBar note={note ?? undefined}>{actions}</ActionBar>
+        )
       )}
     </div>
   );

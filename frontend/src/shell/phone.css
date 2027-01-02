@@ -9,6 +9,7 @@
 .havn-subtabs, .havn-tabs {
   overflow: auto hidden; overscroll-behavior: contain; touch-action: pan-x; scrollbar-width: none; flex-shrink: 0; min-width: 0;
 }
+.havn-subtabs { flex-shrink: 1; }
 .havn-subtabs::-webkit-scrollbar, .havn-tabs::-webkit-scrollbar { display: none; }
 .havn-subtabs > button, .havn-tabs > * { flex-shrink: 0; }
 
@@ -62,7 +63,7 @@
 
   /* Header */
   .havn-header { padding: 0 10px !important; gap: 8px !important; min-height: 54px !important; }
-  .havn-crumb, .havn-omnibox-kbd, .havn-userinfo { display: none !important; }
+  .havn-omnibox-kbd, .havn-pop:has(> .havn-userinfo) { display: none !important; }
   .havn-header-right { gap: 6px !important; min-width: 0; }
   .havn-omnibox { container-type: inline-size; min-width: 40px !important; }
   @container (max-width: 80px) { .havn-omnibox-text { display: none; } }
@@ -82,13 +83,12 @@
   .havn-home-columns { grid-template-columns: minmax(0, 1fr) !important; }
 
   .havn-tabs { flex-shrink: 1; min-height: 40px; }
-  .havn-subtabs { padding: 4px 8px 0 !important; }
-  .havn-subtabs > [data-havn-tab] { font-size: 13px !important; }
-  .havn-subtabs:has(.havn-file-actions) { flex-wrap: wrap; }
-  .havn-open-files { margin-left: auto; }
+  .havn-subtabs-row { padding: 4px 8px; border-bottom: 1px solid var(--havn-border); }
+  .havn-subtabs > button, .havn-subtabs-more { font-size: 13.5px; }
+  .havn-open-files { margin-left: auto; flex-shrink: 0; }
+  .havn-filebar { flex-wrap: wrap; }
   .havn-file-actions {
-    flex: 1 0 100%; min-width: 0; margin: 4px -8px 0 !important; padding: 4px 8px !important;
-    border-top: 1px solid var(--havn-border);
+    flex: 1 0 100%; min-width: 0; margin: 0 !important; padding: 4px 8px !important;
   }
   .havn-file-actions > :first-child { flex: 1; min-width: 0; }
 

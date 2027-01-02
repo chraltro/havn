@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 vi.mock("./api", () => ({
   api: {
@@ -67,7 +67,8 @@ describe("QualityPanel", () => {
 
   it("does not count a check that did not run as passed", async () => {
     render(<QualityPanel addOutput={vi.fn()} />);
-    expect(await screen.findByText("1/3 passed, 1 not run")).toBeInTheDocument();
+    const row = (await screen.findByRole("button", { name: "Assertions", hidden: true })).closest("tr");
+    await waitFor(() => expect(row).toHaveTextContent("1 failed, 1 not run, 1 holds"));
     fireEvent.click(screen.getByRole("tab", { name: "Assertions" }));
     fireEvent.change(screen.getByRole("combobox", { name: "Filter by assertion status" }), { target: { value: "not_run" } });
     expect(screen.queryByRole("button", { name: /gold\.orders/ })).toBeNull();

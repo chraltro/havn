@@ -120,7 +120,7 @@ export function ConnectorList({ configured, available = [], syncing, health, doS
   );
 }
 
-export function ActiveConnectors({ setView, configured, syncing, health, doSync }) {
+export function ActiveConnectors({ configured, syncing, health, doSync }) {
   return (
     <div style={st.configuredSection} data-havn-hint="connector-list">
       <div style={st.configuredHeader} data-havn-hint="connector-health">Active Connectors</div>
@@ -144,9 +144,6 @@ export function ActiveConnectors({ setView, configured, syncing, health, doSync 
           </div>
         );
       })}
-      <button onClick={() => setView("manage")} style={st.manageLink}>
-        Manage all connectors
-      </button>
     </div>
   );
 }

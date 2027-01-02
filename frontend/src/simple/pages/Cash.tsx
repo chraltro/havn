@@ -4,8 +4,7 @@ import TimeChart from "../../charts/TimeChart";
 import { simple } from "../api";
 import { useCopy } from "../context";
 import { amount, dateText, withUnit } from "../format";
-import ActionBar from "../parts/ActionBar";
-import Button, { ButtonLink } from "../parts/Button";
+import Button from "../parts/Button";
 import DayField from "../parts/DayField";
 import Disclosure from "../parts/Disclosure";
 import Field from "../parts/Field";
@@ -277,9 +276,6 @@ export default function Cash() {
       ) : (
         <Counted of={of} onChange={(now) => setChanged({ from: data, now })} />
       )}
-      <ActionBar>
-        <ButtonLink href="/simple">{t("action.home")}</ButtonLink>
-      </ActionBar>
     </div>
   );
 }

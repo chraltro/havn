@@ -42,49 +42,49 @@ export function guessable(method, column) {
   return CODES.includes(method) && Boolean(column) && (A_NUMBER.test(column.type || '') || NAMED_NUMBER.test(column.name));
 }
 
-/** The other columns and tables a policy works on, since it follows its column into the models built on it. */
-function Reach({ policy }) {
+/** What a policy does beyond its own column: where it was set, where else it hides, and who still sees it. One line, and the rest for who opens it. */
+function Beyond({ policy, onChange }) {
   const covers = policy.covers || [];
   const closed = policy.closed || [];
-  return (
-    <>
-      {covers.length > 0 && <div style={s.reach}>Also hides: {covers.map((c, i) => <React.Fragment key={c}>{i > 0 && ', '}<Name>{c}</Name></React.Fragment>)}</div>}
-      {closed.length > 0 && <div style={s.reach}>Closed to those it hides from, since their columns could not be traced: {closed.join(', ')}</div>}
-    </>
-  );
-}
-
-/** Where a column that was hidden in the simple view is seen all the same, and the way to change that. */
-function SimpleViewSays({ policy, onChange }) {
+  const simple = policy.origin === 'simple_view';
   const open = policy.people_see;
   const roles = (policy.exempted_roles || []).join(', ');
+  const said = [
+    simple && 'Set in the simple view',
+    covers.length > 0 && (covers.length === 1 ? 'hides 1 more column' : `hides ${covers.length} more columns`),
+    closed.length > 0 && (closed.length === 1 ? 'closes 1 table' : `closes ${closed.length} tables`),
+  ].filter(Boolean);
+  if (!said.length) return null;
   return (
-    <div style={s.reach}>
-      <div>Set in the simple view</div>
-      <div>
-        {open
-          ? 'Hidden from the language model. People see it on the pages of the simple view: dashboards, answers and reports there. '
-          : 'Hidden from the language model, and from everybody on the pages of the simple view. '}
-        {roles ? <>Everywhere else only {roles} can see it.</> : 'Nobody can see it anywhere else.'}
-      </div>
-      {onChange && (
-        <button type="button" style={{ ...s.actionBtn, marginTop: 4 }} onClick={() => onChange(policy, !open)}>
+    <details className="havn-fold" style={s.reach}>
+      <summary>{said.map((text, i) => <React.Fragment key={text}>{i > 0 && ', '}<span>{text}</span></React.Fragment>)}</summary>
+      {simple && (
+        <div>
+          {open
+            ? 'Hidden from the language model. People see it on the pages of the simple view: dashboards, answers and reports there. '
+            : 'Hidden from the language model, and from everybody on the pages of the simple view. '}
+          {roles ? <>Everywhere else only {roles} can see it.</> : 'Nobody can see it anywhere else.'}
+        </div>
+      )}
+      {covers.length > 0 && <div style={{ marginTop: 4 }}>Also hides: {covers.map((c, i) => <React.Fragment key={c}>{i > 0 && ', '}<Name>{c}</Name></React.Fragment>)}</div>}
+      {closed.length > 0 && <div style={{ marginTop: 4 }}>Closed to those it hides from, since their columns could not be traced: {closed.join(', ')}</div>}
+      {simple && onChange && (
+        <button type="button" style={{ ...s.actionBtn, marginTop: 6 }} onClick={() => onChange(policy, !open)}>
           {open ? 'Hide it from people there too' : 'Show it to people there'}
         </button>
       )}
-    </div>
+    </details>
   );
 }
 
-function formatConfig(method, config) {
-  if (!config || Object.keys(config).length === 0) return '–';
+function configText(config) {
   const parts = [];
-  for (const [key, val] of Object.entries(config)) {
+  for (const [key, val] of Object.entries(config || {})) {
     if (key === 'people' || val === '' || val === null || val === undefined) continue;
     const label = key.replace(/_/g, ' ');
     parts.push(`${label}: ${val}`);
   }
-  return parts.length > 0 ? parts.join(', ') : '–';
+  return parts.join(', ');
 }
 
 function SortTh({ label, sortKey, current, dir, onToggle, style }) {
@@ -549,7 +549,7 @@ export default function MaskingPanel({ showConfirm }) {
     return emptyPolicy(authEnabled);
   }, [formMode, policies, authEnabled]);
 
-  const COL_COUNT = canManage ? 8 : 7;
+  const COL_COUNT = canManage ? 7 : 6;
 
   return (
     <div style={s.container}>
@@ -638,7 +638,6 @@ export default function MaskingPanel({ showConfirm }) {
                 <SortTh label="Schema.Table" sortKey="target" current={sort.sortKey} dir={sort.sortDir} onToggle={sort.toggle} style={s.th} />
                 <SortTh label="Column" sortKey="column_name" current={sort.sortKey} dir={sort.sortDir} onToggle={sort.toggle} style={s.th} />
                 <SortTh label="Method" sortKey="method" current={sort.sortKey} dir={sort.sortDir} onToggle={sort.toggle} style={s.th} />
-                <th style={s.th}>Config</th>
                 <th style={s.th}>Exempt</th>
                 <SortTh label="Created" sortKey="created_at" current={sort.sortKey} dir={sort.sortDir} onToggle={sort.toggle} style={s.th} />
                 <th style={{ ...s.th, ...s.stays, zIndex: 2 }}>Actions</th>
@@ -688,16 +687,11 @@ export default function MaskingPanel({ showConfirm }) {
                     </td>
                     <td style={s.td}>
                       <code style={s.code}>{p.column_name}</code>
-                      {p.origin === 'simple_view' && <SimpleViewSays policy={p} onChange={canManage ? handlePeople : null} />}
-                      <Reach policy={p} />
+                      <Beyond policy={p} onChange={canManage ? handlePeople : null} />
                     </td>
                     <td data-label={$t('Method')} style={s.td}>
                       <MethodBadge method={p.method} methods={methods} />
-                    </td>
-                    <td data-label={$t('Config')} data-empty={formatConfig(p.method, p.method_config) === '–' ? '' : undefined} style={s.td}>
-                      <span style={{ fontSize: 12, color: 'var(--havn-text-secondary)' }}>
-                        {formatConfig(p.method, p.method_config)}
-                      </span>
+                      {configText(p.method_config) && <div style={{ fontSize: 12, color: 'var(--havn-text-secondary)' }}>{configText(p.method_config)}</div>}
                     </td>
                     <td data-label={$t('Exempt')} data-empty={!p.exempted_roles?.length && !p.exempted_users?.length ? '' : undefined} style={s.td}>
                       {(p.exempted_roles || []).map(r => <RoleBadge key={r} role={r} />)}
@@ -705,7 +699,7 @@ export default function MaskingPanel({ showConfirm }) {
                       {!p.exempted_roles?.length && !p.exempted_users?.length && <span style={{ color: 'var(--havn-text-dim)', fontSize: 12 }}>{'–'}</span>}
                     </td>
                     <td data-label={$t('Created')} style={s.td}>
-                      <span style={{ fontSize: 12, color: 'var(--havn-text-secondary)' }}>
+                      <span style={{ fontSize: 12, color: 'var(--havn-text-secondary)', whiteSpace: 'nowrap' }}>
                         {clockText(p.created_at) || '–'}
                         {p.created_by && <div>by <Name>{p.created_by}</Name></div>}
                       </span>

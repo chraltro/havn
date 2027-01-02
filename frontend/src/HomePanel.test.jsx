@@ -204,7 +204,7 @@ describe("HomePanel", () => {
   });
 
   it("says before the press what will run and whether anything is sent out", async () => {
-    getHome.mockResolvedValue({ ...HOME, steps: { ingest: 2, transform: 14, export: 1 } });
+    getHome.mockResolvedValue({ ...HOME, tiles: { ...HOME.tiles, last_run: null }, steps: { ingest: 2, transform: 14, export: 1 } });
     renderHome();
     expect(await screen.findByRole("button", { name: /Run and export/ })).toBeInTheDocument();
     expect(screen.getByText("Loads 2 sources, builds 14 models and runs 1 export. The exports send data out.")).toBeInTheDocument();

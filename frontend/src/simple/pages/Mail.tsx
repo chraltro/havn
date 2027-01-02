@@ -4,7 +4,7 @@ import { useCopy } from "../context";
 import ActionBar from "../parts/ActionBar";
 import Button, { ButtonLink } from "../parts/Button";
 import Field from "../parts/Field";
-import Heading from "../parts/Heading";
+import PageTitle from "../parts/PageTitle";
 import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
 import { pageKey } from "../seen";
@@ -28,14 +28,14 @@ export default function Mail() {
   };
   return (
     <div className="sv-page">
-      <Heading name={t("mail.title")} />
+      <PageTitle behind name={t("mail.title")} />
       {data.set_up && !editing ? <Set account={data} said={said} change={() => setEditing(true)} forget={(now) => keep(now, null)} /> : <Account account={data} saved={(now) => keep(now, t("mail.sent", { to: now.address! }))} />}
-      <ActionBar>
-        {editing && <Button onClick={() => setEditing(false)}>{t("action.cancel")}</Button>}
-        <ButtonLink href="/simple/settings">{t("settings.title")}</ButtonLink>
-        {/* The e-mail every morning is asked for there, and what led here. */}
-        {said && !editing && <ButtonLink href="/simple">{t("action.home")}</ButtonLink>}
-      </ActionBar>
+      {(editing || said) && (
+        <ActionBar>
+          {/* The e-mail every morning is asked for on the front page, and what led here. */}
+          {editing ? <Button onClick={() => setEditing(false)}>{t("action.cancel")}</Button> : <ButtonLink href="/simple">{t("action.home")}</ButtonLink>}
+        </ActionBar>
+      )}
     </div>
   );
 }

@@ -12,13 +12,13 @@ const PAGES: Record<string, { section: string; path: string }> = {
   Tables: { section: "Data", path: "/data/tables" },
   DAG: { section: "Data", path: "/data/dag" },
   Dashboards: { section: "Data", path: "/data/dashboards" },
-  Reports: { section: "Data", path: "/data/reports" },
+  Subscriptions: { section: "Data", path: "/data/reports" },
   "Data Sources": { section: "Data", path: "/data/data-sources" },
   Quality: { section: "Observe", path: "/observe" },
   Performance: { section: "Observe", path: "/observe/performance" },
   Live: { section: "Observe", path: "/observe/live" },
   "Unit Tests": { section: "Observe", path: "/observe/unit-tests" },
-  Sentinel: { section: "Observe", path: "/observe/sentinel" },
+  "Schema drift": { section: "Observe", path: "/observe/schema-drift" },
   Diff: { section: "Observe", path: "/observe/diff" },
   Runs: { section: "Observe", path: "/observe/runs" },
   Ship: { section: "Ship", path: "/ship" },
@@ -26,7 +26,7 @@ const PAGES: Record<string, { section: string; path: string }> = {
   Masking: { section: "Settings", path: "/settings/masking" },
   Governance: { section: "Settings", path: "/settings/governance" },
   Wiki: { section: "Settings", path: "/settings/wiki" },
-  Docs: { section: "Settings", path: "/settings/docs" },
+  Docs: { section: "Data", path: "/data/docs" },
 };
 
 export const ALL_PAGES = Object.keys(PAGES);
@@ -52,8 +52,17 @@ export async function goTo(page: Page, name: string) {
   const target = PAGES[name];
   if (!target) throw new Error(`Unknown page: ${name}`);
   await page.locator(`[data-havn-guide="tabs"] .havn-rail-item`).filter({ hasText: target.section }).click();
-  const tab = page.locator("[data-havn-tab]").getByText(name, { exact: true });
-  if (name !== target.section && name !== "Settings") await tab.click();
+  if (name !== target.section && name !== "Settings") {
+    const tabs = page.locator(".havn-subtabs [data-havn-tab]");
+    await expect(tabs.first()).toBeVisible();
+    const tab = tabs.getByText(name, { exact: true });
+    // Those fewer people open stand under More.
+    if (await tab.count()) await tab.click();
+    else {
+      await page.locator(".havn-subtabs-more").click();
+      await page.getByRole("menuitem", { name: new RegExp(`^${name}`) }).click();
+    }
+  }
   await expect.poll(() => new URL(page.url()).pathname).toBe(target.path);
 }
 

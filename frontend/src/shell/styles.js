@@ -9,10 +9,8 @@ export const styles = {
 
   // Header
   header: { display: "flex", alignItems: "center", padding: "0 16px", borderBottom: "1px solid var(--havn-border)", background: "var(--havn-bg-secondary)", minHeight: "48px", gap: "12px", minWidth: 0 },
-  crumb: { fontSize: "13px", color: "var(--havn-text-secondary)", whiteSpace: "nowrap", flexShrink: 0 },
-  crumbTab: { color: "var(--havn-text)", fontWeight: 500 },
   omnibox: {
-    flex: "1 1 auto", maxWidth: 520, minWidth: 0, margin: "0 auto", display: "flex", alignItems: "center", gap: 8,
+    flex: "0 1 320px", minWidth: 0, marginLeft: "auto", display: "flex", alignItems: "center", gap: 8,
     padding: "6px 10px", background: "var(--havn-bg)", border: "1px solid var(--havn-border)",
     borderRadius: "var(--havn-radius)", color: "var(--havn-text-dim)", fontSize: "13px", fontFamily: "var(--havn-font)",
     cursor: "text", textAlign: "left",
@@ -25,10 +23,6 @@ export const styles = {
   },
   // Header right side
   headerRight: { display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 },
-  userInfo: { display: "flex", alignItems: "center", gap: "6px", marginLeft: "4px" },
-  userName: { background: "none", border: "none", padding: "2px 4px", cursor: "pointer", fontFamily: "inherit", fontSize: "11.5px", color: "var(--havn-text-secondary)", fontWeight: 500 },
-  userRole: { fontSize: "10px", color: "var(--havn-text-secondary)", background: "var(--havn-btn-bg)", padding: "2px 8px", borderRadius: "10px", fontWeight: 500, textTransform: "capitalize" },
-  logoutBtn: { padding: "3px 8px", background: "none", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "11px" },
 
   // Layout
   main: { display: "flex", flex: 1, overflow: "hidden" },
@@ -42,28 +36,11 @@ export const styles = {
   content: { flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" },
   agentPanel: { flexShrink: 0, overflow: "hidden", height: "100%", display: "flex", flexDirection: "column" },
 
-  // Sub-tab bar
   fileProblem: {
     display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, padding: "12px 20px", fontSize: 14, lineHeight: 1.5,
     color: "var(--havn-text)", background: "color-mix(in srgb, var(--havn-red) 10%, var(--havn-bg))", borderBottom: "1px solid var(--havn-red)",
   },
-  subTabBar: {
-    display: "flex", alignItems: "center", borderBottom: "1px solid var(--havn-border)",
-    padding: "0 12px", background: "var(--havn-bg)", minHeight: "34px", gap: "2px",
-  },
-  subTab: {
-    padding: "7px 12px", background: "none", border: "none", borderBottom: "none",
-    color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "11.5px", whiteSpace: "nowrap", fontWeight: 500,
-    borderRadius: "var(--havn-radius) var(--havn-radius) 0 0",
-  },
-  subTabActive: {
-    padding: "7px 12px", background: "var(--havn-bg)", border: "1px solid var(--havn-border)",
-    borderBottom: "1px solid var(--havn-bg)",
-    color: "var(--havn-text)", cursor: "pointer", fontSize: "11.5px", whiteSpace: "nowrap", fontWeight: 600,
-    borderRadius: "var(--havn-radius) var(--havn-radius) 0 0", marginBottom: "-1px",
-  },
-
-  // File actions (inline in sub-tab bar)
+  // What can be done with the open file
   fileActions: { marginLeft: "auto", display: "flex", alignItems: "center", gap: "8px", paddingLeft: "16px" },
   fileNote: { fontSize: "11px", color: "var(--havn-text-secondary)", whiteSpace: "nowrap" },
   fileName: { fontSize: "11px", color: "var(--havn-text-dim)", fontFamily: "var(--havn-font-mono)", maxWidth: "280px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },

@@ -1,19 +1,22 @@
 import { useCan } from "../AuthContext";
+import { Menu } from "./Menu";
 import { styles } from "./styles";
 
 /** The open file's name, diagnostics, save and run, at the end of the tab bar. */
 export function EditorFileActions({
   running, bindStatus, activeFile, dirty, setGoToLine, runOnSave, setRunOnSave, saveFile,
-  runCurrentFile, isTransformFile, runnable, bindStatusText, previewExport, previewRunning, onVersions,
+  runCurrentFile, isTransformFile, runnable, bindStatusText, previewExport, previewRunning, onVersions, named = false,
 }) {
   const can = useCan();
   const runs = can("execute") && (runnable || isTransformFile);
   return (
     <div className="havn-file-actions" style={styles.fileActions} data-havn-hint="editor-toolbar">
-      <span style={styles.fileName}>
-        {activeFile}
-        {dirty && <span style={styles.modifiedDot}> *</span>}
-      </span>
+      {!named && (
+        <span style={styles.fileName}>
+          {activeFile}
+          {dirty && <span style={styles.modifiedDot}> *</span>}
+        </span>
+      )}
       {bindStatusText && (bindStatus?.first ? (
         <button
           type="button"
@@ -40,20 +43,11 @@ export function EditorFileActions({
         </span>
       ))}
       {!can("write") && <span style={styles.fileNote}>Read only</span>}
-      <button onClick={onVersions} style={styles.btn} title="Earlier versions of this file, to compare and put back">Versions</button>
       {!isTransformFile && can("write") && (
         <button onClick={() => saveFile()} disabled={!dirty} style={styles.btn}>
           Save
         </button>
       )}
-      {runs && can("write") && <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, opacity: 0.8, cursor: "pointer" }} title="Re-run this model/script automatically after save">
-        <input
-          type="checkbox"
-          checked={runOnSave}
-          onChange={(e) => setRunOnSave(e.target.checked)}
-        />
-        Run on save
-      </label>}
       {previewExport && can("execute") && (
         <button
           onClick={previewExport} disabled={previewRunning} style={styles.btn}
@@ -67,6 +61,13 @@ export function EditorFileActions({
           Run
         </button>
       )}
+      <Menu
+        label="More" align="right" className="havn-pop-plain"
+        items={[
+          runs && can("write") && { label: "Run on save", about: "Run this file every time it is saved", on: runOnSave, onPick: () => setRunOnSave(!runOnSave) },
+          { label: "Versions", about: "Earlier versions of this file, to compare and put back", onPick: onVersions },
+        ]}
+      />
     </div>
   );
 }

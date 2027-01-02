@@ -304,6 +304,7 @@ export default function Answer({ slug }: { slug: string }) {
         rename={can.rename ? rename : undefined}
         children={
           <>
+            {!shut && can.share && ShowSomebody && !asking && !mailing && <ShowSomebody as="link" kind="answer" about={slug} title={answer.title} time={time} disabled={off} say={setNote} />}
             {can.ask && !shut && !asksAtTop && (
               <button type="button" className="sv-textlink sv-small sv-noprint" onClick={() => setAsksAtTop(true)}>
                 {t("follow.ask")}
@@ -434,7 +435,6 @@ export default function Answer({ slug }: { slug: string }) {
           left={<span role="status">{running && t("answer.refreshing")}</span>}
         >
           {!shut && (placing || !can.share) && <AddToDashboard slug={slug} disabled={off} quiet={typing || can.share} say={setNote} chosen={placing ? () => setPlacing(false) : undefined} />}
-          {!shut && can.share && ShowSomebody && <ShowSomebody kind="answer" about={slug} title={answer.title} time={time} disabled={off} quiet={typing} say={setNote} />}
         </ActionBar>
       )}
     </div>

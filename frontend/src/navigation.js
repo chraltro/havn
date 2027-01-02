@@ -25,33 +25,36 @@ export const TAB_NEEDS = {
   Orchestration: "execute", Git: "write", "Tidy up models": "write", Reports: "write", "Data Sources": "execute", Ship: "write", Masking: "write",
 };
 
-// What each tab is called. "Reports" are the meeting reports of the simple view.
+// What each tab is called, and what it is for. "Reports" are the meeting reports of the simple view.
 const CALLED = [
-  { id: "Editor", label: "Editor" },
-  { id: "Orchestration", label: "Orchestration" },
-  { id: "Git", label: "Git" },
-  { id: "Tidy up models", label: "Tidy up" },
-  { id: "Query", label: "Query" },
-  { id: "Ask", label: "Ask" },
-  { id: "Tables", label: "Tables" },
-  { id: "DAG", label: "DAG" },
-  { id: "Docs", label: "Docs" },
-  { id: "Dashboards", label: "Dashboards" },
-  { id: "Data Sources", label: "Data Sources" },
-  { id: "Quality", label: "Quality" },
-  { id: "Performance", label: "Performance" },
-  { id: "Live", label: "Live" },
-  { id: "Unit Tests", label: "Unit Tests" },
-  { id: "Schema drift", label: "Schema drift" },
-  { id: "Diff", label: "Diff" },
-  { id: "Runs", label: "Runs" },
-  { id: "Settings", label: "Settings" },
-  { id: "Masking", label: "Masking" },
-  { id: "Governance", label: "Governance" },
-  { id: "Wiki", label: "Wiki" },
-  { id: "Reports", label: "Subscriptions" },
+  { id: "Editor", label: "Editor", hint: "Models, scripts and notebooks" },
+  { id: "Orchestration", label: "Orchestration", hint: "Jobs and when they run" },
+  { id: "Git", label: "Git", hint: "Commits, branches and reviews" },
+  { id: "Tidy up models", label: "Tidy up", hint: "Models that could be one, and models nobody reads" },
+  { id: "Query", label: "Query", hint: "Run SQL against the warehouse" },
+  { id: "Ask", label: "Ask", hint: "Ask in plain words, answered from the metrics" },
+  { id: "Tables", label: "Tables", hint: "Every table with its columns and a sample" },
+  { id: "DAG", label: "DAG", hint: "How the models depend on each other" },
+  { id: "Docs", label: "Docs", hint: "The project's models, documented" },
+  { id: "Dashboards", label: "Dashboards", hint: "Charts and figures" },
+  { id: "Data Sources", label: "Data Sources", hint: "What is loaded, and from where" },
+  { id: "Quality", label: "Quality", hint: "Every check with its result" },
+  { id: "Performance", label: "Performance", hint: "Slow models, and advice" },
+  { id: "Live", label: "Live", hint: "Models that keep themselves up to date" },
+  { id: "Unit Tests", label: "Unit Tests", hint: "Models tested with fixed rows" },
+  { id: "Schema drift", label: "Schema drift", hint: "Columns that changed in the sources" },
+  { id: "Diff", label: "Diff", hint: "What a build would change" },
+  { id: "Runs", label: "Runs", hint: "What has run, and how it went" },
+  { id: "Settings", label: "Settings", hint: "People, project and appearance" },
+  { id: "Masking", label: "Masking", hint: "Columns that are hidden, and from whom" },
+  { id: "Governance", label: "Governance", hint: "Who sees which rows" },
+  { id: "Wiki", label: "Wiki", hint: "How havn works" },
+  { id: "Reports", label: "Subscriptions", hint: "Dashboards sent by e-mail or Slack" },
 ];
 export const tabName = (tab) => $t(CALLED.find((c) => c.id === tab)?.label ?? SECTIONS.find((s) => s.id === tab)?.label ?? tab);
+
+/** Pages for now and then: they stand under More, and the search finds them. */
+export const TUCKED = new Set(["Ask", "Docs", "Reports", "Live", "Unit Tests", "Schema drift", "Diff"]);
 
 /** Whether ``can`` allows what the page behind ``tab`` is for. */
 export const tabAllowed = (tab, can) => !TAB_NEEDS[tab] || can(TAB_NEEDS[tab]);
@@ -165,6 +168,12 @@ const ABOUT = {
   Wiki: "havn's documentation",
   Docs: "documentation made from this project's models",
 };
+
+/** What a page is for, in a few words: under its name in More and in the search. */
+export const aboutTab = (tab) => $t(CALLED.find((c) => c.id === tab)?.hint ?? "");
+
+/** Every page ``can`` allows, with its name and what it is for. */
+export const pagesFor = (can) => sectionsFor(can).flatMap((s) => s.tabs).map((tab) => ({ tab, name: tabName(tab), about: aboutTab(tab) }));
 
 /** The menu as the agent sidebar tells it to the agent, so that it names what the user can see. */
 export function navigationForAgent() {

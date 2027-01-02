@@ -146,7 +146,9 @@ describe("a dashboard made for you", () => {
   it("starts from the list of dashboards", async () => {
     const calls = serve(answers(board(), list(), () => ({ body: session("pick", "new_dashboard") })));
     show(<Dashboards />);
-    await userEvent.setup().click(await screen.findByRole("button", { name: "Lag dashbord for meg" }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Nytt dashbord" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Lag dashbord for meg/ }));
     await waitFor(() => expect(window.location.pathname).toBe("/simple/new/s1"));
     expect(calls.find((c) => c.at.startsWith("POST"))!.body).toMatchObject({ kind: "new_dashboard" });
   });
@@ -155,7 +157,7 @@ describe("a dashboard made for you", () => {
     serve(answers(board(), list({ can: { change: false, ask: false, build: false } as any })));
     show(<Dashboards />);
     await heading();
-    expect(screen.queryByRole("button", { name: "Lag dashbord for meg" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Nytt dashbord|Lag dashbord for meg)$/ })).toBeNull();
   });
 
   it("sends a suggested question to this dashboard, and keeps it there until it has its tile", async () => {

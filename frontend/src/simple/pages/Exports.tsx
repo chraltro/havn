@@ -1,9 +1,8 @@
 import { useCopy } from "../context";
 import { moment } from "../format";
 import { simple } from "../api";
-import ActionBar from "../parts/ActionBar";
-import Button, { ButtonLink } from "../parts/Button";
-import Heading from "../parts/Heading";
+import Button from "../parts/Button";
+import PageTitle from "../parts/PageTitle";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import type { ExportCard, ExportList } from "../types";
@@ -32,7 +31,13 @@ export default function Exports() {
   const { make } = data.can;
   return (
     <div className="sv-page">
-      <Heading name={t("exports.title")} />
+      <PageTitle name={t("exports.title")} problem={problem}>
+        {make && (
+          <Button kind="primary" disabled={starting} onClick={() => start("new_export")}>
+            {t("exports.new")}
+          </Button>
+        )}
+      </PageTitle>
       <p className="sv-lead">{t("exports.text")}</p>
       {data.exports.length ? (
         <ul className="sv-rows sv-options">
@@ -48,16 +53,6 @@ export default function Exports() {
       ) : (
         <p>{t(make ? "exports.none" : "exports.none_yet")}</p>
       )}
-      <ActionBar note={problem ?? undefined}>
-        <ButtonLink href="/simple">
-          {t("action.home")}
-        </ButtonLink>
-        {make && (
-          <Button kind="primary" disabled={starting} onClick={() => start("new_export")}>
-            {t("exports.new")}
-          </Button>
-        )}
-      </ActionBar>
     </div>
   );
 }

@@ -123,23 +123,37 @@ function New({ whose, notes, t, locale, run }: Omit<OfOne, "note">) {
   const id = useId();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
   const everyone = whose === "everyone";
+  const name = t(everyone && !notes.can_write ? "notes.new_suggested" : "notes.new");
   const add = async (e: FormEvent) => {
     e.preventDefault();
     if (!text.trim() || busy) return;
     setBusy(true);
-    if (await run(simple.addNote(everyone ? "everyone" : "own", text, locale))) setText("");
+    if (await run(simple.addNote(everyone ? "everyone" : "own", text, locale))) {
+      setText("");
+      setOpen(false);
+    }
     setBusy(false);
   };
+  if (!open)
+    return (
+      <p>
+        <Press onClick={() => setOpen(true)}>{name}</Press>
+      </p>
+    );
   return (
     <form className="hv-note-new" onSubmit={add}>
       <label className="hv-looks-soft" htmlFor={id}>
-        {t(everyone && !notes.can_write ? "notes.new_suggested" : "notes.new")}
+        {name}
       </label>
-      <Words id={id} placeholder={t(everyone ? "notes.like_all" : "notes.like_own")} value={text} change={setText} />
-      <Press type="submit" disabled={busy || !text.trim()}>
-        {t(everyone && !notes.can_write ? "notes.suggest_it" : "notes.add")}
-      </Press>
+      <Words id={id} autoFocus placeholder={t(everyone ? "notes.like_all" : "notes.like_own")} value={text} change={setText} />
+      <span className="hv-looks-acts">
+        <Press main type="submit" disabled={busy || !text.trim()}>
+          {t(everyone && !notes.can_write ? "notes.suggest_it" : "notes.add")}
+        </Press>
+        <Press onClick={() => setOpen(false)}>{t("action.cancel")}</Press>
+      </span>
     </form>
   );
 }

@@ -59,6 +59,12 @@ export function allChecks({ assertions = [], contracts = [], tests = [], watched
   return rows.sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || String(a.table).localeCompare(String(b.table)));
 }
 
+/** "1 warning, 59 hold", the worst first. */
+function Counts({ rows }) {
+  return ORDER.map((id) => [id, rows.filter((r) => r.status === id).length]).filter(([, n]) => n)
+    .map(([id, n], i) => <React.Fragment key={id}>{i > 0 && ", "}<span style={{ color: STATUS[id].color, fontWeight: 500 }}>{n.toLocaleString()} {(n > 1 && STATUS[id].many) || STATUS[id].label.toLowerCase()}</span></React.Fragment>);
+}
+
 /** What is checked, when, and how it went: every kind of check on one page. */
 export default function AllChecks({ assertions, contracts, watched, anomalies, freshness, failures, onNavigate, onQuery, onOpenFile, styles: s }) {
   const [tests, setTests] = useState([]);
@@ -90,27 +96,33 @@ export default function AllChecks({ assertions, contracts, watched, anomalies, f
 
   return (
     <>
-      <WideTable style={{ ...s.table, marginBottom: 24 }}>
-        <thead><tr>{["Kind", "Where it is written", "When it is checked", "Result", "Last checked"].map((h) => <th key={h} style={s.th}>{h}</th>)}</tr></thead>
-        <tbody>
-          {KINDS.map((k) => {
-            const own = rows.filter((r) => r.kind === k.id);
-            const counts = ORDER.map((id) => [id, own.filter((r) => r.status === id).length]).filter(([, n]) => n);
-            return (
-              <tr key={k.id}>
-                <td style={s.td}><button type="button" style={s.expander} onClick={() => onNavigate?.(k.to)}>{k.label}</button></td>
-                <td style={{ ...s.td, color: "var(--havn-text-secondary)" }}>{k.where}</td>
-                <td style={{ ...s.td, color: "var(--havn-text-secondary)" }}>{k.when}</td>
-                <td style={s.td}>
-                  {missing.includes(k.id) ? "Could not be read" : counts.length === 0 ? <span style={{ color: "var(--havn-text-dim)" }}>None</span>
-                    : counts.map(([id, n], i) => <React.Fragment key={id}>{i > 0 && ", "}<span style={{ color: STATUS[id].color, fontWeight: 500 }}>{n.toLocaleString()} {(n > 1 && STATUS[id].many) || STATUS[id].label.toLowerCase()}</span></React.Fragment>)}
-                </td>
-                <td style={{ ...s.td, whiteSpace: "nowrap" }}>{clockText(latest(own.map((r) => r.at))) || "–"}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </WideTable>
+      <p style={{ margin: "0 0 14px", fontSize: 17, fontWeight: 600 }}>
+        {rows.length === 0 ? "Nothing is checked yet" : <Counts rows={rows} />}
+      </p>
+      {missing.length > 0 && <p role="status" style={{ margin: "-6px 0 14px", color: "var(--havn-red)" }}>{missing.map((id) => LABEL[id]).join(", ")}: Could not be read</p>}
+      <details className="havn-fold">
+        <summary>What is checked, and when</summary>
+        <WideTable style={s.table}>
+          <thead><tr>{["Kind", "Where it is written", "When it is checked", "Result", "Last checked"].map((h) => <th key={h} style={s.th}>{h}</th>)}</tr></thead>
+          <tbody>
+            {KINDS.map((k) => {
+              const own = rows.filter((r) => r.kind === k.id);
+              return (
+                <tr key={k.id}>
+                  <td style={s.td}><button type="button" style={s.expander} onClick={() => onNavigate?.(k.to)}>{k.label}</button></td>
+                  <td style={{ ...s.td, color: "var(--havn-text-secondary)" }}>{k.where}</td>
+                  <td style={{ ...s.td, color: "var(--havn-text-secondary)" }}>{k.when}</td>
+                  <td style={s.td}>
+                    {missing.includes(k.id) ? "Could not be read" : own.length === 0 ? <span style={{ color: "var(--havn-text-dim)" }}>None</span>
+                      : <Counts rows={own} />}
+                  </td>
+                  <td style={{ ...s.td, whiteSpace: "nowrap" }}>{clockText(latest(own.map((r) => r.at))) || "–"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </WideTable>
+      </details>
       <div style={s.toolbar}>
         <input style={s.filterInput} placeholder="Filter by table or check..." aria-label="Filter checks by table or check" value={text} onChange={(e) => setText(e.target.value)} />
         <select style={s.filterSelect} aria-label="Kind of check" value={kind} onChange={(e) => setKind(e.target.value)}>

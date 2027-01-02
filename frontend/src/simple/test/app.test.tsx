@@ -270,7 +270,7 @@ describe("the first page", () => {
 
   it("lists every answer by its name", async () => {
     await visit("/simple/answers", home());
-    expect(await screen.findByRole("link", { name: "Omsetning per kunde per måned" })).toHaveAttribute("href", `/simple/a/${SLUG}`);
+    expect(await screen.findByRole("link", { name: /^Omsetning per kunde per måned/ })).toHaveAttribute("href", `/simple/a/${SLUG}`);
   });
 
   it("makes a dashboard at once from the foot", async () => {

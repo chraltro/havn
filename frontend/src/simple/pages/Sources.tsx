@@ -12,6 +12,7 @@ import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
 import More from "../parts/More";
+import PageTitle from "../parts/PageTitle";
 import Often from "../parts/Often";
 import SourceName from "../parts/SourceName";
 import TableScroll from "../parts/TableScroll";
@@ -155,6 +156,7 @@ function Row({ s, data, starting, start, reload }: { s: Source; data: Home; star
       <span className="sv-line">
         <Mark tone={s.status === "ok" ? "pass" : failed ? "fail" : "wait"} />
         <span>{t(s.status === "ok" ? "sources.loaded" : failed ? "sources.failed" : "sources.never", { when: when(locale, s.last_sync_at) })}</span>
+        <Often source={s} can={mine && !s.outside} saved={reload} />
       </span>
       {s.books && (
         <span className="sv-line">
@@ -169,8 +171,7 @@ function Row({ s, data, starting, start, reload }: { s: Source; data: Home; star
           </span>
         </span>
       )}
-      <Often source={s} can={mine && !s.outside} saved={reload} />
-      {s.company && <span>{s.company}</span>}
+      {s.company && <span className="sv-small">{s.company}</span>}
       {s.test_server && <b>{t("sources.test_server", { source: s.label })}</b>}
       {s.sample && <span className="sv-small">{t("sources.sample")}</span>}
       {open && (
@@ -292,7 +293,13 @@ export default function Sources({ source }: { source: string | null }) {
   }
   return (
     <div className="sv-page">
-      <Heading name={t("sources.title")} />
+      <PageTitle name={t("sources.title")} problem={problem}>
+        {(data.can_upload || data.can_connect) && (
+          <Button kind="primary" disabled={starting} onClick={() => start("new_source")}>
+            {t("action.connect")}
+          </Button>
+        )}
+      </PageTitle>
       {data.sources.length === 0 ? (
         <p className="sv-lead">{t("home.empty")}</p>
       ) : (
@@ -309,16 +316,6 @@ export default function Sources({ source }: { source: string | null }) {
           {t("datause.title")}
         </Link>
       </p>
-      <ActionBar note={problem ?? undefined}>
-        <ButtonLink href="/simple">
-          {t("action.home")}
-        </ButtonLink>
-        {(data.can_upload || data.can_connect) && (
-          <Button kind="primary" disabled={starting} onClick={() => start("new_source")}>
-            {t("action.connect")}
-          </Button>
-        )}
-      </ActionBar>
     </div>
   );
 }

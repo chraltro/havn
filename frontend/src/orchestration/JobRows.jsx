@@ -3,6 +3,8 @@ import { useState } from "react";
 import { formatIn, onItsClock } from "./format";
 import { timeAgoSeconds } from "../timeAgo";
 import { s } from "./styles";
+import { Icon } from "../shell/icons";
+import { Menu } from "../shell/Menu";
 import { $t } from "../words";
 import { afterWhich, describeCron, isIntervalSchedule, isValidSchedule, scheduleProblem } from "./cron";
 import { StatusBadge } from "./badges";
@@ -156,15 +158,16 @@ export function JobTableRow({ job, onOpenFile, onRun, onEdit, onClone, onDelete,
           {stream && onOpenFile && (
             <button style={s.btn} onClick={() => onOpenFile("project.yml")} title="A stream is written in project.yml">project.yml</button>
           )}
-          {!stream && <><button style={s.btn} onClick={onEdit} disabled={disabled}>Edit</button>
-          <button style={s.btn} onClick={onClone} disabled={disabled} title="Clone this job">Clone</button>
-          <button
-            style={s.btnDanger}
-            onClick={onDelete}
-            disabled={disabled}
-            aria-label={`Delete job ${job.name}`}
-            title={`Delete job ${job.name}`}
-          >×</button></>}
+          {!stream && <button style={s.btn} onClick={onEdit} disabled={disabled}>Edit</button>}
+          {!stream && (
+            <Menu
+              floating align="right" className="havn-pop-dots" title={`More for ${job.name}`} disabled={disabled}
+              items={[
+                { label: "Clone", about: "A new job with the same settings", onPick: onClone },
+                { label: "Delete", danger: true, onPick: onDelete },
+              ]}
+            ><Icon name="more" /></Menu>
+          )}
         </div>
       </td>
     </tr>
