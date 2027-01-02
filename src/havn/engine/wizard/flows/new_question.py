@@ -40,7 +40,6 @@ from havn.engine.wizard.flows.question.asking import (
     planning_tasks,
 )
 from havn.engine.wizard.flows.question.building import build_the_plan, building_step
-from havn.engine.wizard.flows.question.files import undo_build
 from havn.engine.wizard.flows.question.findings import (
     findings_handle,
     findings_step,
@@ -48,6 +47,8 @@ from havn.engine.wizard.flows.question.findings import (
     looking_step,
     looking_tasks,
 )
+from havn.engine.wizard.flows.question.own_names import abandon
+from havn.engine.wizard.flows.question.placing import placing_job, placing_step
 from havn.engine.wizard.flows.question.result import (
     proposal_handle,
     proposal_step,
@@ -78,7 +79,7 @@ FLOW = register_flow(Flow(
     permissions=("write", "execute"),
     forbidden_key="needs_editor",
     identifiers=known_identifiers,
-    abandon=undo_build,
+    abandon=abandon,
     begin=begin_from_saved,
     states={
         "goal": State("goal", goal_step, goal_handle, index=1),
@@ -95,6 +96,7 @@ FLOW = register_flow(Flow(
         "looking": State("looking", looking_step, job=looking_job, tasks=looking_tasks, index=2),
         "findings": State("findings", findings_step, findings_handle, index=4),
         "swap": State("swap", swap_step, swap_handle),
+        "placing": State("placing", placing_step, job=placing_job, tasks=lambda ctx: list(BUILD_TASKS), index=4),
         "schedule": State("schedule", schedule_step, schedule_handle),
         "question_done": State("question_done", question_done_step, question_done_handle, terminal=True),
     },

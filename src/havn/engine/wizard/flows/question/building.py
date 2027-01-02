@@ -33,6 +33,7 @@ from havn.engine.wizard.flows.question.planning import (
     ask_for_plan,
     build_payload,
     failures_for_model,
+    note_failures,
     free_names,
     last_of_several,
     plan_context,
@@ -129,6 +130,7 @@ def building_job(ctx: Ctx, handle: jobs.JobHandle, *, confirmed: bool = True) ->
                 return "result"
             look = None
             pending = pending or outcome["failures"]
+            note_failures("what was built did not hold", pending)
             missing = next((f for f in pending if f["check"] == EMPTY_CHECK), None)
             hollow = (str(missing["detail"]), plan if len(pending) == 1 else None) if missing else None
         if all(f["check"] == BOUNDS_CHECK for f in pending):

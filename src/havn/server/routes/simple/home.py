@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from fastapi import APIRouter, HTTPException, Request
 
 from havn import parts
+from havn.engine.client_gone import gone
 from havn.engine.ai.gate import speaks_of_people
 from havn.engine.dashboards import numbered, remembered
 from havn.engine.governance.catalog import pinned
@@ -193,7 +194,8 @@ def _first_number(conn, user: dict, first: bool, locale: str = "nb") -> dict | N
             first_number.stands(get_project_dir())
         return got
     except Exception:  # noqa: BLE001 - the page has a question field without it
-        logger.warning("No first number for the front page", exc_info=True)
+        if not gone():
+            logger.warning("No first number for the front page", exc_info=True)
         return None
 
 
@@ -352,7 +354,8 @@ def _home(conn, user: dict, locale: str, numbers: bool = True) -> dict:
             item["headline"], item["bars"] = on_a_card(headline_of(conn, a, metrics, user, got, locale))
             item["chart"] = a.get("chart")
         except Exception:  # noqa: BLE001 - shown as a failed answer, logged for the engineer
-            logger.warning("Answer %s does not run", a["slug"], exc_info=True)
+            if not gone():
+                logger.warning("Answer %s does not run", a["slug"], exc_info=True)
             item["status"] = "failed"
         item["checks"] = answers.shown_checks(conn, project_dir, stored.get("checks") or [], a, user, locale)
         if item["status"] == "ok":

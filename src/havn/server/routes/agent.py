@@ -26,6 +26,7 @@ from havn.engine.agents.launch import (
 )
 from havn.engine.agents.registry import list_available_agents
 from havn.engine.ai import claude_models
+from havn.engine import why
 from havn.engine.changesets import ChangeSetError, create_change_set, revise_change_set
 from havn.engine.changesets.overlay import AgentWorkspace
 from havn.engine.changesets.service import verify_and_store
@@ -526,6 +527,8 @@ async def _handle_message(websocket: WebSocket, ws_id: int, data: dict) -> None:
     if workspace is not None:
         await asyncio.to_thread(_sync_workspace, session)
     where = _where_the_user_is(data.get("context"))
+    with _noted(session):
+        why.note(why.ASKED, "asked the agent", text=message)
     credential = agent_access.issue(websocket.query_params.get("token", ""), session.get("user") or {})
     made_dirs: list[Path] = []
     try:
@@ -537,10 +540,12 @@ async def _handle_message(websocket: WebSocket, ws_id: int, data: dict) -> None:
                 chunk = json.loads(json.dumps(chunk, default=str).replace(credential, "***"))
             chunk_type = chunk.get("type", "text")
             content = chunk.get("content", "")
+            with _noted(session):
+                why.chunk(chunk)
 
             if chunk_type == "done":
                 await websocket.send_json({"type": "done"})
-            else:
+            elif chunk_type != "thinking":
                 msg = {
                     "type": "chunk",
                     "chunk_type": chunk_type,
@@ -574,6 +579,12 @@ async def _handle_message(websocket: WebSocket, ws_id: int, data: dict) -> None:
         agent_access.revoke(credential)
         drop_empty_dirs(made_dirs)
         session["streaming"] = False
+
+
+def _noted(session: dict):
+    """What the agent does is written down as this conversation's (:mod:`havn.engine.why`)."""
+    name = "agent_" + session["temp_dir"].rpartition("-")[2]
+    return why.thread(get_project_dir(), name, "agent", (session.get("user") or {}).get("username"))
 
 
 def _server_url(websocket: WebSocket) -> str:

@@ -230,12 +230,17 @@ Each of the steps is a whole sentence that says what is done and to what: "Count
 Model files. Every SQL model file starts with directive lines, then one SELECT:
   @config materialized=table, schema=silver
   @description What one row is, in a few words in the language given by locale
-  @col <column>: <text>                    (optional column docs)
+  @col <column>: <text>                    (what the column is, in a few words in that language)
   @assert row_count > 0
   @grain <column>, <column>                (the column or columns that tell the rows apart: checked to be unique)
   @assert unique(<column>)                 (only for a further column that is never repeated)
   @assert no_nulls(<column>)
   @assert <SQL boolean expression>         (true for every row, such as amount >= 0; never in quotes)
+A gold model has a @col line for every column. A silver model has one for every column that is calculated, renamed, a
+code, a flag or easy to misread. For a number it says what is counted or added up, what is left out, and the unit, such
+as "Invoiced amount without VAT, in kroner, credit notes taken off"; for a share, of what; for a flag or a code, what it
+means; for a date, the date of what. Never only the name of the column over again. A model you change keeps the lines
+that still are true and gets those it lacks.
 These directives and no others. @config takes materialized and schema and nothing else, on one line.
 An @assert uses only the model's own columns: no subquery and no other table.
 materialized is table or view, nothing else. schema is the folder: transform/silver/<name>.sql has

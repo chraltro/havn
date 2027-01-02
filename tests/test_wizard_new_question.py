@@ -1260,8 +1260,8 @@ class TestSaved:
             body = follow_up(c, slug, "leave out credit notes", expect="plan_review")
             assert next(a for a in body["step"]["actions"] if a["id"] == "keep")["href"] == f"/simple/a/{slug}"
             body = step_to(c, step_to(c, body, "build", expect="proposal"), "use", expect="result")
-            # The green one keeps what is there, and says the same as for a new question.
-            assert [(a["id"], a["kind"]) for a in body["step"]["actions"]] == [("confirm", "primary"), ("wrong", "secondary"), ("swap", "quiet")]
+            # It was asked for as a change, so the green one saves it as that.
+            assert [(a["id"], a["kind"]) for a in body["step"]["actions"]] == [("swap", "primary"), ("wrong", "secondary"), ("confirm", "quiet")]
             body = step_to(c, body, "swap", expect="swap")
             assert "Money" in body["step"]["props"]["text"] and [a["id"] for a in body["step"]["actions"]] == ["confirm", "replace", "to_answer"]
             body = step_to(c, step_to(c, body, "to_answer", expect="result"), "swap", expect="swap")
@@ -1275,9 +1275,69 @@ class TestSaved:
             assert {x["status"] for x in now["checks"]} == {"pass"}
             assert [f.name for f in (project / "simple/answers").glob("*.yml")] == [f"{slug}.yml"]
             tiles = c.get(f"/api/simple/dashboards/{board}").json()["tiles"]
-            assert tiles[0]["answer"] == slug and "wz_revenue_2" in json.dumps(tiles[0])
+            assert tiles[0]["answer"] == slug and "wz_revenue_2" not in json.dumps(tiles[0])
             job = yaml.safe_load((project / "orchestration/simple-demo-accounting.yml").read_text())
-            assert "gold.wz_revenue_by_customer_2" in job["targets"] and job["schedules"] == ["0 6 * * 1"]
+            assert "gold.wz_revenue_by_customer" in job["targets"] and job["schedules"] == ["0 6 * * 1"]
+            # The model that was there is the one that is changed, and nothing is left beside it.
+            assert gone("wz_revenue_by_customer_2") and "wz_revenue_by_customer" in relations("gold")
+            assert "amount_ex_vat > 0" in (project / "transform/gold/wz_revenue_by_customer.sql").read_text()
+            assert not [f.name for f in project.rglob("*_2.*") if ".havn" not in f.parts]
+
+    def _changed(self, c):
+        body = follow_up(c, "revenue-per-customer", "leave out credit notes", expect="plan_review")
+        return step_to(c, step_to(c, body, "build", expect="proposal"), "use", expect="result")
+
+    def test_one_nobody_else_sees_is_replaced_without_asking(self, project, provider):
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan(), without_credit_notes])
+        with client_for(project) as c:
+            connect_sample(c)
+            saved(c)
+            step_to(c, self._changed(c), "swap", expect="question_done")
+            assert answer_file(project, "revenue-per-customer")["models"] == ["silver.wz_invoices", "gold.wz_revenue_by_customer"]
+            assert gone("wz_revenue_by_customer_2")
+
+    def test_one_that_got_a_number_before_goes_back_to_its_plain_name(self, project, provider):
+        plan = json.loads(json.dumps(built_plan()).replace("wz_revenue_by_customer", "wz_revenue_by_customer_2"))
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[plan, without_credit_notes])
+        with client_for(project) as c:
+            connect_sample(c)
+            saved(c)
+            step_to(c, self._changed(c), "swap", expect="question_done")
+            assert answer_file(project, "revenue-per-customer")["models"] == ["silver.wz_invoices", "gold.wz_revenue_by_customer"]
+
+    def test_a_model_something_else_reads_keeps_what_it_says(self, project, provider):
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan(), without_credit_notes])
+        with client_for(project) as c:
+            connect_sample(c)
+            saved(c)
+            (project / "transform/gold/theirs.sql").write_text(
+                "@config materialized=view, schema=gold\n\nSELECT * FROM gold.wz_revenue_by_customer\n")
+            before = (project / "transform/gold/wz_revenue_by_customer.sql").read_text()
+            step_to(c, self._changed(c), "swap", expect="question_done")
+            assert (project / "transform/gold/wz_revenue_by_customer.sql").read_text() == before
+            assert "gold.wz_revenue_by_customer_2" in answer_file(project, "revenue-per-customer")["models"]
+            assert {x["status"] for x in c.post("/api/simple/answers/revenue-per-customer/check").json()["checks"]} == {"pass"}
+
+    def test_one_that_does_not_hold_in_its_place_is_kept_beside(self, project, provider, monkeypatch):
+        from havn.engine.wizard.flows.question import placing
+
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan(), without_credit_notes])
+        with client_for(project) as c:
+            connect_sample(c)
+            saved(c)
+            body = self._changed(c)
+            path = project / "transform/gold/wz_revenue_by_customer.sql"
+            before, whole = path.read_text(), placing.attempt_plan
+
+            def built_and_then_wrong(*args):
+                assert whole(*args)["ok"] and path.read_text() != before
+                return {"ok": False, "checks": [], "failures": []}
+
+            monkeypatch.setattr(placing, "attempt_plan", built_and_then_wrong)
+            step_to(c, body, "swap", expect="question_done")
+            assert path.read_text() == before and "wz_revenue_by_customer_2" in relations("gold")
+            assert "gold.wz_revenue_by_customer_2" in answer_file(project, "revenue-per-customer")["models"]
+            assert {x["status"] for x in c.post("/api/simple/answers/revenue-per-customer/check").json()["checks"]} == {"pass"}
 
     def test_or_both_are_kept(self, project, provider):
         def another(payload):

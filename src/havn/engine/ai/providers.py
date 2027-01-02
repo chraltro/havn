@@ -62,6 +62,8 @@ class LLMProvider:
     effort: str | None = None
     #: What gets the answer piece by piece while it is written, where the provider can.
     heard: Callable[[str], None] | None = None
+    #: What the model said it thought before the last answer, in short, where the provider tells.
+    thought: str = ""
 
     def complete_json(
         self,
@@ -307,6 +309,8 @@ class AgentCLIProvider(LLMProvider):
         self.model = config.model or self.agent
         self._model_flag = config.model
         self.timeout = config.timeout
+        #: Whether this Claude Code can answer as it writes, which is also how it tells what it thought.
+        self._tells = self.agent == "claude"
         if not shutil.which(self.agent):
             raise AgentMissing(
                 f"ai.agent: the {self.agent} CLI is not on PATH (it is the same CLI the agent sidebar uses)"
@@ -327,7 +331,7 @@ class AgentCLIProvider(LLMProvider):
                 cmd += ["--model", self._model_flag]
             if self.effort:
                 cmd += ["--effort", self.effort]
-            return cmd[:2] + agent_stream.OPTIONS + cmd[4:] if self.heard else cmd, None
+            return cmd[:2] + agent_stream.OPTIONS + cmd[4:] if self._tells else cmd, None
         if self.agent == "codex":
             out = os.path.join(workdir, "answer.txt")
             cmd = ["codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check",
@@ -341,9 +345,13 @@ class AgentCLIProvider(LLMProvider):
         return cmd, None
 
     def _run(self, cmd: list[str], prompt: str, workdir: str) -> subprocess.CompletedProcess:
-        if self.heard and self.agent == "claude":
-            return agent_stream.run(cmd, prompt, cwd=workdir, env=self._environment(), timeout=self.timeout,
-                                    heard=self.heard)
+        self.thought = ""
+        if self._tells:
+            thought: list[str] = []
+            proc = agent_stream.run(cmd, prompt, cwd=workdir, env=self._environment(), timeout=self.timeout,
+                                    heard=self.heard, thought=thought)
+            self.thought = "".join(thought).strip()
+            return proc
         return subprocess.run(cmd, input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace",
                               cwd=workdir, timeout=self.timeout, env=self._environment())
 
@@ -379,9 +387,9 @@ class AgentCLIProvider(LLMProvider):
                 with open(out_file, encoding="utf-8", errors="replace") as f:
                     text = f.read()
         older = _NO_SUCH_OPTION.search(proc.stderr or "") if proc.returncode != 0 else None
-        if older and (self.effort or self.heard):
+        if older and (self.effort or self._tells):
             # A Claude Code from before the option answers as it always did.
-            self.effort, self.heard = (None, self.heard) if older[1] == "effort" else (self.effort, None)
+            self.effort, self._tells = (None, self._tells) if older[1] == "effort" else (self.effort, False)
             return self.complete_json(system=system, messages=messages, schema=schema)
         if proc.returncode != 0 and _NOT_SIGNED_IN.search(f"{text}\n{proc.stderr or ''}"):
             raise AgentNotSignedIn(f"the {self.agent} CLI is not signed in on this machine")

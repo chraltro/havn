@@ -52,6 +52,7 @@ class ClaudeCodeAdapter(AgentAdapter):
             "claude",
             "--output-format", "stream-json",
             "--verbose",
+            "--settings", '{"showThinkingSummaries": true}',
             "--allowedTools", tools,
             "--disallowedTools", _CLOSED_FILES,
         ]
@@ -126,6 +127,8 @@ class ClaudeCodeAdapter(AgentAdapter):
                     text = block.get("text", "")
                     if text:
                         chunks.append({"type": "text", "content": text})
+                elif block.get("type") == "thinking" and block.get("thinking"):
+                    chunks.append({"type": "thinking", "content": block["thinking"]})
                 elif block.get("type") == "tool_use":
                     name = block.get("name", "tool")
                     inp = block.get("input", {})

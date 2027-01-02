@@ -114,6 +114,34 @@ def take_looks(plan: dict, after: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 
+def same(a: str, b: str) -> bool:
+    return library.same_content(a.strip(), b.strip())
+
+
+def metric_names(project_dir: Path, but: set[str]) -> set[str]:
+    """Every metric of the project, apart from those in the files ``but``."""
+    return {n for n, m in load_metrics(project_dir)[0].items() if f"metrics/{m.source_path}" not in but}
+
+
+def with_names(plan: dict, files: dict[str, str], metrics: dict[str, str]) -> dict:
+    """``plan`` with its files and metrics under other names, in everything that reads them."""
+    for path, new in files.items():
+        plan = (_rename_model(plan, path, new) if plans.model_name(path) else
+                {**plan, "files": [{**f, "path": new} if f["path"] == path else f for f in plan["files"]]})
+    for old, new in metrics.items():
+        plan = _rename_metric(plan, old, new)
+    return plan
+
+
+def moved_to(before: dict, after: dict) -> tuple[dict[str, str], dict[str, str]]:
+    """``{new: old}`` of the files and of the metrics :func:`with_free_names` gave another name."""
+    pairs = list(zip(before.get("files") or [], after.get("files") or []))
+    files = {b["path"]: a["path"] for a, b in pairs if a["path"] != b["path"]}
+    both = [names for a, b in pairs for names in zip(metric_entries(a), metric_entries(b))]
+    metrics = {y["name"]: x["name"] for x, y in both if x.get("name") != y.get("name")}
+    return files, metrics
+
+
 def _next(name: str, free: Callable[[str], bool]) -> str:
     """``revenue`` → ``revenue_2``, ``revenue_2`` → ``revenue_3``: the first that is free."""
     m = re.fullmatch(r"(.+?)_(\d{1,3})", name)

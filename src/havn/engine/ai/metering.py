@@ -14,10 +14,12 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
 from typing import Any, Callable
 
 import duckdb
 
+from havn.engine import why
 from havn.engine.ai.providers import LLMProvider, ProviderError
 from havn.engine.wizard.warehouse import month_start
 
@@ -98,7 +100,7 @@ class AskMeter:
         sent = system + "\n" + json.dumps(messages, ensure_ascii=False, default=str, sort_keys=True)
         result: dict | None = None
         error: str | None = None
-        provider.last_usage = None
+        provider.last_usage, began = None, time.monotonic()
         try:
             result = provider.complete_json(system=system, messages=messages, schema=schema)
             return result
@@ -110,6 +112,7 @@ class AskMeter:
             error = scrub_text(str(e), []).split(" JSON object: ")[0]
             raise
         finally:
+            why.model(purpose, provider, began, result, error)
             try:
                 self._record({
                     "username": self.user,

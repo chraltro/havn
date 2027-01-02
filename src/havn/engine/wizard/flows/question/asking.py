@@ -19,7 +19,7 @@ from havn.engine.wizard import house, jobs, library, notes, prompts, registry, r
 from havn.engine.wizard.config import load_wizard_config, model_name
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.flows import Answer, Ctx, Go, WizardProblem
-from havn.engine.wizard.flows.question import accounts, turns
+from havn.engine.wizard.flows.question import accounts, own_names, turns
 from havn.engine.wizard.flows.question.files import (
     back_to_what_stands,
     has_one_to_go_back_to,
@@ -219,6 +219,7 @@ def _read_first(ctx: Ctx, plan: dict, known: set[tuple[str, str]]) -> str:
 
 
 def planning_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
+    own_names.put_back(ctx)  # when a restart cut off a change that was being put in its place
     columns = columns_by_relation(ctx)
     known = _hidden_columns(ctx, ctx.data["plan"]) if ctx.data.get("built") else set()
     remember_names(ctx, columns, None)

@@ -14,7 +14,7 @@ export const SECTIONS = [
   { id: "Overview", label: "Home", slug: "", icon: "home", tabs: [] },
   { id: "Build", label: "Build", slug: "build", aliases: ["develop"], icon: "code", tabs: ["Editor", "Orchestration", "Git", "Tidy up models"] },
   { id: "Data", label: "Data", slug: "data", aliases: ["explore"], icon: "data", tabs: ["Query", "Ask", "Tables", "DAG", "Docs", "Dashboards", "Reports", "Data Sources"] },
-  { id: "Observe", label: "Observe", slug: "observe", icon: "pulse", tabs: ["Quality", "Performance", "Live", "Unit Tests", "Schema drift", "Diff", "Runs"] },
+  { id: "Observe", label: "Observe", slug: "observe", icon: "pulse", tabs: ["Quality", "Performance", "Live", "Unit Tests", "Schema drift", "Diff", "Runs", "What havn did"] },
   { id: "Ship", label: "Ship", slug: "ship", icon: "ship", tabs: [] },
   { id: "Configure", label: "Settings", slug: "settings", aliases: ["configure"], icon: "gear", secondary: true, tabs: ["Settings", "Masking", ...(together.tabs?.Governance ? ["Governance"] : []), "Wiki"] },
 ];
@@ -23,6 +23,7 @@ export const SECTIONS = [
 // permission is not shown the page: the server would refuse what it does.
 export const TAB_NEEDS = {
   Orchestration: "execute", Git: "write", "Tidy up models": "write", Reports: "write", "Data Sources": "execute", Ship: "write", Masking: "write",
+  "What havn did": "manage_users",
 };
 
 // What each tab is called, and what it is for. "Reports" are the meeting reports of the simple view.
@@ -45,6 +46,7 @@ const CALLED = [
   { id: "Schema drift", label: "Schema drift", hint: "Columns that changed in the sources" },
   { id: "Diff", label: "Diff", hint: "What a build would change" },
   { id: "Runs", label: "Runs", hint: "What has run, and how it went" },
+  { id: "What havn did", label: "What havn did", hint: "What was asked, thought and done, and why" },
   { id: "Settings", label: "Settings", hint: "People, project and appearance" },
   { id: "Masking", label: "Masking", hint: "Columns that are hidden, and from whom" },
   { id: "Governance", label: "Governance", hint: "Who sees which rows" },
@@ -161,6 +163,7 @@ const ABOUT = {
   "Schema drift": "changes in the columns of the tables that are loaded from outside",
   Diff: "what a transform would change",
   Runs: "the log of what has been run",
+  "What havn did": "what was asked, what the language model thought, and what was done about it",
   Ship: "changes under review: what they touch, how the data moves, and whether they may go in",
   Settings: "project, users, environments and secrets",
   Masking: "columns whose values are hidden, and from whom",

@@ -16,8 +16,18 @@ All notable changes to havn are documented in this file.
 - "See why" on each thing to go through. It opens with the reason, what the posting is odd beside, and the line in the
   voucher that it is about: the other months of the account as bars, the supplier's other bills, or the customer's
   invoices and payments with what was owed after each. Two vouchers that look the same are set side by side.
+- "What havn did" under Observe, for administrators: for each question, change and conversation with the agent, what was
+  asked, what the language model thought in its own summary (with Claude Code), what it answered, what was decided and
+  why, which files were written and what failed. It is kept for 30 days in `.havn/why`, out of git. The server's own log
+  gets a line of each without the texts; the texts too once an administrator turns that on.
+- Models written for an answer say what each column is: every column of a gold model, and in silver those that are
+  calculated, renamed or easy to misread. A column that is only passed on keeps the text it had.
 
 ### Changed
+- A change to a saved answer changes the model that was there. It used to be written beside it as `revenue_2` and stay
+  that way. Something else that reads the model keeps it as it is, and "What havn did" says so. "Save the change" is the
+  first button; the old answer can be kept too. An answer that already has a `_2` gets its plain name back at the next
+  change, when that is free.
 - Simple view on a phone: the menu is one list with what is seldom used behind "More in havn", the page under a menu or a
   sheet stands still, what is pressed shows it at once, and a page that is opened no longer goes empty first.
 - Simple view: a dashboard has one field to ask in. The one for what to change or add on it is under "Change".

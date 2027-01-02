@@ -14,8 +14,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
 from typing import Any, Callable, Iterable
 
+from havn.engine import why
 from havn.engine.ai.metering import billed_tokens
 from havn.engine.ai.providers import EFFORTS, AgentMissing, AgentNotSignedIn, LLMProvider
 from havn.engine.wizard import warehouse
@@ -167,6 +169,7 @@ def call(
         "provider": "unknown",
         "model": "unknown",
     }
+    began = time.monotonic()
     result: dict | None = None
     error: str | None = None
     told: str | None = None
@@ -191,6 +194,7 @@ def call(
     row.update(billed_tokens(prov, len(system) + len(message), result))
     row["ok"] = error is None
     row["error"] = error
+    why.model(purpose, prov, began, result, error)
     try:
         warehouse.record_call(conn, row)
     except Exception:

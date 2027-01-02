@@ -21,6 +21,7 @@ from havn.engine.utils import error_place
 from havn.engine.wizard import jobs, notes, registry, sessions
 from havn.engine.wizard.copy import pick
 from havn.engine.wizard.flows import Answer, Ctx, Go, create
+from havn.engine.wizard.flows.question import own_names
 from havn.engine.wizard.flows.question.asking import (
     change_in_words,
     hidden_in,
@@ -263,10 +264,16 @@ def _names(ctx: Ctx, plan: dict, head: dict | None) -> list[dict]:
 
 def _result_actions(ctx: Ctx) -> list[dict]:
     before = ctx.data.get("before") or {}
-    # The same two in the same place every time. The first keeps what was there; to put this in its place is asked for by itself.
-    out = [action("confirm", ctx.t("result.confirm"), "primary"), action("wrong", ctx.t("result.wrong"), "secondary")]
-    if saved_answer_changed(ctx):
-        out.append({**action("swap", ctx.t("result.swap"), "quiet"), "skip_values": True})
+    # The same two in the same place every time. A change is kept as a change, and another question is kept beside.
+    keep = action("confirm", ctx.t("result.confirm"), "primary")
+    wrong = action("wrong", ctx.t("result.wrong"), "secondary")
+    if not saved_answer_changed(ctx):
+        out = [keep, wrong]
+    elif ctx.data.get("apart"):
+        out = [keep, wrong, {**action("swap", ctx.t("result.swap"), "quiet"), "skip_values": True}]
+    else:
+        out = [{**action("swap", ctx.t("result.keep_change"), "primary"), "skip_values": True}, wrong,
+               action("confirm", ctx.t("result.both"), "quiet")]
     if (ctx.data.get("twice") or {}).get("another"):
         out.append({**action("read_there", ctx.t("twice.read_there"), "secondary"), "skip_values": True})
     if before and not before.get("saved"):
@@ -293,6 +300,9 @@ def _same_figure(ctx: Ctx, value) -> str | None:
 
 
 def result_step(ctx: Ctx) -> dict:
+    if taking := ctx.data.get("taking"):
+        # Cut off while it was put in its place: it is shown as it stands beside what it changes.
+        ctx.data.update(taking["beside"])
     plan = ctx.data["plan"]
     table, head, text = _answer_table(ctx, plan)
     checks = [{k: c[k] for k in CHECK_FIELDS if k in c} for c in checks_to_show(ctx, plan, ctx.data.get("checks") or [])]
@@ -350,8 +360,8 @@ def result_handle(ctx: Ctx, answer: Answer) -> Go:
         ctx.data.setdefault("clarifications", []).append({"question": there["told"], "answer": ctx.t("twice.read")})
         ctx.data.update(read_from=there["table"], mode="build")
         return Go("planning")
-    if answer.action == "swap" and saved_answer_changed(ctx):
-        return Go("swap")
+    if answer.action == "swap" and (saved := saved_answer_changed(ctx)):
+        return _swap_asked(ctx, answer, saved)
     if answer.action in ("confirm", "replace"):
         return swap_handle(ctx, answer)
     if answer.values.get("redraw"):
@@ -372,6 +382,13 @@ def result_handle(ctx: Ctx, answer: Answer) -> Go:
         return Go("@session", session=create(ctx.rt, "new_question", ctx.user, ctx.locale, source=ctx.session.id))
     ctx.data.update(objection=answer.text, told=None)
     return Go("telling")
+
+
+def _swap_asked(ctx: Ctx, answer: Answer, saved: dict) -> Go:
+    """A change that nobody else sees is saved as it was asked for. What others look at is asked about first."""
+    if ctx.data.get("apart") or _seen(ctx, saved) != "":
+        return Go("swap")
+    return swap_handle(ctx, replace(answer, action="replace"))
 
 
 def telling_step(ctx: Ctx) -> dict:
@@ -495,21 +512,28 @@ def proposal_handle(ctx: Ctx, answer: Answer) -> Go:
     return Go("result")
 
 
+def _seen(ctx: Ctx, saved: dict) -> str | None:
+    """Where the answer ``saved`` is shown, in words: "" for nowhere, and None when that could not be read."""
+    try:
+        with ctx.rt.read_cursor() as cur:
+            return shown_on.said(shown_on.places(cur, saved["slug"], ctx.user), ctx.locale)
+    except Exception:  # noqa: BLE001 - it is asked all the same
+        logger.warning("Where answer %s is shown could not be read", saved["slug"], exc_info=True)
+        return None
+
+
 def swap_step(ctx: Ctx) -> dict:
     """Which answer goes, by the name it has now, and who sees it."""
     saved = saved_answer_changed(ctx)
     if saved is None:
         return result_step(ctx)
-    try:
-        with ctx.rt.read_cursor() as cur:
-            seen = shown_on.said(shown_on.places(cur, saved["slug"], ctx.user), ctx.locale)
-    except Exception:  # noqa: BLE001 - it is asked all the same
-        logger.warning("Where answer %s is shown could not be read", saved["slug"], exc_info=True)
-        seen = None
+    seen = _seen(ctx, saved)
+    change = not ctx.data.get("apart")
     return make_step(
         "swap", "message", ctx.t("swap.title", title=pick(saved.get("title"), ctx.locale)),
         props={"tone": "info", "text": " ".join(filter(None, [ctx.t("swap.text"), ctx.t("swap.nobody") if seen == "" else seen]))},
-        actions=[action("confirm", ctx.t("swap.keep_both"), "primary"), action("replace", ctx.t("swap.yes"), "secondary"),
+        actions=[action("confirm", ctx.t("swap.keep_both"), "secondary" if change else "primary"),
+                 action("replace", ctx.t("swap.yes"), "primary" if change else "secondary"),
                  action("to_answer", ctx.t("swap.back"), "quiet")],
     )
 
@@ -521,7 +545,11 @@ def swap_handle(ctx: Ctx, answer: Answer) -> Go:
         # Somebody else saved it while this one was being looked at.
         ctx.data["notice"] = ctx.t("twice.just_saved", title=title)
         return Go("result")
-    confirm_answer(ctx, replace=answer.action == "replace")
+    replace = answer.action == "replace"
+    if ctx.data.get("taking") or own_names.to_take(ctx, replace):
+        ctx.data["replacing"] = replace
+        return Go("placing")
+    confirm_answer(ctx, replace=replace)
     return Go(after_confirm(ctx))
 
 

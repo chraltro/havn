@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from havn.clock import now_utc
+from havn.engine import why
 from havn.engine.ai.gate import scrub_text
 from havn.engine.governance.viewer import on_page
 from havn.engine.people import has_permission
@@ -282,6 +283,7 @@ def enter(ctx: Ctx, state_name: str, *, error: str | None = None) -> None:
     s = ctx.session
     s.state = state_name
     s.history.append({"state": state_name, "at": now_utc()})
+    why.note(why.DID, f"{s.kind} went on to {state_name}")
     if state.job is None:
         step = state.step(ctx)
         if error:
@@ -370,12 +372,12 @@ def _never_pending(rt: Runtime, session_id: str, user: dict) -> None:
             _stopped(Ctx(rt, s, user), "problem.unexpected")
 
 
-def _stopped(ctx: Ctx, why: str) -> None:
+def _stopped(ctx: Ctx, key: str) -> None:
     """The session's job is gone: to ``problem``, where the same step can be tried again."""
     s = ctx.session
-    s.job["status"], s.job["error"] = "failed", why.rpartition(".")[2]
+    s.job["status"], s.job["error"] = "failed", key.rpartition(".")[2]
     try:
-        _to_problem(ctx, s.job.get("state") or s.state, ctx.t(why))
+        _to_problem(ctx, s.job.get("state") or s.state, ctx.t(key))
     except Exception:
         logger.exception("Could not end the job of wizard session %s", s.id)
         return
@@ -418,6 +420,21 @@ def _enter_safely(ctx: Ctx, state_name: str, came_from: str, *, error: str | Non
         _to_problem(ctx, came_from, scrub_text(f"{type(e).__name__}: {e}", flow_for(ctx.session.kind).identifiers(ctx)))
 
 
+def _handled(ctx: Ctx, state: State, answer: Answer) -> Go:
+    # The names of the fields only: what is typed in one can be a password.
+    fields = {"fields": sorted(answer.values)}
+    why.note(why.ASKED, f"pressed {answer.action} on {ctx.session.state}", text=answer.text, more=fields)
+    go = state.handle(ctx, answer)
+    if go.session is None:
+        _enter_safely(ctx, go.state, ctx.session.state, error=go.error)
+    return go
+
+
+def _noted(ctx: Ctx):
+    """What is done inside is written down as this session's (:mod:`havn.engine.why`)."""
+    return why.thread(ctx.rt.project_dir, ctx.session.id, ctx.session.kind, ctx.session.user)
+
+
 def _abandon(ctx: Ctx) -> None:
     """Run the flow's ``abandon`` for a cancelled session, and save what it left of the session's data."""
     flow, s = flow_for(ctx.session.kind), ctx.session
@@ -442,13 +459,15 @@ def _to_problem(ctx: Ctx, failed_state: str, message: str, *, final: bool = Fals
         "message": message,
         "final": final,
     }
+    why.note(why.FAILED, f"{failed_state} stopped", text=message)
     enter(ctx, "problem")
 
 
 def _after_enter(rt: Runtime, session: Session, user: dict) -> None:
     """Start the job of the state just entered, outside the session lock."""
     if session.job and session.job.get("status") == "running" and session.step.get("pending"):
-        _start_job(rt, session.id, user)
+        with _noted(Ctx(rt, session, user)):
+            _start_job(rt, session.id, user)
 
 
 def _job_is_gone(s: Session) -> bool:
@@ -488,7 +507,9 @@ def create(rt: Runtime, kind: str, user: dict, locale: str, *, source: str | Non
         ctx = Ctx(rt, s, user)
         if flow.allowed is not None and not flow.allowed(ctx, source):
             raise Forbidden(t(flow.forbidden_key, locale))
-        enter(ctx, flow.begin(ctx, source) if source is not None and flow.begin else flow.start)
+        with _noted(ctx):
+            why.note(why.ASKED, f"started {kind}", f"from {source}" if source else "")
+            enter(ctx, flow.begin(ctx, source) if source is not None and flow.begin else flow.start)
         s.revision = 1
         sessions.save(rt.project_dir, s)
     _after_enter(rt, s, user)
@@ -547,10 +568,10 @@ def answer(rt: Runtime, session_id: str, body: dict, user: dict) -> Session:
         if state.handle is None:
             raise Conflict(s)
         ctx = Ctx(rt, s, user)
-        go = state.handle(ctx, Answer(str(body.get("action")), values, text))
+        with _noted(ctx):
+            go = _handled(ctx, state, Answer(str(body.get("action")), values, text))
         if go.session is not None:
             return go.session
-        _enter_safely(ctx, go.state, s.state, error=go.error)
         s.revision += 1
         sessions.save(rt.project_dir, s)
     _after_enter(rt, s, user)
@@ -575,13 +596,15 @@ def cancel(rt: Runtime, session_id: str, user: dict, *, unused: bool = False, id
             jobs.cancel_event(s.id).set()
             s.job["status"] = "cancelled"
         ctx = Ctx(rt, s, user)
-        enter(ctx, "cancelled")
+        with _noted(ctx):
+            enter(ctx, "cancelled")
         s.revision += 1
         sessions.save(rt.project_dir, s)
     if not running and flow_for(s.kind).abandon is not None and any(
             s.data.get(k) for k in ("build", "before", "unfinished", "fresh", "upload", "waiting", "placed", "staged")):
         ctx = Ctx(rt, sessions.load(rt.project_dir, session_id), user)
-        jobs.start(session_id, lambda: _abandon(ctx), after=True)
+        with _noted(ctx):
+            jobs.start(session_id, lambda: _abandon(ctx), after=True)
     return s
 
 

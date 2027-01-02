@@ -12,7 +12,7 @@ from havn.clock import now_utc
 from havn.engine.ai.gate import table_context
 from havn.engine.governance.catalog import pinned
 from havn.engine.semantic import load_metrics
-from havn.engine import descriptions
+from havn.engine import descriptions, why
 from havn.engine.wizard import jobs, notes, prompts, rules, warehouse
 from havn.engine.wizard.config import load_wizard_config
 from havn.engine.wizard.flows import Ctx, WizardProblem
@@ -35,7 +35,7 @@ from havn.engine.wizard.flows.question.shared import (
 )
 from havn.engine.wizard.llm import InvalidModelOutput, validate_json
 from havn.engine.wizard.numbers import due_dates, hidden, missing_budget, shown_period
-from havn.engine.wizard.plans import changes, lookup, plan_check, splitting
+from havn.engine.wizard.plans import changes, column_texts, lookup, plan_check, splitting
 from havn.engine.wizard.plans import plan as plans
 from havn.engine.wizard.plans.fixed_dates import problems
 from havn.engine.wizard.plans.shared_controls import shared_controls
@@ -49,6 +49,8 @@ def plan_context(ctx: Ctx, columns: dict[str, set[str]], *, playbook: bool) -> p
     # stands is not: it stays until the new one is confirmed.
     build = {} if ctx.data.get("built") else ctx.data.get("build") or {}
     own = files_of_build(build) - used_elsewhere(ctx, build)
+    # What a change is put in the place of is written over.
+    own |= set((ctx.data.get("taking") or {}).get("were") or ())
     own_models = {plans.model_name(p) for p in own}
     return plans.PlanContext(
         project_dir=ctx.rt.project_dir,
@@ -218,7 +220,8 @@ def ask_for_plan(ctx: Ctx, purpose: str, payload: dict, pctx: plans.PlanContext,
             return raw, plan_check.check_plan(looks, plan_context(ctx, columns_by_relation(ctx), playbook=ctx.data.get("plan_source") == "playbook"))
         if not change:
             raw = plans.keep_range(raw, before)
-        raw = free_names(ctx, plans.tidy(raw, ctx.rt.project_dir), pctx)
+        raw = column_texts.filled(plans.tidy(raw, ctx.rt.project_dir), before, described(ctx), ctx.locale)
+        raw = free_names(ctx, raw, pctx)
         raw = shared_controls(plan_check.without_unread_controls(raw, pctx))
         raw = plans.with_links(raw, pctx, ctx.locale)
     except InvalidModelOutput as e:
@@ -307,17 +310,37 @@ def _names_left_out(ctx: Ctx, plan: dict, pctx: plans.PlanContext) -> list[str]:
     return plans.names_left_out(plan, pctx, {(table, c) for table, found in nobody.items() for c in found})
 
 
+def reserved_files(ctx: Ctx, *, mine: bool = False) -> dict[str, str]:
+    """``{path: text}`` of what the ready questions write. ``mine`` has those of the one being answered last."""
+    playbooks = playbooks_here(ctx)
+    own = playbooks.get(ctx.data.get("playbook_id") or "") if mine else None
+    return {str(f["path"]): str(f.get("content") or "") for pb in [*playbooks.values(), *([own] if own else [])]
+            for f in pb.plan.get("files") or []}
+
+
 def free_names(ctx: Ctx, plan: dict, pctx: plans.PlanContext) -> dict:
     """``plan`` under names nobody else has. A name says nothing about whether the calculation is right, so one
     that is taken is no reason to refuse it. What the ready questions write is kept free for them."""
-    playbooks = playbooks_here(ctx)
-    mine = playbooks.get(ctx.data.get("playbook_id") or "") if pctx.playbook else None
-    reserved = {str(f["path"]): str(f.get("content") or "") for pb in [*playbooks.values(), *([mine] if mine else [])]
-                for f in pb.plan.get("files") or []}
+    reserved = reserved_files(ctx, mine=pctx.playbook)
     # The list of accounts is the company's own as soon as somebody has placed one.
     if held := (plan.get("answer") or {}).get("statement"):
         reserved.pop(f"transform/{str(held['list']).replace('.', '/', 1)}.sql", None)
-    return changes.with_free_names(plan, pctx, reserved)
+    for path in (ctx.data.get("taking") or {}).get("were") or ():
+        reserved.pop(path, None)
+    free = changes.with_free_names(plan, pctx, reserved)
+    if free is not plan:
+        _remember_first_names(ctx, plan, free)
+    return free
+
+
+def _remember_first_names(ctx: Ctx, plan: dict, free: dict) -> None:
+    """What each file and metric was called before another had the name, for when that one goes (:mod:`.own_names`)."""
+    files, metrics = changes.moved_to(plan, free)
+    known = ctx.data.setdefault("named", {"files": {}, "metrics": {}})
+    for kind, found in (("files", files), ("metrics", metrics)):
+        known[kind].update({new: known[kind].get(old, old) for new, old in found.items()})
+    for new, old in files.items():
+        why.note(why.DECIDED, f"{old} is written to {new}", "what has that name stands until this one is kept")
 
 
 def _until_it_holds(ctx: Ctx, handle: jobs.JobHandle, purpose: str, payload: dict, pctx: plans.PlanContext) -> dict:
@@ -360,8 +383,15 @@ def _until_it_holds(ctx: Ctx, handle: jobs.JobHandle, purpose: str, payload: dic
 def _note_refused(ctx: Ctx, at: str, failures: list[dict]) -> None:
     """Keeps why a plan was sent back. The page says that it was; only this says for what."""
     if failures:
+        note_failures(f"the plan was sent back at {at}", failures)
         ctx.data["refused"] = [*(ctx.data.get("refused") or []), {"at": at, "when": now_utc(),
                                                                  "why": failures_for_model(failures)}][-12:]
+
+
+def note_failures(what: str, failures: list[dict]) -> None:
+    """In the log of what was done (:mod:`havn.engine.why`): which checks, and not the figures they found."""
+    checks = ", ".join(sorted({str(f["check"]) for f in failures}))
+    why.note(why.FAILED, what, checks, more={"failures": failures_for_model(failures)})
 
 
 def failures_for_model(failures: list[dict]) -> list[dict]:

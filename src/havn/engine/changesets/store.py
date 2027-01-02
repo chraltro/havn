@@ -24,6 +24,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from havn.clock import now_utc
+from havn.engine import why
 from havn.textio import read_project_text
 
 logger = logging.getLogger("havn.engine.changesets")
@@ -386,6 +387,8 @@ def apply_change_set(
         cs.status = "applied"
         cs.applied_at = now_utc()
         cs.applied_by = user
+        for f in cs.files:
+            why.note(why.DID, f"{f.action} {f.path}", f"change set {cs.id} from {cs.source}", text=f.content)
         return save_change_set(project_dir, cs)
 
 

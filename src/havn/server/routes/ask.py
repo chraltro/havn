@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
+import uuid
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from havn.engine import query_store
+from havn.engine import query_store, why
 from havn.engine.ai import providers
 from havn.engine.ai.ask import AskContext
 from havn.engine.ai.config import AIConfigError, parse_ai_config
@@ -167,13 +168,17 @@ def ask_endpoint(request: Request, req: AskRequest, conn: DbConnReadOnlyOptional
     except Exception:
         logger.debug("Failed to write audit log for ask", exc_info=True)
 
-    answer = ask(
-        req.question,
-        ctx,
-        history=[t.model_dump() for t in req.history],
-        exploratory=req.exploratory,
-        summarize=req.summarize,
-    )
+    with why.thread(get_project_dir(), f"ask_{req.conversation or uuid.uuid4().hex[:12]}", "ask", _person(user)):
+        why.note(why.ASKED, "asked on the Ask page", text=req.question)
+        answer = ask(
+            req.question,
+            ctx,
+            history=[t.model_dump() for t in req.history],
+            exploratory=req.exploratory,
+            summarize=req.summarize,
+        )
+        found = {k: answer[k] for k in ("sql", "spec") if answer.get(k)}
+        why.note(why.DID, f"the answer was {answer.get('status')}", more=found)
     if req.conversation and not user.get("agent") and answer.get("status") != "error":
         try:
             query_store.remember_turn(get_project_dir(), _person(user), req.conversation, req.question, answer)

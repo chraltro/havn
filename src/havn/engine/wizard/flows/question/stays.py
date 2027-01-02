@@ -32,13 +32,16 @@ def _name(version: dict, locale: str) -> str | None:
     return pick((version.get("plan") or {}).get("title"), locale)
 
 
+def same_name(version: dict, now: dict, locale: str) -> bool:
+    return _name(version, locale) == _name(now, locale)
+
+
 def _stays(ctx: Ctx, version: dict) -> bool:
     """Whether ``version`` has got a conversation of its own.
 
     One with the name of the answer that took its place is that answer before it was put right, and gets none.
     """
-    same = _name(version, ctx.locale) == _name(ctx.data, ctx.locale)
-    if same or version.get("saved") or ctx.session.kind != "new_question":
+    if same_name(version, ctx.data, ctx.locale) or version.get("saved") or ctx.session.kind != "new_question":
         return False
     data = {k: copy.deepcopy(ctx.data.get(k)) for k in _SHARED if k in ctx.data} | copy.deepcopy(version)
     own = ctx.data.get("own_question")

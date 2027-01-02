@@ -133,6 +133,7 @@ export default function CommandPalette({ isOpen, onClose, files, tables, streams
       { name: $t("Rewind"), secondary: "Put tables back to an earlier run", words: "restore undo roll back time travel", icon: "\u21BA", action: () => { onNavigate("DAG:Rewind"); onClose(); } },
       { name: $t("View DAG"), secondary: "Model dependency graph", icon: "D", action: () => { onNavigate("DAG"); onClose(); } },
       { name: $t("Settings"), secondary: "Configuration and preferences", icon: "\u2699", action: () => { onNavigate("Settings"); onClose(); } },
+      can("manage_users") && { name: $t("What havn did"), secondary: "What was asked, thought and done, and why", words: "log why thinking reason decided", icon: "?", action: () => { onNavigate("What havn did"); onClose(); } },
       { name: $t("View runs"), secondary: "Pipeline run history", icon: "H", action: () => { onNavigate("Runs"); onClose(); } },
       { name: $t("Data quality"), secondary: "Contracts, assertions, freshness", icon: "\u2713", action: () => { onNavigate("Quality"); onClose(); } },
       can("write") && { name: $t("Tidy up models"), secondary: "Merge models about the same thing, remove unused ones", words: "merge duplicate consolidate optimize clean", icon: "\u2261", action: () => { onNavigate("Tidy up models"); onClose(); } },

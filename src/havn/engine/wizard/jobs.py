@@ -13,6 +13,7 @@ import threading
 import time
 from typing import Callable
 
+from havn.engine import why
 from havn.engine.client_gone import current_reads
 from havn.engine.wizard import sessions
 from havn.engine.wizard.runtime import GateBusyError
@@ -71,6 +72,8 @@ class JobHandle:
                 s.step["props"]["tasks"] = [dict(x) for x in tasks]
             s.revision += 1
             sessions.save(self.project_dir, s)
+        if status in ("done", "failed"):
+            why.note(why.FAILED if status == "failed" else why.DID, f"{task_id} {status}", text=detail)
 
     def checkpoint(self, **data) -> None:
         """Save ``data`` in the session now. The rest is saved when the job ends, which a restart prevents."""

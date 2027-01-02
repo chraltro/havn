@@ -29,7 +29,8 @@ The one model ("model"):
   The same schema as the old ones.
 - content: the whole file. First the directives, a line each: @config materialized=table, schema=<schema>;
   @description what one row is, and that nothing is left out, or what is, in the language of the old descriptions;
-  @col <column>: <text> for a column that needs it (keep those the old ones have); @assert row_count > 0; @grain
+  @col <column>: <text> for every column that is calculated, a code or easy to misread
+  (keep those the old ones have); @assert row_count > 0; @grain
   <key>; and the @assert lines of the old ones that hold for every row now. Then one SELECT. No semicolon, no Jinja.
 
 "replaces": for every one of the old models, also the one whose name you took, a SELECT from the new model alone that

@@ -33,7 +33,8 @@ class Unused:
     jobs: list[str] = field(default_factory=list)
 
 
-def _texts(project_dir: Path) -> dict[str, str]:
+def texts_of(project_dir: Path) -> dict[str, str]:
+    """``{path: text}`` of every file that may name a table or a metric, in lower case."""
     out = {}
     for folder in _READERS:
         for path in sorted((project_dir / folder).rglob("*")):
@@ -45,7 +46,8 @@ def _texts(project_dir: Path) -> dict[str, str]:
     return out
 
 
-def _names(words: str, text: str) -> bool:
+def named(words: str, text: str) -> bool:
+    """Whether ``text`` has the name ``words`` in it, and not only a longer one."""
     return re.search(rf"(?<![\w]){re.escape(words)}(?![\w])", text) is not None
 
 
@@ -57,7 +59,7 @@ def plan(conn, project_dir: Path, config, slug: str, file: str | None = None) ->
     models = {m.full_name.lower(): m for m in discover_all_models(project_dir, config)}
     rel = {n: Path(m.path).resolve().relative_to(project_dir.resolve()).as_posix() for n, m in models.items()}
     reads = {n: {d.lower() for d in m.depends_on} for n, m in models.items()}
-    texts, made = _texts(project_dir), wizard_texts(project_dir)
+    texts, made = texts_of(project_dir), wizard_texts(project_dir)
     texts.pop(f"simple/answers/{slug}.yml", None)
     texts = {p: x for p, x in texts.items() if not p.startswith("orchestration/simple-")}
     of_sources = {str(f["path"]) for src in library.sources().values() for f in src.pack_files}
@@ -79,10 +81,10 @@ def plan(conn, project_dir: Path, config, slug: str, file: str | None = None) ->
 
     while True:
         gone = {p for p, on in files.items() if set(on.values()) <= going and is_made(p)
-                and not any(_names(n, used) or any(_names(n, x) for q, x in texts.items() if q.startswith(("simple/", "metrics/")) and q != p)
+                and not any(named(n, used) or any(named(n, x) for q, x in texts.items() if q.startswith(("simple/", "metrics/")) and q != p)
                             for n in on)}
         kept = "\n".join(x for p, x in texts.items() if p not in gone and p not in {rel[n] for n in going})
-        stays = {n for n in going if _names(n, used) or _names(n, kept) or any(n in d for m, d in reads.items() if m not in going)}
+        stays = {n for n in going if named(n, used) or named(n, kept) or any(n in d for m, d in reads.items() if m not in going)}
         if not stays:
             break
         going -= stays
