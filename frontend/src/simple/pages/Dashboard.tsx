@@ -72,7 +72,7 @@ import type { AnswerCard } from "../types";
 import { useLoad } from "./useLoad";
 import { useStaleChecks } from "./useStaleChecks";
 import { useProgress } from "./useProgress";
-import { reducedMotion, useNarrow } from "../motion";
+import { reducedMotion } from "../motion";
 
 /** How long a new tile is marked, so that the eye finds it. */
 const NEW_MS = 2500;
@@ -172,8 +172,6 @@ export default function Dashboard({ id }: { id: string }) {
   const added = useRef<string | null>(null);
 
   // An empty dashboard has nothing to read, so it opens ready to be filled.
-  const narrow = useNarrow();
-  const [typing, setTyping] = useState(false);
   const empty = data?.tiles.length === 0;
   const eachItsOwn = !!data && itsOwnPeriods(data, chosenPeriod(id));
   const edit = !!data?.can.change && (editing || empty);
@@ -521,7 +519,7 @@ export default function Dashboard({ id }: { id: string }) {
     navigate(`/simple/d/${encodeURIComponent(id)}/present`);
   };
 
-  const changeBox = data.can.ask && <ChangeBox key="say" busy={starting} onAsk={ask} onText={setTyping} />;
+  const changeBox = data.can.ask && <ChangeBox key="say" busy={starting} onAsk={ask} />;
   // The same dashboard, where its charts and their SQL are edited by hand.
   const inEngineer = !!engineer && data.can.change;
   const toFront = async (on: boolean) => {

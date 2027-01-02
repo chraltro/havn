@@ -51,8 +51,6 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate, onQ
   const [loading, setLoading] = useState(true);
   // What is still on its way, for the one who waits.
   const [awaited, setAwaited] = useState([]);
-  // The figures on top stand while they are read again; before the first answer there are none.
-  const [known, setKnown] = useState(false);
   // Section -> message for each load that failed. A failed load leaves its list empty, which must not read as no data.
   const [loadErrors, setLoadErrors] = useState({});
   const [showHistory, setShowHistory] = useState(false);
@@ -144,7 +142,6 @@ export default function QualityPanel({ addOutput: addOutputProp, onNavigate, onQ
       setLoadErrors(errors);
     } catch (e) { console.error(e); }
     setLoading(false);
-    setKnown(true);
   };
 
   const handleRunContracts = async () => {

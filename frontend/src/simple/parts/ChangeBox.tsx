@@ -6,12 +6,10 @@ import Sentence from "./Sentence";
 interface Props {
   busy: boolean;
   onAsk: (text: string) => void;
-  /** Told whether something is written: sending it is then the next thing to do, and nothing else on the page. */
-  onText?: (some: boolean) => void;
 }
 
 /** What to change on the dashboard, in the reader's own words. Nothing happens to it before they have seen what will. */
-export default function ChangeBox({ busy, onAsk, onText }: Props) {
+export default function ChangeBox({ busy, onAsk }: Props) {
   const { t } = useCopy();
   const [text, setText] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
@@ -31,10 +29,7 @@ export default function ChangeBox({ busy, onAsk, onText }: Props) {
           placeholder={t("dash.say_example")}
           value={text}
           disabled={busy}
-          onChange={(to) => {
-            setText(to);
-            onText?.(!!to.trim());
-          }}
+          onChange={setText}
         />
         <Button type="submit" kind={text.trim() ? "primary" : "secondary"} disabled={busy}>
           {t("dash.say_send")}
