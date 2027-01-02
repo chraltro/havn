@@ -294,6 +294,7 @@ export default function Home() {
     );
   return (
     <div className={`sv-page sv-home${bare ? "" : " sv-wide"}`}>
+      {!canAsk && front && <Heading name={t("nav.home")} hidden />}
       {canAsk ? (
         <AskBox
           ready={ready}
@@ -443,7 +444,7 @@ export default function Home() {
                 <Link className="sv-textlink" href={`/simple/a/${encodeURIComponent(a.slug)}`}>
                   {a.title}
                 </Link>
-                {a.updated_at && <span className="sv-small">{when(locale, a.updated_at)}</span>}
+                {a.updated_at && <span className="sv-small">{t("answers.loaded", { when: when(locale, a.updated_at) })}</span>}
               </li>
             ))}
           </ul>

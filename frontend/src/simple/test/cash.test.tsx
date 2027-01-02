@@ -57,7 +57,8 @@ it("says the lowest week first, and how far off it usually is", async () => {
 
 it("warns when the usual miss is more than what is left", async () => {
   await show({ lowest: { ...given.lowest, miss: 25_000 } });
-  expect(plain()).toContain("bommer vanligvis med 25 000 kr så langt fram, så det kan også bli minus");
+  // What the test before this one read is shown first, and then this.
+  await waitFor(() => expect(plain()).toContain("bommer vanligvis med 25 000 kr så langt fram, så det kan også bli minus"));
 });
 
 it("says that there is too little when it goes below zero", async () => {

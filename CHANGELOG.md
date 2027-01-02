@@ -14,7 +14,7 @@ All notable changes to havn are documented in this file.
 ### Changed
 - An answer somebody has gone on from stays among what they have asked before, when the next one is about something else.
   It used to go when a new question was asked under it.
-- "Month by month in 2026" shows the whole of 2026, on the answer and on a dashboard. It used to show December.
+- A dashboard with "month by month in 2026" shows every month of 2026. It used to be one bar, for December.
 - When a check differs in one period only, it says which and both numbers of it, and not the total of every year.
 - The table behind an answer about one period opens with the names of that period. All periods are one choice away.
 - What is invoiced is held against the ledger more often, also when the number is made for a dashboard.

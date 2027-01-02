@@ -322,7 +322,7 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
                 continue
             far = abs(diff) > FAR_OFF * abs(value or Decimal(0))
             refused = strict or far or apart
-            said = what_differs.said(conn, control, part, None if refused else spec.grain or "month", same_amount,
+            said = what_differs.said(conn, control, part, spec.grain, same_amount, refused=refused,
                                      difference=_f(diff), left=_f(total), right=_f(value))
             checks.append(_check(cid, clabel, "fail" if refused else "warn", said,
                                  f"{'the part ' + str(control['of']) if control.get('of') else 'the metric'}"

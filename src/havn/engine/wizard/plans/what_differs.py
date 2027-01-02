@@ -30,18 +30,20 @@ def _in_one(ours: str | None, theirs: str | None, period: str, locale: str) -> s
              **{k: written_amount(v, locale) for k, v in amounts.items()})
 
 
-def said(conn, control: dict, metric: Any, grain: str | None, same: Any, **numbers: dict) -> dict[str, str]:
+def said(conn, control: dict, metric: Any, grain: str | None, same: Any, *, refused: bool, **numbers: dict) -> dict[str, str]:
     """The sentences, per language. ``numbers`` are those of ``check.warn_both``, in every language."""
-    found = None if control.get("newest") else by_period.of_control(conn, str(control["sql"]), metric, grain, same)
+    # Of two years one is half of them, and then nothing says that the dates are the same ones. Of 24 months it does.
+    grain = grain if grain in ("day", "week") else "month"
+    found = None if refused or control.get("newest") else by_period.of_control(conn, str(control["sql"]), metric, grain, same)
     days = list(found["differs"]) if found else []
     out = {}
     for locale in _IN:
         lines = [t("check.warn_both", locale, **{k: pick(v, locale) for k, v in numbers.items()})]
         if len(days) == 1:
             # The reader asked about 2026, and knows neither number of all the years together.
-            period = named(date.fromisoformat(days[0]), str(grain), locale)
+            period = named(date.fromisoformat(days[0]), grain, locale)
             lines = [_in_one(*found["differs"][days[0]], period, locale)]
-        elif days and grain and len(days) <= MOST_NAMED:
+        elif days and len(days) <= MOST_NAMED:
             names = [named(date.fromisoformat(d), grain, locale) for d in days]
             lines.append(_IN[locale].format(periods=_AND[locale].join([", ".join(names[:-1]), names[-1]] if names[1:] else names)))
         lines.append(str(pick(control.get("means"), locale) or ""))

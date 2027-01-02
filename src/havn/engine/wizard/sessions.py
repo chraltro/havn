@@ -81,7 +81,7 @@ class Session:
     def _asked(self) -> list:
         """What was asked, the last first: a change stands among the others once its answer is being built."""
         said = self.data.get
-        return [said("asks"), said("change"), *(said("feedback") or [])[-1:], said("typed"), said("goal")]
+        return [said("asks"), said("change"), said("objection"), *(said("feedback") or [])[-1:], said("typed"), said("goal")]
 
     @classmethod
     def from_dict(cls, raw: dict) -> Session:

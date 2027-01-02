@@ -287,7 +287,7 @@ class TestReady:
             assert c.put("/api/simple/settings/house", json={"commit_answers": False}).json()["commit_answers"] is False
             head = git("rev-parse", "HEAD")
             body = set_often(c, body, "daily")
-            assert git("rev-parse", "HEAD") == head and body["step"]["props"]["files"]["text"].endswith("not committed to Git")
+            assert git("rev-parse", "HEAD") == head and body["step"]["props"]["files"]["text"].count("not in Git yet")
 
     def test_second_ready_question_reuses_the_shared_silver_model(self, project, provider):
         with client_for(project) as c:
