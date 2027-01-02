@@ -93,6 +93,8 @@ export default function Pager({ open, bar }: { open: string | null; bar: HTMLEle
     follow.current?.(now);
     // While one is changed the others are out of the way, and then they are back.
   }, [now, at, still, follow]);
+  // What a board has to offer is pressed at its foot, and the page that opens begins at its top. Going back finds the board where it was.
+  useLayoutEffect(() => () => window.scrollTo?.(0, 0), []);
   const first = useRef(true);
   useLayoutEffect(() => {
     if (first.current) first.current = false;

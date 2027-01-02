@@ -12,6 +12,7 @@ import { navigate, readAhead, useRoute } from "../route";
 import { homeKey, seen } from "../seen";
 import type { Home } from "../types";
 import Ask from "./Ask";
+import { askedLast, rememberAsks } from "./choice";
 import { BoardsContext, FRONT, type Boards, type Tab } from "./context";
 import Menu from "./Menu";
 
@@ -136,9 +137,11 @@ export default function Frame({ children }: { children: ReactNode }) {
     flushSync(() => setOver("ask"));
     document.querySelector<HTMLElement>(".hb-over-ask textarea")?.focus();
   };
+  const asks = home ? asking.canAsk : askedLast();
+  useEffect(() => void (home && rememberAsks(asking.canAsk)), [home, asking.canAsk]);
   const buttons = (
     <>
-      {asking.canAsk && (
+      {asks && (
         <button type="button" className="hb-ask" onClick={ask}>
           {t("boards.ask")}
         </button>

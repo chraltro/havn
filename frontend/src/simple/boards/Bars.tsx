@@ -1,5 +1,6 @@
 import { useContext, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { MarkContext } from "../../charts/marks";
+import { usePressed, useSteadyOrder } from "../../charts/onPage";
 import { useSize } from "../../charts/useSize";
 import { periodText, tickText, valueText } from "../../charts/format";
 import type { ChartConfig } from "../../charts/types";
@@ -82,6 +83,9 @@ export function Months({ points: given, grain, unit, marked, name, column, say }
   const [ref, width] = useSize<HTMLDivElement>();
   const write = (v: number, size: number, digits: number) => valueText(locale, v / size, unit === "%" ? "%" : null, digits);
   const { shown: points, size, digits, tight } = roomFor(everyPeriod(given, grain), width, MOST[open ? "open" : "closed"], unit, write);
+  // The page shows only this one: it stands out here until it is let go of.
+  const [held] = usePressed()(points.map((p) => p[0]));
+  const lit = picked ?? (held === null ? null : points[held][0]);
   const values = points.map((p) => p[1]);
   const top = Math.max(0, ...values.map((v) => v ?? 0));
   const low = Math.min(0, ...values.map((v) => v ?? 0));
@@ -131,11 +135,11 @@ export function Months({ points: given, grain, unit, marked, name, column, say }
   };
   return (
     <div className="hb-months" ref={ref}>
-      <ol className="hb-bars" aria-label={name} data-picked={picked === null ? undefined : ""} data-tight={tight ? "" : undefined} {...stroke}>
+      <ol className="hb-bars" aria-label={name} data-picked={lit === null ? undefined : ""} data-tight={tight ? "" : undefined} {...stroke}>
         {points.map(([day, v], i) => {
           const h = (Math.abs(v ?? 0) / all) * 100;
           const foot = (v ?? 0) < 0 ? zero - h : zero;
-          const on = picked === null ? within === 1 && inside(day) : picked === day;
+          const on = lit === null ? within === 1 && inside(day) : lit === day;
           return (
             <li key={day} data-on={on ? "" : undefined} data-apart={within > 1 && within < points.length && !inside(day) ? "" : undefined} data-minus={(v ?? 0) < 0 ? "" : undefined}>
               <span className="hb-room">
@@ -166,11 +170,15 @@ interface NamesOf {
 }
 
 /** A number for each name: the bar lies behind the line it is of. */
-export function NameRows({ rows, unit, name, column, rest, amounts, note }: NamesOf) {
+export function NameRows({ rows: given, unit, name, column, rest, amounts, note }: NamesOf) {
   const { locale, t } = useCopy();
   const open = !!useField()?.open;
   const marks = useContext(MarkContext);
   const [picked, setPicked] = useState<number | null>(null);
+  const names = given.map((r) => r[0] ?? "");
+  const order = useSteadyOrder(names, rest ? names[names.length - 1] : null);
+  const rows = order.map((i) => given[i]);
+  const [held] = usePressed()(rows.map((r) => r[0]));
   // One left out is a line of its own either way.
   const shown = open || rows.length <= NAMES + 1 ? rows : rows.slice(0, NAMES);
   const top = Math.max(...rows.map((r) => Math.abs(r[1] ?? 0)), 0) || 1;
@@ -178,7 +186,7 @@ export function NameRows({ rows, unit, name, column, rest, amounts, note }: Name
   const pressed = open && !!marks && !!column;
   return (
     <>
-      <ol className="hb-names" aria-label={name}>
+      <ol className="hb-names" aria-label={name} data-picked={held !== null && held < shown.length ? "" : undefined}>
         {shown.map(([who, v], i) => {
           const others = !!rest && i === rows.length - 1;
           const label = who ?? t(others ? "chart.other" : "value.none");
@@ -190,7 +198,7 @@ export function NameRows({ rows, unit, name, column, rest, amounts, note }: Name
             </>
           );
           return (
-            <li key={`${i} ${who}`} data-minus={(v ?? 0) < 0 ? "" : undefined} data-rest={others ? "" : undefined}>
+            <li key={`${i} ${who}`} data-on={held === i ? "" : undefined} data-minus={(v ?? 0) < 0 ? "" : undefined} data-rest={others ? "" : undefined}>
               {pressed && !others ? (
                 <button type="button" className="hb-name" aria-expanded={picked === i} onClick={() => setPicked(picked === i ? null : i)}>
                   {line}

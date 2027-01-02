@@ -30,3 +30,8 @@ export const useBoardsChosen = (): boolean =>
 
 /** Whether the page lets somebody choose between the two at all. */
 export const OfferedContext = createContext(false);
+
+const ASKS = "havn_simple_asks";
+/** Whether this person could ask the last time, so that the button stands there from the start. */
+export const askedLast = (): boolean => safeGetItem(ASKS) === "1";
+export const rememberAsks = (may: boolean) => safeSetItem(ASKS, may ? "1" : "");

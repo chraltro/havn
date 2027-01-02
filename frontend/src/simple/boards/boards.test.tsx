@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
+import { OnPageContext } from "../../charts/onPage";
 import type { Point } from "../../charts/TimeChart";
 import type { Size } from "../../dashboardFlow";
 import type { Tile } from "../dashboards";
-import { fixtures, serve } from "../test/helpers";
+import { fixtures, serve, show } from "../test/helpers";
 import recorded from "../test/dashboard.json";
-import { roomFor, shortened } from "./Bars";
+import { Months, NameRows, roomFor, shortened } from "./Bars";
 import { drawsMonths } from "./draws";
 import { mosaic } from "./mosaic";
 import { before, tones } from "./tones";
@@ -61,6 +63,26 @@ describe("the numbers on the bars", () => {
     expect(drawsMonths({ ...of, grain: "day" })).toBe(false);
     expect(drawsMonths({ ...of, look: { stacked: true } as never })).toBe(false);
     expect(drawsMonths({ ...of, points: [] })).toBe(false);
+  });
+});
+
+describe("what the page was asked to show only", () => {
+  const on = (pressed: string[], ui: ReactElement) => show(<OnPageContext.Provider value={{ pressed, picked: pressed.length > 0, order: { current: null } }}>{ui}</OnPageContext.Provider>);
+  const lit = () => [...document.querySelectorAll("li[data-on]")].map((x) => x.textContent);
+  const points: Point[] = [["2026-01-01", 10], ["2026-02-01", 20], ["2026-03-01", 30]];
+  afterEach(cleanup);
+
+  it("stands out among the months and among the names", () => {
+    on(["2026-02-01"], <Months points={points} grain="month" name="Salg" say={String} />);
+    expect(lit()).toEqual([expect.stringContaining("20")]);
+    cleanup();
+    on(["Bergen"], <NameRows rows={[["Oslo", 3], ["Bergen", 2]]} name="Salg" />);
+    expect(lit()).toEqual([expect.stringContaining("Bergen")]);
+  });
+
+  it("is nothing until something is pressed", () => {
+    on([], <NameRows rows={[["Oslo", 3], ["Bergen", 2]]} name="Salg" />);
+    expect(lit()).toEqual([]);
   });
 });
 

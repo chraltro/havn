@@ -185,7 +185,7 @@
 .hb-name { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 40px; padding: 4px 10px 4px 0; border: 0; background: none; color: inherit; font: inherit; font-size: 1rem; text-align: left; }
 .hb-name > i { position: absolute; inset: 0 auto 0 -10px; width: calc((100% + 10px) * var(--part)); border-radius: 0 3px 3px 0; background: var(--hb-b, color-mix(in srgb, var(--havn-accent) 30%, transparent)); }
 .hb-names > [data-minus] .hb-name > i { background: var(--hb-r, var(--havn-red)); }
-.hb-names > [data-rest] .hb-name > i { opacity: 0.5; }
+.hb-names > [data-rest] .hb-name > i, .hb-names[data-picked] > :not([data-on]) .hb-name > i { opacity: 0.4; }
 .hb-name > span { position: relative; min-width: 0; overflow: hidden; line-height: 1.25; text-overflow: ellipsis; }
 .hb-name > b { position: relative; flex: none; font-weight: 600; line-height: 1.25; }
 button.hb-name { cursor: pointer; transition: opacity 100ms; }
