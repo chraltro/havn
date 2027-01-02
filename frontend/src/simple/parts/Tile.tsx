@@ -31,6 +31,7 @@ import type { Column, Locale, Picture as PictureData, Table } from "../types";
 import { Caveat } from "./Basis";
 import Link from "./Link";
 import Mark from "./Mark";
+import Short from "./Short";
 import Opening from "./Opening";
 import Picture, { NotAs, totalOfAll, useLeftOut } from "./Picture";
 import { openTile } from "./openTile";
@@ -298,6 +299,7 @@ export function useAllChecked(): (tiles: TileData[]) => string | null {
  */
 export function TrustLine({ tile, quiet }: { tile: TileData; quiet?: boolean }) {
   const { locale, t } = useCopy();
+  const narrow = useNarrow();
   if (tile.form === "text") return null;
   if (quiet && settled(locale, tile)) return null;
   if (!tile.trust) return null;
@@ -310,7 +312,7 @@ export function TrustLine({ tile, quiet }: { tile: TileData; quiet?: boolean }) 
       <p className="sv-line">
         {line.tone !== "pass" && <Mark tone={line.tone} />}
         <span>
-          {trustLine(locale, line, updated_at && when(locale, updated_at))}
+          {narrow ? <Short text={trustLine(locale, line, updated_at && when(locale, updated_at))} /> : trustLine(locale, line, updated_at && when(locale, updated_at))}
           {refresh.running && ` ${t("tile.refreshing")}`}
         </span>
       </p>

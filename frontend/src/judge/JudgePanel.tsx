@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { cell, dateText, decimals, isNumeric, moment, withUnit } from "../simple/format";
 import { problem } from "../simple/problems";
 import { columnLabel, tr, type StringId } from "../simple/strings";
@@ -9,6 +9,7 @@ import Waiting from "../Waiting";
 import { judgements, type JudgeList, type JudgeRow, type JudgeRows } from "./api";
 import { aboutOf, headOf, isDay, wordsOf } from "./cells";
 import JudgeForm, { type Said } from "./JudgeForm";
+import { monthIn, numbersOf, whysOf, type Finding } from "./why";
 import "./judge.css";
 
 type Say = (id: StringId, values?: Record<string, string | number>) => string;
@@ -132,8 +133,8 @@ interface Props {
   locale: Locale;
   /** The list to open, or the first with something in it. */
   model?: string | null;
-  /** Open the voucher with this number. Without it the numbers are only text. */
-  onVoucher?: (number: string) => void;
+  /** Open the voucher with this number, of what was found. Without it the numbers are only text. */
+  onVoucher?: (number: string, of: Finding) => void;
   /** Something was said, so what is counted elsewhere is out of date. */
   onChanged?: () => void;
 }
@@ -244,9 +245,19 @@ export default function JudgePanel({ locale, model: asked, onVoucher, onChanged 
     return <>{advice && adviceOn(advice)}{before && <Judged row={before} data={data!} locale={locale} />}</>;
   };
   const isVoucher = (c: { name: string }) => c.name.toLowerCase() === "voucher_numbers";
-  const numbers = (text: string) =>
+  /** What was found in the rows of a case, for whoever opens a voucher of it. */
+  const findingOf = (all: JudgeRow[]): Finding => {
+    const kind = columns.find((c) => c.name.toLowerCase() === "kind");
+    return {
+      title: kind ? together(all, kind) : t("judge.title"),
+      why: whysOf(locale, all, data!.columns, columns),
+      numbers: numbersOf(all, data!.columns),
+      ...(data!.can_judge && open && { judge: (answer: "fine" | "wrong") => setForm({ flags: all.map((r) => r.flag), answer }) }),
+    };
+  };
+  const numbers = (text: string, all: JudgeRow[]) =>
     onVoucher && text
-      ? <span>{text.split(", ").map((number, i) => <Fragment key={number}>{i > 0 && ", "}<button type="button" className="hv-judge-link" onClick={() => onVoucher(number)}>{number}</button></Fragment>)}</span>
+      ? <span>{text.split(", ").map((number, i) => <Fragment key={number}>{i > 0 && ", "}<button type="button" className="hv-judge-link" onClick={() => onVoucher(number, findingOf(all))}>{number}</button></Fragment>)}</span>
       : text;
   /** What the rows of a case are about, as one row would say it. */
   const together = (all: JudgeRow[], c: (typeof columns)[number]): string => {
@@ -255,11 +266,34 @@ export default function JudgePanel({ locale, model: asked, onVoucher, onChanged 
     const said = all.flatMap((r) => (r.cells[c.i] == null ? [] : isVoucher(c) ? String(r.cells[c.i]).split(", ") : [wordsOf(locale, r.cells[c.i], c)]));
     // "Payout 05.01" and "Payout 19.01" are the same thing said twice.
     const kinds = [...new Map(said.map((x) => [isVoucher(c) ? x : x.replace(/\d+/g, ""), x])).values()];
-    return kinds.length > NAMED ? (isVoucher(c) ? "" : `${kinds.slice(0, NAMED).join(", ")} …`) : kinds.join(", ");
+    if (kinds.length > NAMED) return isVoucher(c) ? "" : `${kinds.slice(0, NAMED).join(", ")} …`;
+    // Two names after one another are one line, and only the first begins it.
+    return kinds.map((x, i) => (i && c.name.toLowerCase() === "kind" ? x[0].toLowerCase() + x.slice(1) : x)).join(", ");
   };
   const cellOf = (row: JudgeRow, c: (typeof columns)[number]) => {
     const text = wordsOf(locale, row.cells[c.i], c, c.places);
-    return isVoucher(c) ? numbers(text) : text;
+    return isVoucher(c) ? numbers(text, [row]) : c.name.toLowerCase() === whyAt ? <span className="hv-judge-about">{text}</span> : text;
+  };
+  const whyAt = where("about") < 0 ? "kind" : "about";
+  const why = (all: JudgeRow[], c: (typeof columns)[number]) =>
+    c.name.toLowerCase() === whyAt &&
+    whysOf(locale, all, data!.columns, columns).map((text) => (
+      <p key={text} className="hv-judge-why">
+        {onVoucher ? withNumbers(text, all) : text}
+      </p>
+    ));
+  /** The sentence with its voucher numbers as links. */
+  const withNumbers = (text: string, all: JudgeRow[]) => {
+    const own = numbersOf(all, data!.columns);
+    return own.reduce<ReactNode[]>((parts, number) => parts.flatMap((part) => (typeof part === "string" && part.includes(number) ? [part.slice(0, part.indexOf(number)), <Fragment key={number}>{numbers(number, all)}</Fragment>, part.slice(part.indexOf(number) + number.length)] : [part])), [text]);
+  };
+  /** Whether the reason already says what the cell does, so that a phone leaves the cell out. */
+  const saidIn = (all: JudgeRow[], c: (typeof columns)[number]): "" | undefined => {
+    const text = whysOf(locale, all, data!.columns, columns).join(" ");
+    if (!text) return undefined;
+    if (isVoucher(c)) return numbersOf(all, data!.columns).every((n) => text.includes(n)) ? "" : undefined;
+    const said = isDay(c.type) ? monthIn(locale, all[all.length - 1].cells[c.i]) : c.name.toLowerCase() === "about" ? wordsOf(locale, all[0].cells[c.i], c) : "";
+    return said && all.length === 1 && text.includes(said) ? "" : undefined;
   };
   const asking = (flags: string[]) => form && form.flags.join("\n") === flags.join("\n") && (
     <JudgeForm key={flags.join("\n")} locale={locale} answer={form.answer} busy={busy} columns={columns} waits={waits}
@@ -336,7 +370,7 @@ export default function JudgePanel({ locale, model: asked, onVoucher, onChanged 
           )}
           {!now.length && on !== "to_fix" && <p>{t(!rows.length ? "judge.none" : open ? "judge.all_done" : "judge.none_judged")}</p>}
           {now.length > 0 && (
-            <table className="hv-judge-rows">
+            <table className="hv-judge-rows" data-found={now.some((r) => whysOf(locale, [r], data.columns, columns).length) ? "" : undefined}>
               <thead>
                 <tr>
                   {mayChoose && (
@@ -365,8 +399,9 @@ export default function JudgePanel({ locale, model: asked, onVoucher, onChanged 
                         </td>
                       )}
                       {columns.map((c) => (
-                        <td key={c.name} data-label={headOf(locale, c)} data-day={isDay(c.type) || undefined} data-number={isNumeric(c.type) || undefined}>
-                          {isVoucher(c) ? numbers(together(all, c)) : together(all, c)}
+                        <td key={c.name} data-col={c.name.toLowerCase()} data-label={headOf(locale, c)} data-said={saidIn(all, c)} data-day={isDay(c.type) || undefined} data-number={isNumeric(c.type) || undefined} data-unit={c.unit || undefined}>
+                          {isVoucher(c) ? numbers(together(all, c), all) : <span className="hv-judge-about">{together(all, c)}</span>}
+                          {!unfolded && why(all, c)}
                         </td>
                       ))}
                       <td className="hv-judge-do">{data.can_judge && open && !asking(flags) && actions(flags)}</td>
@@ -399,8 +434,9 @@ export default function JudgePanel({ locale, model: asked, onVoucher, onChanged 
                       </td>
                     )}
                     {columns.map((c) => (
-                      <td key={c.name} data-label={headOf(locale, c)} data-day={isDay(c.type) || undefined} data-number={isNumeric(c.type) || undefined}>
+                      <td key={c.name} data-col={c.name.toLowerCase()} data-label={headOf(locale, c)} data-said={saidIn([row], c)} data-day={isDay(c.type) || undefined} data-number={isNumeric(c.type) || undefined} data-unit={c.unit || undefined}>
                         {cellOf(row, c)}
+                        {why([row], c)}
                       </td>
                     ))}
                     <td className="hv-judge-do">{data.can_judge && !right.has(row.flag) && (open ? !several && !asking([row.flag]) && actions([row.flag]) : undo(row))}</td>

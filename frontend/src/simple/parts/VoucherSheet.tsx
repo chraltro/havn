@@ -4,8 +4,9 @@ import FocusTrap from "../../FocusTrap";
 import Waiting from "../../Waiting";
 import { simple } from "../api";
 import { useCopy } from "../context";
-import { dateText, whole } from "../format";
-import type { Drill, FoundVouchers, Table } from "../types";
+import { cell, dateText, headingOf, whole } from "../format";
+import type { Finding } from "../../judge/why";
+import type { Drill, FoundVouchers } from "../types";
 import { useNarrow } from "../motion";
 import { useBackCloses } from "../useBackCloses";
 import Button from "./Button";
@@ -13,6 +14,7 @@ import DataTable from "./DataTable";
 import Disclosure from "./Disclosure";
 import Mark from "./Mark";
 import Statement from "./Statement";
+import VoucherPair, { factsOf, withoutEmpty } from "./VoucherPair";
 
 export interface VoucherAt {
   /** The column that was pressed: a voucher's own number or an invoice's. */
@@ -22,12 +24,10 @@ export interface VoucherAt {
 
 type Found = FoundVouchers["vouchers"][number];
 
-/** The postings without what is empty on all of them, and without the day when it is the one over them. */
-function withoutEmpty(of: Found): Table {
-  const { columns, rows } = of.table;
-  const keep = columns.map((c, i) => (c.hidden || rows.some((r) => r[i] !== null && r[i] !== "" && !(c.name === "posting_date" && r[i] === of.day)) ? i : -1)).filter((i) => i >= 0);
-  return { ...of.table, columns: keep.map((i) => columns[i]), rows: rows.map((r) => keep.map((i) => r[i])) };
-}
+/** So many lines are not searched through without the table. */
+const MANY = 10;
+/** The most vouchers of one thing that are opened at a time. */
+const MOST = 6;
 
 /** One voucher, both sides of it, and the way to the document where it is kept. */
 function Voucher({ of, source, named }: { of: Found; source: string | null; named: boolean }) {
@@ -36,12 +36,25 @@ function Voucher({ of, source, named }: { of: Found; source: string | null; name
   const name = t("voucher.title", { number: of.number });
   const rows = withoutEmpty(of);
   const listed = narrow && rows.columns.some((c) => c.name === "account_name");
+  const facts = listed ? factsOf(of) : [];
+  // What is the same on every line is said once over them, and then the lines are all there is.
+  const more = rows.columns.some((c) => !c.hidden && !c.adds && !["account_name", "account_number"].includes(c.name) && !facts.some((f) => f.column.name === c.name));
   const table = <DataTable inFull table={rows} label={name} />;
   return (
     <section className={named ? "sv-section" : undefined}>
       {named && <h3>{of.day ? `${name}, ${dateText(locale, of.day)}` : name}</h3>}
-      {listed && <Statement table={rows as Drill} places={2} by="account_name" />}
-      {listed ? <Disclosure label={t("drill.all_columns")}>{table}</Disclosure> : table}
+      {facts.length > 0 && (
+        <dl className="sv-facts">
+          {facts.map(({ column, text }) => (
+            <div key={column.name}>
+              <dt>{headingOf(locale, column)}</dt>
+              <dd>{cell(locale, text, column)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {listed && <Statement table={rows as Drill} places={2} by="account_name" also={["account_number"]} />}
+      {!listed ? table : (more || rows.rows.length > MANY) && <Disclosure label={t("drill.all_columns")}>{table}</Disclosure>}
       {of.table.truncated && <p className="sv-small">{t("voucher.cut")}</p>}
       {of.address && source && (
         <p className="sv-voucher-link">
@@ -56,7 +69,7 @@ function Voucher({ of, source, named }: { of: Found; source: string | null; name
 }
 
 /** The whole voucher behind a number in the rows. It comes up over them, and they stand as they were when it is closed. */
-export default function VoucherSheet({ at, onClose }: { at: VoucherAt; onClose: () => void }) {
+export default function VoucherSheet({ at, of, onClose }: { at: VoucherAt; /** What was found that it is a part of. */ of?: Finding; onClose: () => void }) {
   const { locale, t, why } = useCopy();
   const title = useId();
   const invoice = at.by === "invoice_number";
@@ -64,8 +77,10 @@ export default function VoucherSheet({ at, onClose }: { at: VoucherAt; onClose: 
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
     setError(null);
-    return simple.vouchers(at.by, at.value, locale);
-  }, [at, locale]);
+    if (!of || of.numbers.length < 2) return simple.vouchers(at.by, at.value, locale);
+    const numbers = of.numbers.slice(0, MOST);
+    return Promise.all(numbers.map((n) => simple.vouchers(at.by, n, locale))).then((all): FoundVouchers => ({ more: numbers.length < of.numbers.length, source: all[0].source, vouchers: all.flatMap((x) => x.vouchers) }));
+  }, [at, of, locale]);
   useEffect(() => {
     let stopped = false;
     load().then(
@@ -77,18 +92,21 @@ export default function VoucherSheet({ at, onClose }: { at: VoucherAt; onClose: 
     };
   }, [load, why]);
   useBackCloses(true, onClose);
+  const several = !!of && (got?.vouchers.length ?? 0) > 1;
+  const pair = several && got!.vouchers.length === 2 ? ([got!.vouchers[0], got!.vouchers[1]] as [Found, Found]) : null;
   return createPortal(
     <div className="sv sv-shade" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <FocusTrap className="sv-sheet" labelledBy={title} onEscape={onClose}>
         <header className="sv-sheet-head">
           <div>
-            <h2 id={title}>{t(invoice ? "voucher.of_invoice" : "voucher.title", { number: at.value })}</h2>
-            {!invoice && got?.vouchers[0]?.day && <p>{dateText(locale, got.vouchers[0].day)}</p>}
+            <h2 id={title}>{of ? of.title : t(invoice ? "voucher.of_invoice" : "voucher.title", { number: at.value })}</h2>
+            {!invoice && !of && got?.vouchers[0]?.day && <p>{dateText(locale, got.vouchers[0].day)}</p>}
           </div>
           <Button small onClick={onClose}>
             {t("action.close")}
           </Button>
         </header>
+        {of?.why.map((text) => <p key={text} className="sv-found">{text}</p>)}
         {error !== null ? (
           <div className="sv-line" role="alert">
             <Mark tone="fail" />
@@ -105,11 +123,25 @@ export default function VoucherSheet({ at, onClose }: { at: VoucherAt; onClose: 
           <p>{t("voucher.none")}</p>
         ) : (
           <>
-            {got.vouchers.map((v) => (
-              <Voucher key={v.number} of={v} source={got.source} named={invoice} />
-            ))}
+            {pair ? <VoucherPair pair={pair} source={got.source} /> : got.vouchers.map((v) => <Voucher key={v.number} of={v} source={got.source} named={invoice || !!of} />)}
             {got.more && <p className="sv-small">{t("voucher.more", { count: whole(locale, got.vouchers.length) })}</p>}
           </>
+        )}
+        {of?.judge && (
+          <div className="sv-found-acts">
+            {(["fine", "wrong"] as const).map((answer) => (
+              <Button
+                key={answer}
+                onClick={() => {
+                  onClose();
+                  // The sheet gives the place back to the line it was opened from, and then the answer is written there.
+                  setTimeout(() => of.judge!(answer), 150);
+                }}
+              >
+                {t(`judge.${answer}`)}
+              </Button>
+            ))}
+          </div>
         )}
       </FocusTrap>
     </div>,

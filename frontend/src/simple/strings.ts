@@ -1431,6 +1431,8 @@ export const STRINGS = {
   "table.shown": { nb: "Viser {shown} av {total} rader.", en: "Showing {shown} of {total} rows." },
   "table.more": { nb: "Vis {count} til", en: "Show {count} more" },
   "table.truncated": { nb: "Bare de første {total} radene er hentet.", en: "Only the first {total} rows were loaded." },
+  "text.rest": { nb: "Les hele", en: "Read it all" },
+  "text.less": { nb: "Vis mindre", en: "Show less" },
   "table.all": { nb: "Vis alle {total}", en: "Show all {total}" },
   "table.wider": { nb: "Tabellen har {count} kolonner. Dra den sidelengs for å se alle.", en: "The table has {count} columns. Drag it sideways to see them all." },
   "table.columns": { nb: "Viser {shown} av {count} kolonner.", en: "Showing {shown} of {count} columns." },

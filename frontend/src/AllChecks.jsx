@@ -135,17 +135,17 @@ export default function AllChecks({ assertions, contracts, watched, anomalies, f
         </select>
         <span style={s.count}>{shown.length.toLocaleString()} of {rows.length.toLocaleString()}</span>
       </div>
-      <WideTable style={s.table}>
+      <WideTable style={s.table} className="havn-lines">
         <thead><tr>{["Table", "Kind", "Check", "Result", "When", ""].map((h) => <th key={h} style={s.th}>{h}</th>)}</tr></thead>
         <tbody>
           {shown.length === 0 && <tr><td colSpan={6} style={{ ...s.td, color: "var(--havn-text-dim)" }}>No checks match.</td></tr>}
           {shown.map((r, i) => (
             <tr key={i}>
-              <td style={s.td}>{r.table}</td>
-              <td style={{ ...s.td, whiteSpace: "nowrap", color: "var(--havn-text-secondary)" }}>{LABEL[r.kind]}</td>
-              <td style={{ ...s.td, fontFamily: r.kind === "assertion" ? "var(--havn-font-mono)" : undefined }}>{r.check}</td>
-              <td style={s.td}>{mark(r.status)}{r.says && <span style={{ color: "var(--havn-text-secondary)" }}> {r.says}</span>}</td>
-              <td style={{ ...s.td, whiteSpace: "nowrap" }}>{clockText(r.at) || "–"}</td>
+              <td style={{ ...s.td, fontWeight: 500 }}>{r.table}</td>
+              <td data-label="Kind" style={{ ...s.td, whiteSpace: "nowrap", color: "var(--havn-text-secondary)" }}>{LABEL[r.kind]}</td>
+              <td data-label="Check" style={{ ...s.td, fontFamily: r.kind === "assertion" ? "var(--havn-font-mono)" : undefined }}>{r.check}</td>
+              <td data-label="Result" style={s.td}><span>{mark(r.status)}{r.says && <span style={{ color: "var(--havn-text-secondary)" }}> {r.says}</span>}</span></td>
+              <td data-label="When" style={{ ...s.td, whiteSpace: "nowrap" }}>{clockText(r.at) || "–"}</td>
               <td style={{ ...s.td, whiteSpace: "nowrap", textAlign: "right" }}>
                 {r.sql && onQuery && <button type="button" style={go} onClick={() => onQuery(r.sql)}>See rows</button>}
                 {r.status !== "pass" && r.file && onOpenFile && <button type="button" style={go} onClick={() => onOpenFile(r.file)}>Open</button>}

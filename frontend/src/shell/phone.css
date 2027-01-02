@@ -183,6 +183,11 @@
   .havn-form-row input { flex: 1 1 130px !important; min-width: 0; }
   .havn-connector { flex-direction: column; align-items: stretch !important; overflow-wrap: anywhere; }
 
+  /* What needs attention is read across the whole line, with what can be done about it under it. */
+  .havn-attention { grid-template-columns: 26px minmax(0, 1fr) !important; }
+  .havn-attention > :last-child { grid-column: 2; justify-content: flex-start !important; }
+  .havn-attention > :last-child:empty { display: none; }
+
   /* Ship */
   .havn-ship { grid-template-columns: minmax(0, 1fr) !important; height: auto !important; overflow: auto; }
   .havn-ship > * { border-left: none !important; border-right: none !important; border-bottom: 1px solid var(--havn-border); }

@@ -291,7 +291,7 @@ function Attention({ items, dismissed, onDismiss, total, onOpenFile, onQuery, on
           {items.map((a, i) => {
             const bad = a.severity === "error";
             return (
-              <li key={i} style={s.item}>
+              <li key={i} className="havn-attention" style={s.item}>
                 <span
                   style={{ ...s.sev, color: bad ? "var(--havn-red)" : "var(--havn-yellow)",
                            background: bad ? "color-mix(in srgb, var(--havn-red) 13%, transparent)" : "color-mix(in srgb, var(--havn-yellow) 13%, transparent)" }}
