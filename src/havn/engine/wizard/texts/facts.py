@@ -339,7 +339,8 @@ class _Facts:
                 out["of_all_periods"]["until"] = words.period(max(d for _, d in ended))
         this_year = [(v, d) for v, d in ended if d.year == self.asked.year and d != self.asked]
         if self.grain != "year" and len(this_year) > 3:
-            out["the_other_periods_this_year"] = _ends(this_year, words, [(self.of(first, self.asked), self.asked)])
+            out["the_other_periods_this_year"] = {"year": self.asked.year,
+                                                  **_ends(this_year, words, [(self.of(first, self.asked), self.asked)])}
         if self.grain != "day" and (row := _same_way(ended, self.asked, words)):
             out["the_same_way_in_a_row"] = row
         if below := _below_zero(ended, words):

@@ -43,6 +43,7 @@ All notable changes to havn are documented in this file.
 - What is overdue is measured on the same day in an answer in words as in any other, and says which. Customers are called
   by their name there, also when names are hidden from the language model.
 - While a later question is worked out, that question stands on the page, and not the first one.
+- The text about a number names the year. It could call 2026 "this year" in January 2027.
 - An amount that belongs to no customer is called "no customer", and is not counted as one of the customers.
 - A server error is no longer said to be a missing network.
 - The list of answers says that its times are of the numbers. The list of people is in order on a phone.

@@ -712,3 +712,10 @@ def test_a_month_that_is_not_over_and_goes_beyond_the_highest_is_said(shop):
 
 def test_the_highest_needs_no_more_words_when_nothing_is_higher(shop):
     assert not any("not counting" in f.what for f in draft(shop, today=date(2026, 12, 25)).figures if f.what.startswith("sales, the highest of all"))
+
+
+def test_the_other_months_are_said_to_be_of_their_year_and_not_of_this_one():
+    ends = {"year": 2026, "highest": {"value": "9 kr", "period": "april 2026"}, "lowest": {"value": "1 kr", "period": "juli 2026"}}
+    given = {"now": [{"name": "Sold", "kind": "money", "value": "5 kr", "period": "desember 2026"}], "the_other_periods_this_year": ends}
+    said = [f.what for f in explain.listed(given, {}, "nb")]
+    assert "Sold, the highest of the other periods in 2026" in said and not any("this year" in x for x in said)

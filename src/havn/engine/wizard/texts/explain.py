@@ -72,7 +72,8 @@ figures it names, and then a second reader checks that the sentence follows from
   since December 2024" says that December 2024 was higher. One that is "from" a period "to" another is the highest of those
   only: "the highest in October".
 - A highest or lowest "not counting" a period is not the highest on the page. Say what it is the highest of: "the highest of
-  the months that are over", "høyest av de andre månedene i år".
+  the months that are over", "høyest av de andre månedene i 2026".
+- Name the year. Never write "this year", "last year", "i år" or "i fjor": the text is read next year too.
 - A figure marked "not over" is for a period that is still running. Do not compare it with a whole one.
 - When a customer's amount now is 0 and was something before, say that they have bought nothing, not that they buy less.
 - A name in square brackets, such as [customer_name 1], stands for a name you may not see. Write it exactly like that,
@@ -203,7 +204,7 @@ def listed(given: dict, about: dict, locale: str, prefix: str = "") -> list[Figu
         among = f"from {since} to {ends['until']}" if ends.get("until") else f"since {since}, which is the first there are figures for"
         _ends_of(out, main, first["kind"], ends, f"of all {many} whole periods {among}")
     if ends := given.get("the_other_periods_this_year"):
-        _ends_of(out, main, first["kind"], ends, "of the other periods this year")
+        _ends_of(out, main, first["kind"], ends, f"of the other periods in {ends['year']}")
     if row := given.get("the_same_way_in_a_row"):
         out.add(f"{main}, number of periods in a row it {row['way']}, up to the last one", row["number_of_periods"], kind="count",
                 period=_from_to(row["from"], row["to"], locale))
