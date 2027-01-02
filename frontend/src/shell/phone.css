@@ -31,7 +31,7 @@
 .havn-own-ship { height: 100%; overflow: auto; padding: 20px; }
 
 /* Clear of the phone's clock and of the line along its bottom edge. */
-.havn-frame { --phone-under: env(safe-area-inset-bottom); padding: env(safe-area-inset-top) 0 var(--phone-under); }
+.havn-frame { --phone-under: var(--havn-under, 0px); padding: env(safe-area-inset-top) 0 var(--phone-under); }
 .havn-shell { height: 100% !important; }
 
 @media (max-width: 900px) {
@@ -98,7 +98,7 @@
     display: flex; flex-direction: column; justify-content: flex-end;
   }
   .havn-more {
-    max-height: 90vh; overflow: auto; padding: 0 8px calc(12px + env(safe-area-inset-bottom)); background: var(--havn-bg-secondary);
+    max-height: 90vh; overflow: auto; padding: 0 8px calc(12px + var(--havn-under, 0px)); background: var(--havn-bg-secondary);
     border-top: 1px solid var(--havn-border); color: var(--havn-text); font-family: var(--havn-font);
   }
   .havn-more-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 4px 4px 12px; flex-shrink: 0; }
@@ -198,7 +198,7 @@
   }
   .havn-query-tables > :last-child { flex: 1; min-height: 0; width: auto !important; }
   .havn-query-history { margin-left: 0 !important; position: static !important; }
-  .havn-query-history-list { position: fixed !important; inset: auto 8px calc(66px + env(safe-area-inset-bottom)) 8px !important; width: auto !important; max-height: 60vh !important; }
+  .havn-query-history-list { position: fixed !important; inset: auto 8px calc(66px + var(--havn-under, 0px)) 8px !important; width: auto !important; max-height: 60vh !important; }
 
   /* Tables */
   .havn-table-page { padding: 12px !important; }
@@ -240,7 +240,7 @@
   /* A link among buttons is as tall as they are. */
   .havn-tool-link { min-height: 40px; }
 
-  .havn-widget-editor { width: 100vw !important; height: 100vh !important; height: 100dvh !important; max-height: none !important; border: none !important; border-radius: 0 !important; padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom) !important; }
+  .havn-widget-editor { width: 100vw !important; height: 100vh !important; height: 100dvh !important; max-height: none !important; border: none !important; border-radius: 0 !important; padding-block: env(safe-area-inset-top) var(--havn-under, 0px) !important; }
   .havn-widget-body { flex-direction: column; }
   .havn-widget-config { width: auto !important; flex: 1 1 50%; min-height: 0; border-right: none !important; overflow: auto; }
   /* Everything above the buttons scrolls as one, so there is room for the preview. */
@@ -252,7 +252,7 @@
   .havn-widget-seen-head:not(:has(button)) { display: none !important; }
   /* Menus that hang from a button would start or end outside the screen. */
   .havn-menu {
-    position: fixed !important; inset: auto 8px calc(66px + env(safe-area-inset-bottom)) 8px !important; max-height: 60vh !important;
+    position: fixed !important; inset: auto 8px calc(66px + var(--havn-under, 0px)) 8px !important; max-height: 60vh !important;
     overflow: auto !important; z-index: 200 !important;
   }
 

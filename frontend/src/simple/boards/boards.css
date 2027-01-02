@@ -2,7 +2,7 @@
  * The simple view as boards: the dashboards stand side by side under their names, each of them fields from edge to
  * edge. Everything here is under .hb, so the look from before is untouched.
  */
-.hb { --hb-top: 52px; --hb-foot: calc(65px + env(safe-area-inset-bottom)); --hb-side: max(20px, env(safe-area-inset-left)); --hb-edge: var(--havn-border); }
+.hb { --hb-top: 52px; --hb-foot: calc(65px + var(--havn-under, 0px)); --hb-side: max(20px, env(safe-area-inset-left)); --hb-edge: var(--havn-border); }
 /* What the fields are mixed from: the accent of the view, or of the dashboard they are on. */
 .hb, .hb .sv-board, .hb-grown-box { --hb-of: var(--havn-accent); }
 @media (min-width: 800px) { .hb { --hb-top: 68px; --hb-foot: 0px; --hb-side: 32px; } }
@@ -31,7 +31,7 @@
 .hb .hb-period select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 1rem; }
 .hb-period:focus-within { outline: 2px solid var(--sv-line); outline-offset: -6px; border-radius: 8px; }
 .hb-top-do { display: none; }
-.hb-foot { position: fixed; inset: auto 0 0; z-index: 10; display: flex; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--hb-edge); background: var(--havn-bg); }
+.hb-foot { position: fixed; inset: auto 0 calc(-1 * var(--havn-drop, 0px)); z-index: 10; display: flex; gap: 8px; padding: 8px 12px calc(8px + var(--havn-under, 0px)); border-top: 1px solid var(--hb-edge); background: var(--havn-bg); }
 .hb-ask, .hb-menu { height: 48px; padding: 0 18px; border: 0; border-radius: 8px; background: none; color: var(--havn-text); font: 500 1rem/1.3 var(--havn-font); cursor: pointer; transition: transform 120ms, border-color 120ms; }
 .hb-ask { flex: 1; border: 1px solid var(--havn-border-light); background: var(--sv-surface); color: var(--sv-soft); font-weight: 400; text-align: left; }
 .hb-menu:only-child { flex: 1; }
@@ -44,8 +44,8 @@
 /* The page has the question itself. */
 .hb:has(.hb-panel[data-on] .sv-ask) > .hb-foot .hb-ask { display: none; }
 .hb:has(.hb-panel[data-on] .sv-ask) > .hb-foot .hb-menu { flex: 1; }
-.hb:has(.hb-boards:not([data-still])) > .sv-bar { bottom: var(--hb-foot); }
-.hb .sv-page:not(.hb-page) { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
+.hb:has(.hb-boards:not([data-still])) > .sv-bar { bottom: calc(var(--hb-foot) - var(--havn-drop, 0px)); }
+.hb .sv-page:not(.hb-page) { padding-bottom: calc(140px + var(--havn-under, 0px)); }
 
 @media (min-width: 800px) {
   .hb .hb-havn { display: block; align-self: center; margin: 0; padding: 4px 12px 4px var(--hb-side); font-size: 1.25rem; font-weight: 600; }
@@ -241,7 +241,7 @@ button.hb-name:is(:hover, :active) { opacity: 0.85; filter: none; }
 .hb-grown .hb-grown-in { background: none !important; color: var(--hb-t, var(--havn-text)); }
 .hb-ground { position: absolute; inset: 0; background: var(--hb-f, var(--sv-surface)); transform-origin: 0 0; will-change: transform; }
 .hb-roll { position: absolute; inset: 0; overflow: hidden auto; overscroll-behavior: contain; }
-.hb-width { position: relative; max-width: 1080px; margin: 0 auto; padding: calc(16px + env(safe-area-inset-top)) var(--hb-side) calc(40px + env(safe-area-inset-bottom)); }
+.hb-width { position: relative; max-width: 1080px; margin: 0 auto; padding: calc(16px + env(safe-area-inset-top)) var(--hb-side) calc(40px + var(--havn-under, 0px)); }
 .hb .hb-width > h2 { padding-right: 72px; font-size: 1.0625rem; line-height: 1.3; font-weight: 500; }
 .hb .hb-close { position: absolute; z-index: 2; top: calc(4px + env(safe-area-inset-top)); right: calc(var(--hb-side) - 12px); min-height: 48px; padding: 0 12px; border: 0; background: none; color: inherit; font: 500 1rem/1.3 var(--havn-font); cursor: pointer; }
 .hb .hb-close:hover { text-decoration: underline; text-underline-offset: 4px; }
@@ -268,7 +268,7 @@ button.hb-name:is(:hover, :active) { opacity: 0.85; filter: none; }
 .hb-quiet :is(.hb-close, .hb-sheet nav a):focus-visible { outline: 0; }
 .hb-over { position: fixed; inset: 0; z-index: 30; display: flex; align-items: flex-end; background: rgb(5 20 17 / 0.45); animation: hb-dim 160ms ease-out; }
 .hb-sheet-trap { width: 100%; max-height: 88%; display: flex; outline: 0; animation: hb-up 240ms cubic-bezier(0.2, 0.85, 0.25, 1); }
-.hb-sheet { position: relative; flex: 1; min-width: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 20px var(--hb-side) calc(20px + env(safe-area-inset-bottom)); border-radius: 14px 14px 0 0; background: light-dark(var(--havn-bg-tertiary), var(--havn-bg-secondary)); }
+.hb-sheet { position: relative; flex: 1; min-width: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 20px var(--hb-side) calc(20px + var(--havn-under, 0px)); border-radius: 14px 14px 0 0; background: light-dark(var(--havn-bg-tertiary), var(--havn-bg-secondary)); }
 .hb-over[data-leaving] { opacity: 0; transition: opacity 180ms ease-in; }
 .hb-over[data-leaving] .hb-sheet-trap { transform: translateY(40px); transition: transform 180ms ease-in; }
 @keyframes hb-dim { from { background-color: transparent; } }

@@ -3,3 +3,5 @@
   color: var(--havn-text-dim); font: 10px/1.2 var(--havn-font-mono, monospace); padding: 0 3px; border-radius: 3px; background: var(--havn-bg); pointer-events: none; user-select: none;
 }
 @media print { .hv-build { display: none; } }
+/* barInPlace.ts has moved the lower edge. */
+.hv-build[data-moved]::before { content: counter(moved) " "; counter-reset: moved var(--havn-moved, 0); }
