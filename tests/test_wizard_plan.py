@@ -198,6 +198,8 @@ def test_a_budget_is_never_the_same_money_as_sales(two_sources, name):
     (lambda p: p["links"][0].update(left_column="kunde"), "landing.nettbutikk_ordre has no column kunde"),
     (lambda p: p["links"][0].update(left_amount="(SELECT 1)"), "left_amount "),
     (lambda p: p["links"][0].update(left_amount="belop_eks_mva), max(ordrenr"), "left_amount "),
+    (lambda p: p["links"][0].update(left_where="(SELECT 1) = 1"), "left_where "),
+    (lambda p: p["links"][0].update(left_where=f"{p['links'][0]['left_column']} IS NOT NULL"), "never which have a"),
     (lambda p: p["links"][0].update(normalise=["month", "trim"]), "normalise may hold"),
     (lambda p: p.update(links=p["links"] * 9), "at most 8 are allowed"),
 ])
@@ -415,13 +417,13 @@ def _mutations():
         ("no_controls", no_controls, "plan_controls", "needs at least one control"),
         ("control_join", control("SELECT SUM(i.amount_ex_vat) AS value FROM bronze.acc_invoice i "
                                  "JOIN bronze.acc_customer c ON c.customer_id = i.customer_id"),
-         "plan_controls", "must read exactly one table with no join"),
+         "plan_controls", "must add up the rows of exactly one table with no join"),
         ("control_two_tables", control("SELECT SUM(amount_ex_vat) AS value FROM bronze.acc_invoice "
                                        "WHERE amount_ex_vat > (SELECT COUNT(*) FROM bronze.acc_customer)"),
-         "plan_controls", "must read exactly one table with no join"),
+         "plan_controls", "must add up the rows of exactly one table with no join"),
         ("control_counts_in_another", control("SELECT SUM(amount_ex_vat * (SELECT COUNT(c.customer_id) FROM bronze.acc_customer c "
                                               "WHERE c.customer_id = i.customer_id)) AS value FROM bronze.acc_invoice i"),
-         "plan_controls", "must read exactly one table with no join"),
+         "plan_controls", "must add up the rows of exactly one table with no join"),
         ("control_silver", control("SELECT SUM(amount_ex_vat) AS value FROM silver.wz_invoices"),
          "plan_controls", "must read a bronze or landing table"),
         ("control_missing", control("SELECT SUM(amount) AS value FROM landing.nothing"),
@@ -452,6 +454,26 @@ def test_a_control_may_look_a_rate_up_in_another_table(ctx):
                   "SELECT c.customer_id FROM bronze.acc_customer AS c"):
         plan["controls"][0]["sql"] = f"SELECT SUM(i.amount_ex_vat * ({hides})) AS value FROM bronze.acc_invoice AS i"
         assert "exactly one table" in run(plan, ctx)[0]["summary"]
+
+
+def test_a_control_of_order_lines_looks_up_the_order_and_what_the_currency_was_worth_that_day(ctx):
+    """The date, the currency and the sign of a line are on its order, and the rate is the last one up to that day."""
+    def of_order(what: str) -> str:
+        return f"(SELECT {what} FROM bronze.acc_invoice AS o WHERE o.invoice_id = l.invoice_id)"
+
+    rate = ("(SELECT r.customer_id FROM bronze.acc_customer AS r WHERE r.customer_name = {name} "
+            "AND r.customer_id <= {day}{order} LIMIT 1)")
+    names = {"name": of_order("o.customer_id"), "day": of_order("o.invoice_date")}
+    names["order"] = " ORDER BY r.customer_id DESC"
+    sign = of_order("CASE WHEN o.amount_ex_vat < 0 THEN -1 ELSE 1 END")
+    sql = (f"SELECT SUM({sign} * l.amount_ex_vat * {{rate}}) AS value "
+           f"FROM bronze.acc_ledger_entry AS l WHERE {of_order('o.customer_id')} = 7")
+    plan = built_plan()
+    plan["controls"][0]["sql"] = sql.format(rate=rate.format(**names))
+    ctx.source_tables.add("bronze.acc_ledger_entry")
+    assert not [f for f in run(plan, ctx) if "exactly one table" in f["summary"]]
+    plan["controls"][0]["sql"] = sql.format(rate=rate.format(**{**names, "order": ""}))
+    assert [f for f in run(plan, ctx) if "exactly one table" in f["summary"]], "any of them is not the newest"
 
 
 def test_a_control_of_two_sources_is_left_out_while_another_checks_the_number(ctx):

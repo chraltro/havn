@@ -443,7 +443,8 @@ The plan is one JSON object:
  "drill": {"sql", "params", "measure_column", "aggregate", "denominator_column" and "scale" (for ratio),
            "also": [{"metric", "measure_column", "aggregate", "denominator_column", "scale", "sql"}]},
  "controls": [{"id", "label", "sql", "strict", "of", "metric"}],
- "links": [{"left", "left_column", "left_amount", "right", "right_column", "right_amount", "normalise", "rows", "finds"}]}
+ "links": [{"left", "left_column", "left_amount", "left_where", "right", "right_column", "right_amount", "normalise", "rows",
+            "finds"}]}
 
 Rules the plan must follow:
 1. At most <MAX_FILES> files, each at most <MAX_FILE_CHARS> characters.
@@ -489,10 +490,13 @@ Rules the plan must follow:
     has as its time_dimension: CAST(order_date + INTERVAL 1 YEAR AS DATE) AS order_month, not past the newest period
     there is.
 11. One to <MAX_CONTROLS> controls. Each control is one read-only SELECT returning one row with one numeric column named
-    value, read from exactly one bronze or landing table with no join (subqueries on that table are fine, and
-    so is picking its rows by another such table with column IN (SELECT ...)). When the amount is not in the table, as
-    hours without what an hour costs, the price or the rate is looked up for each row in one other such table:
-    SUM(t.hours * (SELECT e.rate FROM bronze.employees AS e WHERE e.id = t.employee_id)). Only when
+    value, adding up the rows of exactly one bronze or landing table with no join (subqueries on that table are fine,
+    and so is picking its rows by another such table with column IN (SELECT ...)). What is not in the table is looked
+    up for each row in others, one value by its key, as what an hour costs in SUM(t.hours * (SELECT e.rate FROM
+    bronze.employees AS e WHERE e.id = t.employee_id)). The date, the currency and whether it is a credit note are
+    looked up so for a line from its order, and a price or an exchange rate that changes is the newest up to that day:
+    (SELECT r.rate FROM bronze.rates AS r WHERE r.currency = (SELECT o.currency FROM bronze.orders AS o WHERE o.id =
+    l.order_id) AND r.day <= (SELECT o.order_date ...) ORDER BY r.day DESC LIMIT 1). Only when
     no bronze or landing table holds the amounts, read an existing silver or gold table your models build on; never a
     model of this plan. It must compute a grand total (no dimensions, no grain) independently of your models, over the
     same dates as they hold. strict is true when it must match to the cent, as a sum over the same rows as the model's does;
@@ -510,14 +514,16 @@ Rules the plan must follow:
     A number of a stated date is controlled with one of the same date. An outstanding or unpaid column holds what is left
     today, so it is no control of what was owed on an earlier day: take the balance of the account in the ledger on that day.
     Nor are invoices by their due date a control of what was overdue then: they hold those that were paid by then too.
-12. links, at most <MAX_LINKS>, says how rows of two different sources find each other; required for every model that joins
-    two sources, left out otherwise. left is the bronze or landing table whose rows all ought to find a partner,
-    right the table they look in, with the column on each side as it is there. normalise is what your join does
-    to both keys: "trim", "lower", or one of "day", "week", "month", "quarter", "year" for dates. left_amount and
-    right_amount are SQL expressions for a row's amount, or null. rows and finds complete the sentence
-    "1 040 of 1 055 <rows> found <finds>", such as "orders" and "a customer in the books". Clean the keys (trim,
-    lower) in your join when names are typed by hand, the same way in every model. Keep rows that find no partner when
-    the number needs them, and never mend a key on a guess, such as a letter O into a 0: the link tells of it.
+12. links, at most <MAX_LINKS>, says how rows of two different sources find each other; required for every model that
+    joins two sources, left out otherwise. left is the bronze or landing table whose rows all ought to find a partner,
+    and left_where a condition on its columns when the number is made of some of them only, as account BETWEEN 3000
+    AND 3999 in a ledger, else null. right is the table they look in, with the column on each side as it is there.
+    normalise is what your join does to both keys: "trim", "lower", "number" when one side has the number inside a
+    text, as "Invoice 50001", or one of "day", "week", "month", "quarter", "year" for dates. left_amount and
+    right_amount are SQL expressions for a row's amount, or null. rows and finds complete the sentence "1 040 of 1 055
+    <rows> found <finds>", such as "orders" and "a customer in the books". Clean the keys (trim, lower) in your join
+    when names are typed by hand, the same way in every model. Keep rows that find no partner when the number needs
+    them, and never mend a key on a guess, such as a letter O into a 0: the link tells of it.
 13. A list of groups, such as age groups or size groups, is written in one silver model, with a number, a name and the
     bounds of each group. The models that sort rows into groups or show the empty ones join to it on the bounds or the
     number. Never type a group's name in two models, and never join on such a name.
@@ -752,6 +758,7 @@ PLAN_SCHEMA = {
                     **{f"{side}{part}": {"type": kind, "maxLength": size} for side in ("left", "right")
                        for part, kind, size in (("", "string", 130), ("_column", "string", 64),
                                                 ("_amount", ["string", "null"], 200))},
+                    "left_where": {"type": ["string", "null"], "maxLength": 200},
                     "normalise": {"type": ["array", "null"], "maxItems": 2,
                                   "items": {"type": "string", "enum": [*LINK_TEXT, *LINK_PERIODS]}},
                     "rows": {"type": "string", "maxLength": 60},
@@ -841,8 +848,9 @@ it. {_LOOK}"""
 _PERIOD_FIELD = """\
 "period" is the stretch of time the whole dashboard opens with, the one the text names or is about: "so far this year" and
 "per quarter with last year beside it" are "this_year". It is "last12" (the last twelve months), "this_year", "last_year", "all",
-"today", "yesterday", "this_week", "last_week", "last7" (the last seven days), "this_month", "last_month", one year as "2025", one quarter as "2026-Q3", one month as "2026-11", or two
-dates, both included, as "2026-01-15_2026-03-31"; null when the text says nothing of time.
+"today", "yesterday", "this_week", "last_week", "last7" (the last seven days), "this_month", "last_month",
+"book_year" (the financial year, only when the text says so), "last_book_year", one year as "2025", one quarter as
+"2026-Q3", one month as "2026-11", or two dates, both included, as "2026-01-15_2026-03-31"; null when the text says nothing of time.
 Where a word follows the calendar, such as "yesterday" or "last month", give the name above and never its dates: the
 dashboard is opened tomorrow too. "today" in the message is today's date.
 A year, in "period", in a question, in a title or in "from" and "to", is only ever one the text itself names: a dashboard is

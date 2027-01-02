@@ -187,6 +187,11 @@ def test_the_builder_is_asked_to_take_out_a_year_and_a_plan_is_not_lost_over_it(
     ("Omsetning hittil i \u00e5r", "this_year"),
     ("Salg i g\u00e5r", "2026-12-27_2026-12-27"),
     ("Omsetning per m\u00e5ned", None),
+    # Against last year, and not of it: the time is the page's.
+    ("Salg per måned mot i fjor", None),
+    ("Salg per avdeling sammenlignet med samme måned i fjor", None),
+    ("Revenue per month compared with the same period last year", None),
+    ("Salg per måned i fjor", "last_year"),
     ("Omsetning siden mars 2026", None),
     ("Utvikling 2024 til 2026", None),
     ("De 20 st\u00f8rste kundene", None),

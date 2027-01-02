@@ -462,14 +462,20 @@ def _person_compound(token: str) -> bool:
     return False
 
 
+def _of_things(table: str) -> bool:
+    """Whether the rows of a table are things: ``navn`` in ``vare`` is what ``varenavn`` is anywhere."""
+    last = (_tokens(table) or [""])[-1]
+    return any(last in (t, f"{t}r", f"{t}er", f"{t}e", f"{t}s", f"{t[:-1]}ies") for t in _THING_NAMES)
+
+
 def _name_person(column: str, table: str) -> bool:
     """A column that names a person.
 
     Any column with a name token (``name``, ``navn``, ``fornavn``, ...) counts,
     with one exemption: its last token is ``name`` or ``navn``, no token is a
-    person qualifier, and the table name contains a business word and no
-    person-table word. That keeps ``product.name`` and ``ledger_account.name``
-    visible and hides ``customer.name`` and ``account_users.name``.
+    person qualifier, and the table name contains a business word or is the word
+    for a thing, and has no person-table word. That keeps ``product.name``, ``vare.navn`` and
+    ``ledger_account.name`` visible and hides ``customer.name`` and ``account_users.name``.
     """
     tokens = _tokens(column)
     if any(_person_compound(t) for t in tokens):
@@ -479,7 +485,7 @@ def _name_person(column: str, table: str) -> bool:
     plain_name = tokens[-1] in ("name", "navn")
     qualified = any(t in _PERSON_QUALIFIERS for t in tokens)
     table_l = table.lower()
-    business_table = (any(w in table_l for w in _BUSINESS_TABLE_WORDS)
+    business_table = ((any(w in table_l for w in _BUSINESS_TABLE_WORDS) or _of_things(table))
                       and not any(w in table_l for w in _PERSON_TABLE_WORDS))
     if plain_name and not qualified and business_table:
         return False

@@ -23,6 +23,8 @@ WITH_THIS_MONTH = "last12_now"
 #: Named by where today is, so that a page set to one of them shows another day tomorrow.
 DAYS = ("today", "yesterday", "this_week", "last_week", "last7")
 ROLLING = (*DAYS, "this_month", "last_month")
+#: The company's financial year, which begins in the month it says (:mod:`havn.engine.wizard.house`).
+BOOK_YEARS = ("book_year", "last_book_year")
 
 _YEAR_RE = re.compile(r"^(\d{4})$")
 _QUARTER_RE = re.compile(r"^(\d{4})-Q([1-4])$")
@@ -70,7 +72,7 @@ def named_dates(text: Any) -> tuple[str, Range] | None:
 
 
 def valid_period(text: Any) -> bool:
-    return text in PERIODS or text in ROLLING or text == WITH_THIS_MONTH or named_dates(text) is not None
+    return text in (*PERIODS, *ROLLING, *BOOK_YEARS, WITH_THIS_MONTH) or named_dates(text) is not None
 
 
 @dataclass(frozen=True)
@@ -86,6 +88,8 @@ class Window:
     def kind(self) -> str:
         if self.id == WITH_THIS_MONTH:
             return "last12"
+        if self.id in BOOK_YEARS:
+            return "custom"
         if self.id in ROLLING:
             return "custom" if self.id in DAYS else "month"
         if self.id in PERIODS or self.id == "custom":
@@ -109,7 +113,18 @@ def _days(period_id: str, today: _dt.date, week_starts: int) -> Window:
     return Window(period_id, r, now, Range(now.start - week, now.end - week))
 
 
-def resolve(period_id: str, today: _dt.date, last: _dt.date | None, week_starts: int = 0) -> Window:
+def book_year(day: _dt.date, year_starts: int) -> int:
+    """The year the financial year ``day`` is in began."""
+    return day.year - (day.month < year_starts)
+
+
+def book_year_name(year: int, year_starts: int) -> str:
+    """"2026/27", or "2026" where it is the calendar year."""
+    return str(year) if year_starts == 1 else f"{year}/{(year + 1) % 100:02d}"
+
+
+def resolve(period_id: str, today: _dt.date, last: _dt.date | None, week_starts: int = 0,
+            year_starts: int = 1) -> Window:
     """The dates of ``period_id``. ``last`` is the newest day with data on the dashboard.
 
     The last twelve months are whole ones, and end where the data ends: a load
@@ -130,6 +145,9 @@ def resolve(period_id: str, today: _dt.date, last: _dt.date | None, week_starts:
         return Window(period_id, Range(whole.range.start, add_months(running, 1)), whole.now, whole.then)
     if period_id in ("this_year", "last_year"):
         return year_window(running.year - (period_id == "last_year"), today, last)
+    if period_id in BOOK_YEARS:
+        start = _dt.date(book_year(today, year_starts) - (period_id == "last_book_year"), year_starts, 1)
+        return _so_far(period_id, Range(start, add_months(start, 12)), 12, whole_to)
     if period_id in ROLLING:
         month = add_months(running, -(period_id == "last_month"))
         return _so_far(period_id, Range(month, add_months(month, 1)), 1, whole_to)

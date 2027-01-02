@@ -67,6 +67,11 @@ _WHOLE = [re.compile(p, re.IGNORECASE) for p in (
 _OPEN = re.compile(r"\b(fra|siden|etter|før|mot|enn|til|from|since|after|before|against|than|versus|vs\.?|to|until)( og med)?\s*$", re.IGNORECASE)
 
 
+#: "Sales per month against last year" and "than in the same month last year" are of this one, or of the page's time.
+_COMPARED = re.compile(_OPEN.pattern + r"|\b(med|with|to|samme|tilsvarende|same|corresponding)( (dag|uke|måned|kvartal|periode|tid|day|week|month|"
+                       r"quarter|period|time))?( (in|of))?\s*$", re.IGNORECASE)
+
+
 def the_time(*texts: Any) -> tuple[str, date, date] | None:
     """``(kind, first day, day after the last)`` of the one time somebody's words name in full, else None.
 
@@ -102,6 +107,8 @@ _MONTHS = re.compile(rf"(?<!\w)(?P<first>{MONTH})\.?\s?(?:til og med|til|og med|
 _BETWEEN = re.compile(r"\b(fra|siden|mellom|from|since|between)\b|\b(?:19|20)\d{2}\s*(?:(?:til og med|til|to|through)\s*(?=\w)|[-–]\s*(?=(?:19|20)\d{2}))", re.IGNORECASE)
 #: Times that move with the calendar. This year against the last is about this year, so the newer of two stands first.
 _MOVING = [(re.compile(p, re.IGNORECASE), kind) for p, kind in (
+    (r"\bforrige regnskapsår|\b(last|previous) (financial|fiscal) year\b", "last_book_year"),
+    (r"\b(dette |i )?regnskapsåret\b(?!\s*\d)|\b(this|the|current) (financial|fiscal) year\b(?!\s*\d)", "book_year"),
     (r"\bsiste (12|tolv) (måneder|måned)|\b(last|past) (12|twelve) months|\bsiste år(et)?\b|\b(the last|the past|past) year\b", "last12"),
     (r"\bi år\b|\bdette året\b|\bthis year\b|\byear to date\b", "this_year"),
     (r"\bi fjor\b|\bforrige år\b|\blast year\b|\bprevious year\b", "last_year"),
@@ -133,7 +140,7 @@ def window_of(title: str, today: date, last: date | None) -> str | None:
         return {"day": f"{first}_{first}", "month": f"{first:%Y-%m}", "quarter": f"{first.year}-Q{(first.month + 2) // 3}",
                 "year": str(first.year)}[kind]
     for pattern, kind in _MOVING:
-        if not pattern.search(title):
+        if all(_COMPARED.search(title[: m.start()]) for m in pattern.finditer(title)):
             continue
         at = last or today
         return {"day": f"{at}_{at}", "month": f"{today:%Y-%m}", "month_before": f"{add_months(today, -1):%Y-%m}"}.get(kind, kind)

@@ -32,7 +32,7 @@ from havn.engine.dashboards.naming import metric_label
 from havn.engine.dashboards.pictures import picture
 from havn.engine.dashboards.public import published_run_as_rank, role_rank
 from havn.engine.dashboards.reader import Reader
-from havn.engine.dashboards.windows import ROLLING, resolve, valid_period, workspace_today
+from havn.engine.dashboards.windows import BOOK_YEARS, ROLLING, resolve, valid_period, workspace_today
 from havn.engine.semantic import load_metrics
 from havn.engine.wizard import jobs, prompts
 from havn.engine.wizard.copy import pick
@@ -362,7 +362,7 @@ def _dated(ctx: Ctx, raw: dict) -> None:
     One that follows the calendar gives no dates: a tile made for them would show the same days tomorrow."""
 
     period = raw.get("period")
-    if not valid_period(period) or period in ("all", "last12", *ROLLING):
+    if not valid_period(period) or period in ("all", "last12", *ROLLING, *BOOK_YEARS):
         return
     r = resolve(period, workspace_today(ctx.rt.config()), None).range
     for tile in raw.get("tiles") or []:

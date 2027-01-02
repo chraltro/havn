@@ -156,12 +156,16 @@ def test_every_number_with_rows_behind_it_opens_its_own():
     ("SELECT customer, invoice_date, paid_date, amount FROM t", {}, None),
     ("SELECT customer, invoice_date, due_date, amount FROM t", {}, None),
     ("SELECT customer, invoice_date, amount FROM t LIMIT 1", {}, None),
+    # What an account of the balance sheet adds up to is what is there now. What came in on it is of some days.
+    ("SELECT customer, invoice_date, amount FROM t WHERE account_number = 1500", {}, None),
+    ("SELECT customer, invoice_date, amount FROM t WHERE account_number = 1500 AND amount > 1", {}, ([date(2026, 1, 5), date(2026, 3, 2)], None)),
 ])
 def test_a_number_without_a_date_is_of_the_days_of_the_rows_behind_it(sql, more, days):
     conn = duckdb.connect()
     conn.execute("CREATE TABLE t AS SELECT * FROM (VALUES ('A', DATE '2025-01-01', DATE '2025-02-01', DATE '2025-02-01', 1), "
                  "('A', DATE '2026-01-05', DATE '2026-02-01', DATE '2026-02-01', 5), ('B', DATE '2026-03-01', NULL, DATE '2026-04-01', 7)) "
                  "x(customer, invoice_date, paid_date, due_date, amount)")
+    conn.execute("ALTER TABLE t ADD COLUMN account_number INTEGER DEFAULT 1500")
     answer = {"slug": "x", "drill": {"sql": sql, "aggregate": "sum"}, **more}
     assert answers._held_behind(conn, answer, {"username": "local", "role": "admin"}) == days
 

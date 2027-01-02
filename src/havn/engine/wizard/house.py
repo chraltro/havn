@@ -26,6 +26,8 @@ DEFAULTS: dict[str, Any] = {
     "commit_answers": True,
     #: The day a week begins on: 0 is Monday, 6 is Sunday.
     "week_starts": 0,
+    #: The month the financial year begins in: 1 is January, 7 is July.
+    "year_starts": 1,
     #: Which invoice a payment is counted against, see :mod:`.past_balances`.
     "payments": "invoice",
     #: Who changed it last, when, and what it was before.
@@ -59,6 +61,8 @@ def _checked(key: str, value: Any) -> Any:
     if key in ("plan_first", "first_number", "commit_answers") and isinstance(value, bool):
         return value
     if key == "week_starts" and type(value) is int and 0 <= value <= 6:
+        return value
+    if key == "year_starts" and type(value) is int and 1 <= value <= 12:
         return value
     if key == "payments" and value in ("invoice", "oldest"):
         return value

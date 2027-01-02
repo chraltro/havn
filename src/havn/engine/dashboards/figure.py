@@ -13,7 +13,17 @@ from typing import Any
 from havn.engine.dashboards import chart_rows, naming, numbered, pictures
 from havn.engine.dashboards.forms import SPLITS, adds_up, cut, default_form, drawn_metrics, ends, metrics_of, names_of
 from havn.engine.dashboards.reader import TILE_ROWS, Reader, Unreadable, day_after, filled_in, those_inside
-from havn.engine.dashboards.windows import DAYS, Range, Window, applies, on_buckets, shown_in, widened, year_window
+from havn.engine.dashboards.windows import (
+    BOOK_YEARS,
+    DAYS,
+    Range,
+    Window,
+    applies,
+    on_buckets,
+    shown_in,
+    widened,
+    year_window,
+)
 from havn.engine.wizard.numbers import (
     against_budget,
     coverage,
@@ -185,10 +195,12 @@ def _own_dates(reader: Reader, period: Window, grain: str) -> dict:
 
     r = whole(period.range)
     points = reader.series(grain, r)
+    # A financial year that is half over is said to be of the months there is something in, as a calendar year is.
+    said = Range() if period.id in BOOK_YEARS and points else r
     out: dict[str, Any] = {
         "in_period": True, "range": r, "value": reader.total(r) if points else None, "grain": grain, "mark": None,
-        "points": points, "whole_only": unit if r != period.range else None, "from": r.start or (points[0][0] if points else None),
-        "to": r.end or (day_after(points[-1][0], grain) if points else None)}
+        "points": points, "whole_only": unit if r != period.range else None, "from": said.start or (points[0][0] if points else None),
+        "to": said.end or (day_after(points[-1][0], grain) if points else None)}
     if period.now and period.then and points:
         # A week that is not over is held against as many days of the one before. Days cut from months say nothing.
         now, then = whole(period.now), whole(period.then)
@@ -211,7 +223,7 @@ def _added_up(reader: Reader, period: Window) -> dict:
     everything = reader.series(step)
     held = those_inside(everything, r)
     first, last = (held[0][0], day_after(held[-1][0], step)) if held else (r.start, r.end)
-    if period.kind == "custom":
+    if period.kind == "custom" and not (held and period.id in BOOK_YEARS):
         first, last = r.start or first, r.end or last
     out: dict[str, Any] = {"in_period": True, "whole_only": unit if period.kind == "custom" and r != period.range else None, "range": r, "value": reader.total(r) if held else None, "from": first, "to": last}
     now, then = period.now, period.then

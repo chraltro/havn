@@ -46,6 +46,23 @@ def _dates(conn, table) -> list[str]:
     return [name for name, kind in columns_of(conn, table.db, table.name) if kind.upper().startswith(("DATE", "TIMESTAMP"))]
 
 
+def _looked_up_dates(conn, tree: exp.Select, name: str) -> list[exp.Expression]:
+    """The dates in what ``tree`` looks up for each of its rows: an order line has none, and its order has."""
+    from havn.engine.wizard.plans.plan_check import of_one_row
+
+    found: dict[str, exp.Expression] = {}
+    for sub in tree.find_all(exp.Subquery):
+        other = of_one_row(sub.this)
+        where = sub.this.args.get("where") if other is not None and not sub.this.args.get("limit") else None
+        keyed = where is not None and where.find(exp.Query) is None and any(
+            c.table == name for c in where.find_all(exp.Column))
+        for column in _dates(conn, other) if keyed and other.db else []:
+            one = sub.copy()
+            one.this.set("expressions", [exp.column(column, other.alias_or_name, quoted=True)])
+            found.setdefault(one.sql(dialect="duckdb"), one)
+    return list(found.values())
+
+
 def _divided(conn, sql: str, grain: str) -> list[str]:
     """``sql``, one number from one table, as one number per ``grain``: a query for each date its rows can have."""
     tree = sqlglot.parse_one(sql, read="duckdb")
@@ -69,6 +86,7 @@ def _divided(conn, sql: str, grain: str) -> list[str]:
             other = exp.table_(of.this.name, db=of.this.db, quoted=True, alias="dated")
             same = exp.EQ(this=exp.column(inner.expressions[0].name, "dated", quoted=True), expression=exp.column(part.this.name, name, quoted=True))
             found += [exp.select(exp.func("MIN", exp.column(c, "dated", quoted=True))).from_(other).where(same).subquery() for c in _dates(conn, of.this)]
+    found = found or _looked_up_dates(conn, tree, name)
     out = []
     for dated in found[:4]:
         one = tree.copy()

@@ -191,6 +191,8 @@ def test_name_person_detector(conn):
     "account_users", "organization_members",
     # A customer, a supplier or a company can be a person or carry an owner's name.
     "customer", "kunde", "supplier", "leverandor", "vendor", "company", "firma",
+    # Whose the thing is stands last, or a word that only begins as one.
+    "avdeling_ansatte", "vare_leverandor", "bygutter",
 ])
 def test_names_on_people_tables_are_hidden(conn, table):
     """The business-table exemption never covers a table that can hold people,
@@ -201,7 +203,8 @@ def test_names_on_people_tables_are_hidden(conn, table):
     assert r["city"] is None
 
 
-@pytest.mark.parametrize("table", ["product", "ledger_account", "konto", "organization", "organisation"])
+@pytest.mark.parametrize("table", ["product", "ledger_account", "konto", "organization", "organisation",
+                                   "vare", "varer", "avdelinger", "ordresystem_vare", "project_categories"])
 def test_bare_name_on_business_tables_is_shown(conn, table):
     conn.execute(f"CREATE TABLE landing.{table} (name VARCHAR, contact_name VARCHAR, first_name VARCHAR)")
     r = _reasons(conn, "landing", table)

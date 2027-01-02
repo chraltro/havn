@@ -113,8 +113,8 @@ class AnswerTile:
             # What stands on a day is everything up to it, and not the rows of that day.
             named = "all"
         # "Per month this year" is of this year wherever it stands, until somebody picks another time here.
-        self.steps = None if named or self.dates or run.picked_period else shown_period.of_steps(answer, run.today,
-                                                                                                 newest)
+        self.steps = None if named or self.dates or run.picked_period else shown_period.of_steps(
+            answer, run.today, newest, run.year_starts)
         self.named = named or self.steps
         elsewhere = run.picked_period or self.named or self.dates
         # An answer without a step of time is of the time it was asked about until somebody picks another here. One that

@@ -1006,6 +1006,21 @@ describe("settings", () => {
     expect(calls.find((c) => c.at.startsWith("PUT"))!.body).toEqual({ week_starts: 5 });
   });
 
+  it("lets the financial year begin in another month than January", async () => {
+    let starts = 1;
+    const { calls, user } = await visit("/simple/rules", (url, init) => {
+      if (url.startsWith("PUT /simple/settings/house")) starts = JSON.parse(String(init?.body)).year_starts;
+      return url.startsWith("PUT") ? { body: { year_starts: starts } } : rules({ house: { ...RULES.house, year_starts: starts } })(url, init);
+    });
+    const field = await screen.findByLabelText("Regnskapsåret begynner i");
+    expect(field).toHaveDisplayValue("januar");
+    expect(screen.queryByText(/Spør om regnskapsåret/)).toBeNull();
+    await user.selectOptions(field, "juli");
+    expect(await screen.findByText(/Spør om regnskapsåret/)).toBeInTheDocument();
+    expect(field).toHaveDisplayValue("juli");
+    expect(calls.find((c) => c.at.startsWith("PUT"))!.body).toEqual({ year_starts: 7 });
+  });
+
   it("locks months, and says what opening them does", async () => {
     const { calls, user } = await visit("/simple/rules", (url, init) => {
       if (!url.startsWith("PUT /simple/settings/locked")) return rules()(url, init);

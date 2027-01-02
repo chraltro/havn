@@ -57,7 +57,7 @@ from havn.engine.ai.spec import QuerySpec
 from havn.engine.rounding import rounded
 from havn.engine.semantic import compile_metric
 from havn.engine.utils import quote_identifier, quote_list
-from havn.engine.wizard.copy import pick
+from havn.engine.wizard.copy import pick, t
 from havn.engine.wizard.numbers import breakdown, compare, due_dates, past_balances
 from havn.engine.wizard.numbers.compare import by_its_weeks, periods
 from havn.engine.wizard.numbers.figures import say_period
@@ -157,6 +157,14 @@ def _rounding(a: Decimal | None, b: Decimal | None) -> bool:
     return a is not None and b is not None and not same_amount(a, b) and abs(a - b) < 1 and abs(a - b) <= abs(b) / 1_000_000
 
 
+def _spread_thin(conn, sql: str, part: Any, a: Decimal | None, b: Decimal | None) -> bool:
+    """Whether some kroner of millions are such øre, less than one in each month: what is missing is all in one."""
+    if a is None or b is None or abs(a - b) > abs(b) / 1_000_000:
+        return False
+    by = by_period.of_control(conn, sql, part, "month", lambda x, y: x is not None and y is not None and abs(x - y) < 1)
+    return by is not None and not by["differs"]
+
+
 def written_amount(value: Decimal | None, locale: str) -> str:
     if value is None:
         return "null"
@@ -208,7 +216,6 @@ def in_locale(checks: list[dict], locale: str) -> list[dict]:
 
 
 def _t(key: str, **fmt) -> dict[str, str]:
-    from havn.engine.wizard.copy import pick, t
 
     return {lo: t(key, lo, **{k: pick(v, lo) for k, v in fmt.items()}) for lo in LOCALES}
 
@@ -304,7 +311,8 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
             checks.append(_stopped(cid, clabel, e))
             continue
         diff = (total or Decimal(0)) - (value or Decimal(0))
-        rounded = _rounding(total, value)
+        whole = not control.get("newest") and not same_amount(total, value)
+        rounded = _rounding(total, value) or whole and _spread_thin(conn, str(control["sql"]), part, total, value)
         if rounded or same_amount(total, value):
             agreed[i] = value
             close = (lambda a, b: same_amount(a, b) or a is not None and b is not None and abs(a - b) < 1) if rounded else same_amount
@@ -528,6 +536,17 @@ def _written_out(conn, metric, parts: list[str]) -> str | None:
     return written.measure if (was is None) == (now is None) and (was is None or abs(was - now) <= _slack(metric.measure)) else None
 
 
+def _names(trees: list, named: dict) -> dict[str, str]:
+    """What the parts of a formula are called. A sum of some of the rows is not the sum, and says so."""
+    def one(tree, lo: str) -> list[str]:
+        some = t("check.some_rows", lo) if isinstance(tree, exp.Filter) else ""
+        columns = columns_in(tree.this if some else tree)
+        return [named[lo].get(c, c.replace("_", " ").capitalize()) + some for c in columns]
+
+    out = {lo: list(dict.fromkeys(x for tree in trees for x in one(tree, lo))) for lo in LOCALES}
+    return {lo: ", ".join([*said[:1], *(x[:1].lower() + x[1:] for x in said[1:])]) for lo, said in out.items()}
+
+
 def _extra_check(conn, columns, rows, spec, extra: str, metrics: dict, drill: dict, controls: list[dict], owner: list[str],
                  agreed: dict, seed: str, label, by: dict[int, dict | None], named: dict) -> dict:
     """Whether a further number in the table is right: as a whole from the source, and row by row.
@@ -547,13 +566,9 @@ def _extra_check(conn, columns, rows, spec, extra: str, metrics: dict, drill: di
     if found is None or not found.used:
         return unchecked
     if found.left:
-        def names(trees: list) -> dict[str, str]:
-            columns = list(dict.fromkeys(c for tree in trees for c in columns_in(tree)))
-            return {lo: ", ".join(named[lo].get(c, c.replace("_", " ")).lower() if n else named[lo].get(c, c.replace("_", " ").capitalize())
-                                  for n, c in enumerate(columns)) for lo in LOCALES}
-
         checked = [expression(parts[n]) for n in sorted(found.used)]
-        return _check(cid, label, "warn", _t("check.partly", checked=names(checked), left=names(found.left)))
+        said = _t("check.partly", checked=_names(checked, named), left=_names(found.left, named))
+        return _check(cid, label, "warn", said)
     got = _dec(conn.execute(found.sql({n: agreed[i] for n, i in enumerate(known)})).fetchone()[0])
     slack = _slack(metric.measure)
     shown = got if whole is not None else _total(conn, metric)
@@ -642,6 +657,10 @@ def _link_key(column: str, steps: list[str]) -> str:
     for step in ("trim", "lower"):
         if step in steps:
             key = f"{step}({key})"
+    if "number" in steps:
+        # "Invoice 50001" in the text of a posting is invoice 50001. A text with two numbers in it says neither.
+        runs = f"regexp_extract_all({key}, '[0-9]+')"
+        key = f"CASE WHEN len({runs}) = 1 THEN ltrim({runs}[1], '0') ELSE {key} END"
     return f"nullif({key}, '')"
 
 
@@ -650,11 +669,13 @@ def _matched(conn, side: str, other: str, link: dict) -> tuple[int, int, Decimal
 
     steps = list(link.get("normalise") or [])
     amount = link.get(f"{side}_amount")
+    # A bank posting has no department, and sales per department are not made of it.
+    only = {s: f" WHERE {link['left_where']}" if s == "left" and link.get("left_where") else "" for s in (side, other)}
     tables = {s: ".".join(quote_identifier(p) for p in str(link[s]).lower().split(".", 1)) for s in (side, other)}
     rows, found, lost, lost_size, size = conn.execute(
         f"WITH mine AS (SELECT {_link_key(link[side + '_column'], steps)} AS k, "
-        f"TRY_CAST(({amount or 'NULL'}) AS DECIMAL(38, 2)) AS a FROM {tables[side]}), "
-        f"theirs AS (SELECT DISTINCT {_link_key(link[other + '_column'], steps)} AS k FROM {tables[other]}) "
+        f"TRY_CAST(({amount or 'NULL'}) AS DECIMAL(38, 2)) AS a FROM {tables[side]}{only[side]}), "
+        f"theirs AS (SELECT DISTINCT {_link_key(link[other + '_column'], steps)} AS k FROM {tables[other]}{only[other]}) "
         "SELECT count(*), count(t.k), sum(m.a) FILTER (WHERE t.k IS NULL), "
         "sum(abs(m.a)) FILTER (WHERE t.k IS NULL), sum(abs(m.a)) FROM mine m LEFT JOIN theirs t ON t.k = m.k").fetchone()
     share = 1 - (_dec(lost_size) or Decimal(0)) / _dec(size) if size else Decimal(1)
@@ -783,7 +804,6 @@ def _bounds_check(conn, columns: list[str], rows: list, answer: dict, metric, sp
 
 def _place(spec, row, keys: dict[str, int], locale: str) -> str:
     """What one row of an answer is about, as a reader says it: its month and its names."""
-    from havn.engine.wizard.copy import t
 
     words = [t("check.no_name", locale) if row[i] is None else (p == "period" and say_period(row[i], spec.grain, locale)) or str(row[i])
              for p, i in keys.items()]

@@ -1,13 +1,13 @@
 import { useId, useState } from "react";
 import { periodText, spanText, type Locale } from "../../charts/format";
 import { useCopy } from "../context";
-import { DAYS, PERIODS, ROLLING, WITH_THIS_MONTH, type Period } from "../dashboards";
+import { BOOK_YEARS, DAYS, PERIODS, ROLLING, WITH_THIS_MONTH, type Period } from "../dashboards";
 import { sentence } from "../format";
 import { useNarrow } from "../motion";
 import Button from "./Button";
 import DayField from "./DayField";
 
-const NAMED = [...PERIODS, ...ROLLING] as const;
+const NAMED = [...PERIODS, ...ROLLING, ...BOOK_YEARS] as const;
 const DAY = 86_400_000;
 const OWN = "own";
 const EACH = "each";
@@ -66,7 +66,7 @@ export function OwnChoice({ period, usual, mine, onPick, onBack, onAll }: Choice
   const name = usePeriodName();
   const running = runningMonth(period);
   // "Yesterday" does not say which day that is.
-  const dates = (ROLLING as readonly string[]).includes(period.id) && period.start && period.end ? spanText(locale, period.start, period.end) : null;
+  const dates = ([...ROLLING, ...BOOK_YEARS] as readonly string[]).includes(period.id) && period.start && period.end ? spanText(locale, period.start, period.end) : null;
   const month = running && periodText(locale, `${running}-01`, "month").split(" ")[0];
   const own = mine || !!usual && period.id !== usual && !(month && usual === "last12");
   if (!month && !own && !dates) return null;
@@ -164,7 +164,7 @@ export default function PeriodPicker({ period, chosen: given, own: itself, onPic
   const [open, setOpen] = useState(own);
   const groups: { label: string; ids: readonly string[] }[] = [
     { label: t("period.days"), ids: DAYS },
-    { label: t("period.years"), ids: period.years },
+    { label: t("period.years"), ids: [...(period.book_years ?? []), ...period.years] },
     { label: t("period.quarters"), ids: period.quarters },
     { label: t("period.months"), ids: ["this_month", "last_month", ...period.months] },
   ].filter((g) => g.ids.length);

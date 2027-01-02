@@ -65,7 +65,7 @@ const FORMS: Record<string, Said> = {
   table: { nb: "Tabell", en: "Table" },
 };
 const LOOK: Said = { nb: "Utseende", en: "Look" };
-const SETTINGS = new Set(["week_starts", "plan_first", "payments", "commit_answers", "enabled", "formats", "condition", "parameters", "dashboard_id", "widget_id"]);
+const SETTINGS = new Set(["week_starts", "year_starts", "plan_first", "payments", "commit_answers", "enabled", "formats", "condition", "parameters", "dashboard_id", "widget_id"]);
 
 /** Whether a value can be read by a person as it stands. */
 const readable = (what: string, v: unknown) => v === null || typeof v === "number" || (typeof v === "string" && !what.startsWith("config.")) || what === "config.content";

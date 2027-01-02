@@ -82,7 +82,15 @@ from havn.engine.dashboards.queries import (
 from havn.engine.dashboards.reader import Reader, day_after, guarded, to_day
 from havn.engine.dashboards.trust import checked, trust
 from havn.engine.dashboards.widget import config_of
-from havn.engine.dashboards.windows import DEFAULT_PERIOD, Range, Window, resolve, valid_period, workspace_today
+from havn.engine.dashboards.windows import (
+    BOOK_YEARS,
+    DEFAULT_PERIOD,
+    Range,
+    Window,
+    resolve,
+    valid_period,
+    workspace_today,
+)
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, describe_governed_query, run_governed_query
 from havn.engine.report_render import column_numbers, is_code
 from havn.engine.semantic import DimensionFilter, load_metrics
@@ -212,7 +220,8 @@ class DashboardRun:
         self.today = workspace_today(config)
         #: What the reader has chosen, or what the dashboard opens with when nobody has said.
         self.filters = filter_choices.starting(dashboard.get("filters"), self.today) if filters is None else filters
-        self.week_starts = house.load(self.project_dir)["week_starts"] or 0
+        decided = house.load(self.project_dir)
+        self.week_starts, self.year_starts = decided["week_starts"], decided["year_starts"]
         self._metrics: dict | None = None
         self._found: dict[str, dict | None] = {}
         self._history: dict[str, tuple[list | None, str | None]] = {}
@@ -593,7 +602,7 @@ class DashboardRun:
 
     def window(self, period_id: str) -> Window:
         return resolve(period_id, self.today, None if period_id == "all" else self.newest([(d, None) for d in self.days]),
-                       self.week_starts)
+                       self.week_starts, self.year_starts)
 
     def newest(self, rows: list) -> _dt.date | None:
         """The newest day of ``rows``. A number can be dated ahead, such as an invoice for next month."""
@@ -975,7 +984,7 @@ class DashboardRun:
             tiles = [t for w in store.in_reading_order(self.dashboard) if (t := self.tile(w)) is not None]
         return {"period": _plain({"id": shown.id, "kind": shown.kind, "start": shown.range.start, "end": shown.range.end,
                                   "first": first, "last": newest, "months": months, "quarters": quarters,
-                                  "years": years}), "tiles": tiles}
+                                  "years": years, "book_years": [*BOOK_YEARS] * (self.year_starts != 1)}), "tiles": tiles}
 
     def tile(self, widget: dict) -> dict | None:
         source = store.source_of(widget)

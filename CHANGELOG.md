@@ -8,10 +8,22 @@ All notable changes to havn are documented in this file.
 - A company in Tripletex's test environment can be connected in the simple view: "I have a test account" under the API
   token asks for the consumer token and the employee token.
 - PostgreSQL: the list of tables says how many rows each has, and what somebody has written about it in the database.
+- The financial year can begin in another month than January. It is chosen under "Our rules", and "this
+  financial year" can then be asked about, and chosen as the period of a dashboard.
 - While a question is being worked out, the page says what is written right now: "Writing silver.customer", "Writing the
   check “Invoiced excluding VAT”". It needs Claude Code as the provider; the others answer all at once.
 
 ### Changed
+- An amount that is worked out from several tables, such as order lines in euro with a cost price that changes, is
+  checked line by line against the source. Such questions used to end without an answer.
+- A ledger that only has the invoice number in its text, as "Invoice 50001", is matched with the list of invoices.
+- A check that two sources find each other counts only the rows the number is made of: a bank posting without a
+  department says nothing about sales per department.
+- A number on a dashboard called "Sales per month against last year" is of the dashboard's own period. It used to be of
+  last year.
+- What customers owe according to the ledger says which day it is of, and not the dates of every posting behind it.
+- Some kroner of several million are said to be rounding when no single month holds them.
+- The name of a product, a department or another thing is no longer hidden as if it were a person's.
 - An answer somebody has gone on from stays among what they have asked before, when the next one is about something else.
   It used to go when a new question was asked under it.
 - A dashboard with "month by month in 2026" shows every month of 2026. It used to be one bar, for December.

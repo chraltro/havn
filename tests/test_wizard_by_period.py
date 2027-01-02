@@ -82,6 +82,9 @@ def test_the_date_can_stand_on_the_order_and_not_on_its_lines(db):
     sql = "SELECT SUM(amount) AS value FROM bronze.line WHERE order_id IN (SELECT id FROM bronze.orders WHERE placed > DATE '2020-01-01')"
     by = by_period.of_control(db, sql, METRICS["costs"], "month", same_amount)
     assert by["differs"] == {} and Decimal(by["values"]["2026-05-01"]) == 510
+    # What is looked up for each line has the date of its order as well, also when only its sign is asked for.
+    sql = "SELECT SUM(l.amount * (SELECT abs(sign(o.id)) FROM bronze.orders AS o WHERE o.id = l.order_id)) AS value FROM bronze.line AS l"
+    assert by_period.of_control(db, sql, METRICS["costs"], "month", same_amount)["values"] == by["values"]
 
 
 def test_dates_about_something_else_are_no_reason_to_warn(db):

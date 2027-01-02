@@ -707,6 +707,12 @@ export const STRINGS = {
   "rules.git_self": { nb: "La filene ligge", en: "Leave the files as they are" },
   "rules.week": { nb: "Uken", en: "The week" },
   "rules.week_starts": { nb: "Uken begynner på", en: "The week begins on" },
+  "rules.year": { nb: "Regnskapsåret", en: "The financial year" },
+  "rules.year_starts": { nb: "Regnskapsåret begynner i", en: "The financial year begins in" },
+  "rules.year_help": {
+    nb: "Spør om regnskapsåret, eller velg det som periode på et dashbord.",
+    en: "Ask about the financial year, or choose it as the period of a dashboard.",
+  },
   "rules.other_weeks": {
     nb: "Disse svarene regner uken fra en annen dag til noen endrer dem:",
     en: "These answers count the week from another day until somebody changes them:",
@@ -1067,6 +1073,8 @@ export const STRINGS = {
   "period.days": { nb: "Dager og uker", en: "Days and weeks" },
   "period.this_year": { nb: "I år", en: "This year" },
   "period.last_year": { nb: "I fjor", en: "Last year" },
+  "period.book_year": { nb: "Dette regnskapsåret", en: "This financial year" },
+  "period.last_book_year": { nb: "Forrige regnskapsår", en: "Last financial year" },
   "period.all": { nb: "Alt", en: "All" },
   "period.other": { nb: "Annen periode", en: "Another period" },
   "period.years": { nb: "År", en: "Years" },

@@ -67,6 +67,7 @@ class MetricDef:
     source_path: str = ""           # file the metric was defined in (for error messages)
     from_sql: str = ""              # a query in place of ``model``, before there is one
     week_starts: int = 0            # the day its weeks begin on: 0 is Monday, 6 is Sunday
+    year_starts: int = 1            # the month the financial year begins in
     #: ``(column, a, b)`` when it adds up how far ``a`` is from ``b``, which are metrics of their own. ``column`` is the
     #: one of the model that holds it, or None when the measure takes the one sum from the other.
     apart: tuple[str | None, str, str] | None = None
@@ -107,8 +108,12 @@ def week_in(sql: str) -> int | None:
 
 
 def _follow_the_week(project_dir: Path, metrics: dict[str, MetricDef]) -> None:
-    """Give each metric the day the workspace's week begins on, or the one its model has rows for."""
-    if not (starts := house.load(project_dir)["week_starts"]):
+    """Give each metric the day the workspace's week begins on, or the one its model has rows for, and the month of its
+    financial year."""
+    decided = house.load(project_dir)
+    for metric in metrics.values():
+        metric.year_starts = decided["year_starts"]
+    if not (starts := decided["week_starts"]):
         return
     for metric in metrics.values():
         path = Path(project_dir) / "transform" / f"{metric.model.replace('.', '/', 1)}.sql"

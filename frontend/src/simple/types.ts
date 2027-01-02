@@ -487,6 +487,8 @@ export interface House {
   commit_answers?: boolean;
   /** The day a week begins on, 0 for Monday. */
   week_starts: number;
+  /** The month the financial year begins in, 1 for January. */
+  year_starts: number;
   /** The invoice a payment is counted against: the one it was posted on, or the customer's oldest. */
   payments: "invoice" | "oldest";
   payments_changed: { at: string; by: string; before: string } | null;

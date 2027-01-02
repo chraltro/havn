@@ -31,6 +31,7 @@ from havn.engine.wizard import warehouse
 from havn.engine.wizard.copy import pick, t
 from havn.engine.wizard.numbers.coverage import named as said
 from havn.engine.wizard.numbers.periods import MONTHS_IN, add_months
+from havn.engine.wizard.numbers.picked_accounts import Ranges, accounts_of
 from havn.engine.wizard.plans.fixed_dates import window_of
 from havn.engine.wizard.plans.plan import column_labels
 from havn.engine.wizard.plans.reconcile import values
@@ -60,12 +61,9 @@ _THOUSANDS = re.compile(r"\b(thousand|tusen|tnok|tkr)\b", re.IGNORECASE)
 #: A table's own word, where two tables of one source give two numbers.
 _KINDS = (("invoice", re.compile("invoice|faktura")), ("ledger", re.compile("ledger|posting|voucher|hovedbok|bilag")),
           ("order", re.compile("order|ordre")))
-_ACCOUNT = re.compile(r"account|konto", re.IGNORECASE)
 
 #: How many other answers with the same word one page names.
 MOST_SHOWN = 4
-
-Ranges = frozenset[tuple[int, int]]
 
 
 def concept(label: str | None) -> str | None:
@@ -119,39 +117,6 @@ class Meaning:
 # ---------------------------------------------------------------------------
 
 
-def _int(node: Any) -> int | None:
-    if isinstance(node, exp.Literal) and str(node.name).isdigit():
-        return int(node.name)
-    return None
-
-
-def _of(node: Any) -> Ranges:
-    """The accounts a condition lets through, as far as it names them in numbers."""
-    def account(x: Any) -> bool:
-        while isinstance(x, (exp.Cast, exp.TryCast, exp.Paren)):
-            x = x.this
-        return isinstance(x, exp.Column) and bool(_ACCOUNT.search(x.name)) and "name" not in x.name.lower()
-
-    out: set[tuple[int, int]] = set()
-    ends: dict[str, int] = {}
-    for x in node.walk():
-        if isinstance(x.find_ancestor(exp.Not), exp.Not):
-            continue
-        if isinstance(x, exp.Between) and account(x.this):
-            low, high = _int(x.args["low"]), _int(x.args["high"])
-            if low is not None and high is not None:
-                out.add((low, high))
-        elif isinstance(x, exp.In) and account(x.this):
-            out |= {(n, n) for e in x.expressions if (n := _int(e)) is not None}
-        elif isinstance(x, exp.EQ) and account(x.this) and (n := _int(x.expression)) is not None:
-            out.add((n, n))
-        elif isinstance(x, (exp.GTE, exp.GT, exp.LTE, exp.LT)) and account(x.this) and (n := _int(x.expression)) is not None:
-            ends["low" if isinstance(x, (exp.GTE, exp.GT)) else "high"] = n + isinstance(x, exp.GT) - isinstance(x, exp.LT)
-    if len(ends) == 2:
-        out.add((ends["low"], ends["high"]))
-    return frozenset(out)
-
-
 def _words(node: Any) -> set[str]:
     """The words a condition wants a column to be: ``city = 'Stavanger'``, ``kind IN ('a', 'b')``."""
     out: set[str] = set()
@@ -196,12 +161,12 @@ class Sql:
                 continue
             all_names.add(name)
             for part in made.get(name, []):
-                own |= _of(part)
+                own |= accounts_of(part)
                 if not isinstance(part, (exp.Subquery, exp.Select)):
                     # What picks the rows of a CASE is no part of the amount.
                     picks = {id(c) for i in part.find_all(exp.If) for c in i.this.find_all(exp.Column)}
                     todo += [c.name.lower() for c in part.find_all(exp.Column) if id(c) not in picks]
-        where = frozenset().union(*(_of(w) for w in tree.find_all(exp.Where)), frozenset())
+        where = frozenset().union(*(accounts_of(w) for w in tree.find_all(exp.Where)), frozenset())
         ctes = {c.alias.lower() for c in tree.find_all(exp.CTE)}
         tables, below = set(), frozenset()
         for table in {f"{x.db}.{x.name}".lower() for x in tree.find_all(exp.Table) if x.db or x.name.lower() not in ctes}:
@@ -228,7 +193,7 @@ class Sql:
             if model.lower() in self.queries and (tree := self.tree(model.lower())) is not None:
                 for branch in tree.find_all(exp.If):
                     word = branch.args.get("true")
-                    if isinstance(word, exp.Literal) and word.is_string and (accounts := _of(branch.this)):
+                    if isinstance(word, exp.Literal) and word.is_string and (accounts := accounts_of(branch.this)):
                         out[word.name] = out.get(word.name, frozenset()) | accounts
         return out
 

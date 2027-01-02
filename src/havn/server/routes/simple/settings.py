@@ -211,6 +211,8 @@ class HouseRequest(BaseModel):
     smallest_group: int | None = None
     #: The day a week begins on, 0 for Monday.
     week_starts: int | None = None
+    #: The month the financial year begins in, 1 for January.
+    year_starts: int | None = None
     #: Every question shows how it will be calculated before it is.
     plan_first: bool | None = None
     #: The invoice a payment is counted against: the one it was posted on, or the customer's oldest.
@@ -225,7 +227,8 @@ class HouseRequest(BaseModel):
 def save_house(body: HouseRequest, request: Request):
     """What the workspace has decided about its numbers. An administrator chooses, but for what is one of the rules."""
     require_enabled()
-    user = _require_permission(request, "write" if body.model_fields_set <= {"week_starts", "payments", "was"} else "manage_users")
+    rule = body.model_fields_set <= {"week_starts", "year_starts", "payments", "was"}
+    user = _require_permission(request, "write" if rule else "manage_users")
 
     from havn.engine.wizard.copy import t
 

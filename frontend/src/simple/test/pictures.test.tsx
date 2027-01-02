@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import PeriodPicker from "../parts/PeriodPicker";
+import PeriodPicker, { OwnChoice } from "../parts/PeriodPicker";
 import Picture from "../parts/Picture";
 import Change from "../parts/Change";
 import ResultChart from "../parts/ResultChart";
@@ -403,6 +403,19 @@ describe("the period", () => {
     await user.selectOptions(more, "2026-Q3");
     await user.selectOptions(more, "I går");
     expect(pick.mock.calls).toEqual([["2024"], ["2026-Q3"], ["yesterday"]]);
+  });
+
+  it("is the financial year, and says its dates, only where that is not the calendar year", async () => {
+    expect([...open().more.options].map((o) => o.value)).not.toContain("book_year");
+    cleanup();
+    const pick = vi.fn();
+    const own = { ...period, id: "book_year", book_years: ["book_year", "last_book_year"], start: "2026-07-01", end: "2027-07-01" };
+    show(<PeriodPicker period={own} chosen="book_year" onPick={pick} />);
+    expect(screen.getByLabelText("Annen periode")).toHaveDisplayValue("Dette regnskapsåret");
+    await userEvent.setup().selectOptions(screen.getByLabelText("Annen periode"), "Forrige regnskapsår");
+    expect(pick).toHaveBeenCalledWith("last_book_year");
+    show(<OwnChoice period={own} usual="book_year" mine={false} onPick={pick} onBack={vi.fn()} />);
+    expect(document.querySelector(".sv-own-choice")).toHaveTextContent("Juli 2026 til juni 2027.");
   });
 
   it("is two dates of one's own, in the right order", async () => {

@@ -203,7 +203,7 @@ def _plan_sql(plan: dict) -> list[str]:
         out.append(str(plan["drill"]["sql"]))
     out += [str(c.get("sql") or "") for c in plan.get("controls") or []]
     out += [f"SELECT {ln[a]} FROM {ln[a.split('_')[0]]}" for ln in plan.get("links") or []
-            for a in ("left_amount", "right_amount") if ln.get(a)]
+            for a in ("left_amount", "right_amount", "left_where") if ln.get(a)]
     return [s for s in out if s.strip()]
 
 

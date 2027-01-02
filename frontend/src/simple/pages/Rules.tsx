@@ -28,6 +28,7 @@ export default function Rules() {
       <p className="sv-lead">{t("rules.text")}</p>
       <Written data={data} />
       {data.can_change && <Currency data={data} onChange={reload} />}
+      {data.can_change && <BookYear data={data} onChange={reload} />}
       {data.can_change && <Week data={data} onChange={reload} />}
       {data.can_change && data.accounts.length > 0 && <Payments house={data.house} />}
       {data.can_change && <LockedMonths locked={data.locked} />}
@@ -353,6 +354,38 @@ function Currency({ data, onChange }: { data: Data; onChange: () => void }) {
   );
 }
 
+/** The month the financial year begins in. Saved as soon as it is chosen. */
+function BookYear({ data, onChange }: { data: Data; onChange: () => void }) {
+  const { locale, t, why } = useCopy();
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string>();
+  const choose = async (month: string) => {
+    setError(undefined);
+    try {
+      await simple.saveHouse({ year_starts: Number(month) }, data.house, locale);
+      setNote(t("settings.numbers_saved"));
+      onChange();
+    } catch (e) {
+      if (e instanceof Kept) onChange();
+      else setError(why(e));
+    }
+  };
+  const months = Array.from({ length: 12 }, (_, i) => ({ id: String(i + 1), label: monthName(locale, i) }));
+  return (
+    <section className="sv-section">
+      <h2>{t("rules.year")}</h2>
+      <Field
+        field={{ name: "year_starts", label: t("rules.year_starts"), type: "select", required: true, options: months }}
+        value={String(data.house.year_starts ?? 1)}
+        onChange={choose}
+        error={error}
+      />
+      {(data.house.year_starts ?? 1) !== 1 && <p className="sv-small">{t("rules.year_help")}</p>}
+      {note && <p role="status">{note}</p>}
+    </section>
+  );
+}
+
 /** The first day of the week. Saved as soon as it is chosen. */
 function Week({ data, onChange }: { data: Data; onChange: () => void }) {
   const { locale, t, why } = useCopy();
@@ -443,6 +476,7 @@ function Payments({ house }: { house: House }) {
 const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
 /** 5 January 2026 is a Monday. */
 const weekday = (locale: Locale, i: number) => dateFormat(TAG[locale], { weekday: "long", timeZone: "UTC" }).format(new Date(Date.UTC(2026, 0, 5 + i)));
+const monthName = (locale: Locale, i: number) => dateFormat(TAG[locale], { month: "long", timeZone: "UTC" }).format(new Date(Date.UTC(2026, i, 1)));
 
 const NONE = "none";
 

@@ -21,7 +21,7 @@ from havn.engine.ai.spec import spec_of
 from havn.engine.dashboards import forms, layout, look, store
 from havn.engine.dashboards.queries import runs_query
 from havn.engine.dashboards.widget import config_of
-from havn.engine.dashboards.windows import PERIODS, ROLLING, valid_period
+from havn.engine.dashboards.windows import BOOK_YEARS, PERIODS, ROLLING, valid_period
 from havn.engine.semantic import load_metrics
 from havn.engine.wizard.copy import pick, t
 from havn.engine.wizard.dashboards.dashboard_sets import clean_proposal
@@ -286,7 +286,7 @@ def month_name(day: _dt.date, locale: str) -> str:
 
 
 def period_words(period: str, locale: str) -> str:
-    if period in PERIODS or period in ROLLING:
+    if period in (*PERIODS, *ROLLING, *BOOK_YEARS):
         return t(f"period.{period}", locale)
     months = _MONTHS.get(locale, _MONTHS["en"])
     if m := re.fullmatch(r"(\d{4})-(\d{2})", period):

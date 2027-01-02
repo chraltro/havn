@@ -8,6 +8,7 @@ Answers that are saved already are not changed.
 
 from __future__ import annotations
 
+import calendar
 import os
 import re
 import uuid
@@ -165,11 +166,26 @@ def save(project_dir: Path, words: list[dict], groups: list[dict]) -> dict[str, 
     return load(project_dir)
 
 
+#: A company whose financial year is not the calendar year.
+_BOOK_YEAR = """\
+- The company's financial year (regnskapsåret) begins on {first}. Words for it always mean those dates and never the
+  calendar year, and the one that began in 2026 is called "2026/27". A question about the one that is running has
+  answer.window "book_year", and one about the year before it "last_book_year". They are used as "this_year" and
+  "last_year" are: how much so far has spec.grain null, and only "per month" and the like has a grain.
+  For a number per financial year, let the model have it as a text column, "2026/27" from the year of
+  d - INTERVAL {ahead} MONTH, and use that as a dimension with spec.grain null. "The same time last year" is the same
+  months of the financial year before. "This year" with no word for the financial year is still the calendar year: say in
+  the assumptions which one it is."""
+
+
 def for_model(project_dir: Path | None) -> str:
     """The rules as they stand in a prompt, or nothing."""
     rules = load(project_dir)
     lines = [f"- “{w['word']}” means: {w['means']}" for w in rules["words"]]
-    if project_dir is not None and (starts := house.load(project_dir)["week_starts"]):
+    decided = house.load(project_dir)
+    if (month := decided["year_starts"]) != 1:
+        lines.append(_BOOK_YEAR.format(first=f"1 {calendar.month_name[month]}", ahead=month - 1))
+    if starts := decided["week_starts"]:
         ahead, day = 7 - starts, _DAYS[starts]
         lines.append(
             f"- A week begins on {day}, everywhere a week is meant: write date_trunc('week', d + INTERVAL {ahead} DAY) - INTERVAL {ahead} DAY, "

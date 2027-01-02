@@ -264,6 +264,8 @@ export interface Period {
   /** The same, as "2026-Q3" and "2026". */
   quarters: string[];
   years: string[];
+  /** The financial year and the one before it, where it is not the calendar year. */
+  book_years?: string[];
 }
 
 export interface Filter {
@@ -456,6 +458,7 @@ export const PERIODS = ["last12", "this_year", "last_year", "all"] as const;
 /** Named by where today is; engine/dashboards/windows.py says their dates. */
 export const DAYS = ["today", "yesterday", "this_week", "last_week", "last7"] as const;
 export const ROLLING = [...DAYS, "this_month", "last_month"] as const;
+export const BOOK_YEARS = ["book_year", "last_book_year"] as const;
 
 /** What a dashboard read in one period is kept under, on every page that shows it. */
 export const dashboardKey = (id: string, period: string | null, locale: Locale, picked?: Picked) =>

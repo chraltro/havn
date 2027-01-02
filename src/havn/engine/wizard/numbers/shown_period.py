@@ -23,7 +23,7 @@ import sqlglot
 from sqlglot import exp
 
 from havn.engine.ai.spec import spec_of
-from havn.engine.dashboards.windows import DAYS
+from havn.engine.dashboards.windows import BOOK_YEARS, DAYS, book_year, book_year_name
 from havn.engine.utils import quote_identifier
 from havn.engine.wizard.numbers import compare
 from havn.engine.wizard.numbers.figures import day_of, say_period
@@ -34,9 +34,11 @@ logger = logging.getLogger("havn.wizard")
 
 #: The time nobody named.
 NOW = "now"
-WINDOWS = (NOW, "this_year", "last12", "last12_now", "last_year", "this_month", "last_month", *DAYS, "all")
+WINDOWS = (NOW, "this_year", "last12", "last12_now", "last_year", "this_month", "last_month", *DAYS, *BOOK_YEARS, "all")
 #: What a reader can choose, in the order it is shown.
 CHOICES = ("this_year", "last12_now", "last_year", "all")
+#: The same where the financial year is not the calendar year.
+_WITH_BOOKS = ("this_year", "book_year", "last12_now", "last_year", "last_book_year", "all")
 
 #: Until this month is over, the year so far is too short to answer from.
 _SHORT_YEAR = 3
@@ -177,11 +179,13 @@ def period_id(window: str, today: date) -> str:
     return "last12_now" if window == "last12" else window
 
 
-def of_steps(answer: dict, today: date, last: date | None) -> str | None:
+def of_steps(answer: dict, today: date, last: date | None, year_starts: int = 1) -> str | None:
     """The period of a card for "per month this year", as :func:`put_on` has it on the answer's own page. None for any other."""
     if not spec_of(answer).grain or answer.get("window") not in WINDOWS or not possible(answer) or last is None:
         return None
     period, over = period_id(str(answer["window"]), today), today.year - last.year
+    if period == "book_year" and last < date(book_year(today, year_starts), year_starts, 1):
+        return None
     if not over or period not in ("this_year", "last_year"):
         return period
     if over == 1 and today.month <= 3:
@@ -231,6 +235,8 @@ def _put_on(conn, answer: dict, metrics: dict, user: dict, locale: str, today: d
             return t("over.all", locale, when=say_period(first, "month", locale))
         if now is not today and period in ("this_year", "last_year"):
             return str(now.year - (period == "last_year"))
+        if period in BOOK_YEARS:
+            return t("over.book_year", locale, year=book_year_name(ids[period].start.year, starts))
         if period in DAYS:
             begins, ends = ids[period].start, ids[period].end - timedelta(days=1)
             days = say_period(ends, "day", locale)
@@ -238,7 +244,9 @@ def _put_on(conn, answer: dict, metrics: dict, user: dict, locale: str, today: d
         return t(f"over.{period}", locale)
 
     # A day or a week is counted from today, however old the data is.
-    ids = {i: resolve(i, today if i in DAYS else now, last, of[0].week_starts).range for i in dict.fromkeys([*CHOICES, period_id(answer["window"], now)])}
+    starts = of[0].year_starts
+    ids = {i: resolve(i, today if i in DAYS else now, last, of[0].week_starts, starts).range
+           for i in dict.fromkeys([*(CHOICES if starts == 1 else _WITH_BOOKS), period_id(answer["window"], now)])}
     here = [i for i, r in ids.items() if (r.start is None or r.start <= last) and (r.end is None or r.end > first)
             and (i == "all" or r.start and r.start > first)]
     period = period_id(chosen if chosen in ids else answer["window"], now)

@@ -37,7 +37,7 @@ MAX_LINKS = 5
 #: And how many it has with those havn adds from the joins it finds.
 MOST_LINKS = 8
 #: What may be done to a link's keys before they are compared: the text ones, or a period the dates fall in.
-LINK_TEXT = ("trim", "lower")
+LINK_TEXT = ("trim", "lower", "number")
 LINK_PERIODS = ("day", "week", "month", "quarter", "year")
 MAX_FILE_CHARS = 20_000
 MAX_CAVEAT = 240

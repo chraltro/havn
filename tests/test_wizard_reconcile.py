@@ -11,9 +11,9 @@ import duckdb
 import pytest
 import yaml
 
-from havn.engine.semantic import parse_metric
+from havn.engine.semantic import MetricDef, parse_metric
 from havn.engine.wizard.plans.plan import localise, sql_body
-from havn.engine.wizard.plans.reconcile import _rounding, failures, reconcile
+from havn.engine.wizard.plans.reconcile import _matched, _rounding, _spread_thin, failures, reconcile
 from tests.test_wizard_new_question import built_plan
 from tests.wizard_plans import WHY_OCTOBER, load_orders, margin_plan, webshop_plan
 
@@ -459,6 +459,20 @@ def test_months_can_link_two_sources(conn):
     assert got["link_1"]["status"] == "pass" and "Amount" not in got["link_1"]["detail"]
 
 
+def test_the_number_of_an_invoice_can_stand_in_the_text_of_a_posting():
+    """A ledger says "Faktura 50001" where the invoice list has 50001. A text with two numbers in it says neither."""
+    conn = duckdb.connect()
+    conn.execute("CREATE TABLE books AS SELECT * FROM (VALUES ('Faktura 50001', 10.0), ('kreditnota 0050002', 5.0), ('Husleie', 1.0), "
+                 "('Faktura 50003 rate 2', 2.0)) t(said, amount)")
+    conn.execute("CREATE TABLE invoices AS SELECT * FROM (VALUES (50001), (50002), (50003)) t(no)")
+    link = {"left": "main.books", "left_column": "said", "left_amount": "amount", "right": "main.invoices", "right_column": "no"}
+    assert _matched(conn, "left", "right", link)[1] == 0
+    assert _matched(conn, "left", "right", {**link, "normalise": ["number"]})[:3] == (4, 2, Decimal("3.00"))
+    # Rent is nothing the number is made of, and is not said to lack an invoice.
+    only = {**link, "normalise": ["number"], "left_where": "amount > 4"}
+    assert _matched(conn, "left", "right", only)[:3] == (2, 2, Decimal("0")) and _matched(conn, "right", "left", only)[:2] == (3, 2)
+
+
 @pytest.mark.parametrize("strict,expected", [(True, "fail"), (False, "warn")])
 def test_a_control_that_differs(conn, strict, expected):
     plan = built_plan()
@@ -485,6 +499,24 @@ def test_a_difference_of_some_oere_on_millions_is_rounding(conn):
     assert control["status"] == "pass" and control["detail"].startswith("Forskjellen er 0,32. Det er avrunding")
     # The same amount on a small sum is something that is missing.
     assert not _rounding(Decimal("1000.32"), Decimal("1000.00")) and _rounding(Decimal("11000000.32"), Decimal("11000000"))
+
+
+def test_some_kroner_of_millions_are_rounding_only_when_no_month_holds_them():
+    """Lines rounded one by one in the books come to 3.39 of 13.8 million; a posting of 3.39 that is missing is in one month."""
+    conn = duckdb.connect()
+    conn.execute("CREATE SCHEMA landing")
+    conn.execute("CREATE TABLE landing.books AS SELECT DATE '2024-01-01' + INTERVAL (i) MONTH AS day, 900000.00::DECIMAL(18,2) AS amount "
+                 "FROM range(12) r(i)")
+    conn.execute("CREATE TABLE landing.lines AS SELECT day, amount + 0.30 AS amount FROM landing.books")
+    part = MetricDef(name="sales", model="landing.lines", measure="SUM(amount)", time_dimension="day")
+
+    def thin() -> bool:
+        of = [conn.execute(f"SELECT SUM(amount) FROM {t}").fetchone()[0] for t in ("landing.lines", "landing.books")]
+        return _spread_thin(conn, "SELECT SUM(amount) AS value FROM landing.books", part, *of)
+
+    assert thin()
+    conn.execute("UPDATE landing.lines SET amount = 900000.00 + CASE WHEN month(day) = 3 THEN 3.60 ELSE 0 END")
+    assert not thin()
 
 
 def test_a_control_that_is_far_off_is_no_warning(conn):

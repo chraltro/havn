@@ -58,6 +58,7 @@ from havn.engine.wizard.numbers import (
 )
 from havn.engine.wizard.numbers.due_dates import DUE
 from havn.engine.wizard.numbers.figures import day_of, say_period
+from havn.engine.wizard.numbers.picked_accounts import stands_on_a_day
 from havn.engine.wizard.numbers.periods import add_months, stands_for
 from havn.engine.wizard.plans import by_period, fixed_dates
 from havn.engine.wizard.plans.fixed_dates import with_the_data
@@ -840,6 +841,8 @@ def _held_behind(conn, answer: dict, user: dict) -> tuple[list[date], list[date]
         return None
     given = (exp.Parameter, exp.Placeholder)
     if where := tree.args.get("where"):
+        if stands_on_a_day(where.this):
+            return None
         # Without the name that was pressed: the rows of all of them.
         kept = [c for c in ([*where.this.flatten()] if isinstance(where.this, exp.And) else [where.this]) if not c.find(*given)]
         tree.set("where", exp.Where(this=exp.and_(*kept)) if kept else None)

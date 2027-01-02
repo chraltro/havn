@@ -15,7 +15,7 @@ from havn.engine.sql_analysis import parse_assertions, parse_config, parse_descr
 from havn.engine.wizard.library import same_content
 from havn.engine.wizard.numbers import compare
 from havn.engine.wizard.plans import parts, splitting
-from havn.engine.wizard.plans.parts import aggregates, expression, is_sum
+from havn.engine.wizard.plans.parts import aggregates, columns_in, expression, is_sum
 from havn.engine.wizard.plans.plan import (
     AGGREGATES,
     CHARTS,
@@ -94,7 +94,8 @@ def _groups_typed_twice(sql_files: list[dict]) -> list[str]:
                            "on the bounds or the number, never on a name")
     return out
 
-_LINK_KEYS = {"left", "left_column", "left_amount", "right", "right_column", "right_amount", "normalise", "rows", "finds"}
+_LINK_KEYS = {"left", "left_column", "left_amount", "left_where", "right", "right_column", "right_amount", "normalise", "rows", "finds"}
+_AS_IT_IS = ' Give the column as it is, and "number" in normalise when the number is inside its text.'
 _PARAM_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
 _COUNT_DISTINCT_RE = re.compile(r"count\s*\(\s*distinct", re.IGNORECASE)
 #: ``"amount >= 0"``: the engine reads the quoted text as the name of a column.
@@ -110,8 +111,9 @@ _BUILTIN_ASSERT_RE = re.compile(
 _WARN_RE = re.compile(r"severity\s*=\s*warn", re.IGNORECASE)
 _SEVERITY_RE = re.compile(r",?\s*severity\s*=\s*\w+\s*$")
 _TWO_TABLES = (
-    "must read exactly one table with no join. A price or a rate may be looked up for each row in one other table: "
-    "(SELECT x.rate FROM bronze.x AS x WHERE x.id = t.id).")
+    "must add up the rows of exactly one table with no join. What is in other tables is looked up for each row, "
+    "one value by its key: (SELECT o.order_date FROM bronze.orders AS o WHERE o.id = l.order_id), and the newest up "
+    "to a date as (SELECT x.rate FROM bronze.x AS x WHERE x.code = ... AND x.day <= ... ORDER BY x.day DESC LIMIT 1).")
 
 
 def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
@@ -533,15 +535,21 @@ def _link_problems(plan: dict, ctx: PlanContext) -> list[str]:
             if table not in ctx.source_tables:
                 out.append(f"{name}: {side} must be a bronze or landing table that exists.")
             elif not column or (ctx.sources and column.lower() not in ctx.sources.columns.get(table, {column.lower()})):
-                out.append(f"{name}: {table} has no column {column or '(empty)'}.")
+                out.append(f"{name}: {table} has no column {column or '(empty)'}." + _AS_IT_IS * ("(" in column))
             amount = ln.get(f"{side}_amount")
             if amount is not None and (problem := _expression_problem(f"sum({amount})")):
                 out.append(f"{name}: {side}_amount {problem}.")
+        if where := ln.get("left_where"):
+            tree = expression(str(where))
+            if problem := _expression_problem(f"count(*) FILTER (WHERE {where})"):
+                out.append(f"{name}: left_where {problem}.")
+            elif tree is None or str(ln.get("left_column")).lower() in columns_in(tree):
+                out.append(f"{name}: left_where says which rows the number is of, never which have a {ln.get('left_column')}.")
         steps = ln.get("normalise") or []
         periods = [s for s in steps if s in LINK_PERIODS] if isinstance(steps, list) else []
         if (not isinstance(steps, list) or any(s not in LINK_TEXT + LINK_PERIODS for s in steps)
                 or (periods and len(steps) > 1)):
-            out.append(f"{name}: normalise may hold {' and '.join(LINK_TEXT)}, or one of {', '.join(LINK_PERIODS)}.")
+            out.append(f"{name}: normalise may hold {', '.join(LINK_TEXT)}, or one of {', '.join(LINK_PERIODS)}.")
         for key in ("rows", "finds"):
             if not all(isinstance(t, str) and t.strip() for t in in_words(ln.get(key))):
                 out.append(f"{name}: {key} must say in words what the rows are.")
@@ -622,23 +630,31 @@ def without_unread_controls(plan: dict, ctx: PlanContext) -> dict:
 
 
 def _looked_up(tree: exp.Expression) -> set[int]:
-    """The tables a control only looks a price or a rate up in: one column of one row, by its key.
+    """The tables a control only looks something up in for each row: one value of one row, by its key.
 
-    The database stops a query where such a look-up finds two rows, so it cannot count anything twice as a join can.
-    More than one table looked in is a calculation of its own, and then there are none.
+    The date and the currency of an order line are on the order, and what the currency was worth that day is in a third
+    table. The database stops a query where such a look-up finds two rows, so however many there are they cannot count
+    anything twice as a join can. The newest row up to a date is one row too, when it is picked by an order.
     """
-    found: dict[int, str] = {}
-    for sub in tree.find_all(exp.Subquery):
-        one = sub.this
-        if not isinstance(one, exp.Select) or isinstance(sub.parent, (exp.In, exp.From, exp.Join)):
-            continue
-        source = one.args.get("from_") or one.args.get("from")
-        plain = not any(v for k, v in one.args.items() if k not in ("expressions", "from", "from_", "where"))
-        column = one.expressions[0].unalias()
-        plain = plain and len(one.expressions) == 1 and isinstance(column, exp.Column) and one.find(exp.EQ)
-        if plain and source and isinstance(source.this, exp.Table):
-            found[id(source.this)] = f"{source.this.db}.{source.this.name}".lower()
-    return set(found) if len(set(found.values())) == 1 else set()
+    asked = [s.this for s in tree.find_all(exp.Subquery) if not isinstance(s.parent, (exp.In, exp.From, exp.Join))]
+    return {id(table) for one in asked if (table := of_one_row(one)) is not None}
+
+
+def of_one_row(one: Any) -> exp.Table | None:
+    """The table ``one`` reads a single value from by its key, or None when it is another kind of query."""
+    if not isinstance(one, exp.Select) or len(one.expressions) != 1:
+        return None
+    source, args = one.args.get("from_") or one.args.get("from"), one.args
+    if any(v for k, v in args.items() if k not in ("expressions", "from", "from_", "where", "order", "limit")):
+        return None
+    if bool(args.get("order")) != bool(args.get("limit")) or args.get("limit") and args["limit"].expression.name != "1":
+        return None
+    # Added up, or cut to one row where no day says which, it would hide that there are two.
+    value, where = one.expressions[0], args.get("where")
+    plain = value.find(exp.Column) is not None and value.find(exp.Query, exp.AggFunc) is None
+    keyed = where is not None and where.find(exp.EQ) is not None
+    newest = not args.get("limit") or where is not None and where.find(exp.LT, exp.LTE) is not None
+    return source.this if plain and keyed and newest and source and isinstance(source.this, exp.Table) else None
 
 
 def _control_shape(sql: str, ctx: PlanContext) -> list[str]:
