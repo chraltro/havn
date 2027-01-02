@@ -173,6 +173,7 @@ export const BOOK_STRINGS = {
   "match.left": { nb: "Liste", en: "List" },
   "match.right": { nb: "Sammenlignes med", en: "Compared with" },
   "match.month": { nb: "Måned", en: "Month" },
+  "match.choose": { nb: "Velg listen som skal holdes opp mot {list}.", en: "Choose the list to compare with {list}." },
   "match.too_few": {
     nb: "Det trengs to lister med dato og beløp. Koble til en kilde til, eller last opp kontoutskriften.",
     en: "Two lists with dates and amounts are needed. Connect another source, or upload the bank statement.",

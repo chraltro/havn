@@ -74,10 +74,14 @@ class Session:
             "updated_at": self.updated_at,
             "finished": self.finished,
             # Their own words, back to the one who wrote them.
-            "asked": next((x.strip()[:600] for k in ("asks", "change", "typed", "goal") if isinstance(x := self.data.get(k), str)
-                           and x.strip()), None),
+            "asked": next((x.strip()[:600] for x in self._asked() if isinstance(x, str) and x.strip()), None),
             "job": {"status": self.job.get("status")} if self.job else None,
         }
+
+    def _asked(self) -> list:
+        """What was asked, the last first: a change stands among the others once its answer is being built."""
+        said = self.data.get
+        return [said("asks"), said("change"), *(said("feedback") or [])[-1:], said("typed"), said("goal")]
 
     @classmethod
     def from_dict(cls, raw: dict) -> Session:

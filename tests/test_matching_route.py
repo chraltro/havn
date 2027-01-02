@@ -86,6 +86,10 @@ def test_it_opens_on_the_list_that_has_the_same_amounts(c, world):  # noqa: F811
         "CREATE OR REPLACE TABLE landing.sheet_annet AS SELECT DATE '2026-11-02' AS dato, 12.34 AS beløp")
     got = ask(c, h(world, "ed"))
     assert got["right"] == "landing.sheet_kontoutskrift"
+    # A list with other money in it is left for the reader to choose.
+    get_shared_conn().cursor().execute("DROP TABLE landing.sheet_kontoutskrift")
+    alone = ask(c, h(world, "ed"))
+    assert alone["left"] == BOOKS and alone["right"] is None and len(alone["lists"]) > 1
     assert got["lists"].index({"id": "landing.sheet_annet", "label": "Annet"}) < len(got["lists"]) - 1
 
 

@@ -5,7 +5,7 @@ import Notice from "./Notice";
 
 /** What a page shows while it has no data: an outline after a moment, or what went wrong. */
 export default function LoadState({ failure, retry }: { failure: Failure | null; retry: () => void }) {
-  const { t } = useCopy();
+  const { t, why } = useCopy();
   if (!failure)
     return (
       <div className="sv-page">
@@ -20,7 +20,8 @@ export default function LoadState({ failure, retry }: { failure: Failure | null;
   }
   return (
     <Notice title={t("state.load_failed_title")} retry={retry}>
-      {t("state.load_failed")}
+      {/* Somebody who was answered by a server in trouble has a network that works. */}
+      {failure.told ? why(new Error(failure.message)) : t("state.load_failed")}
     </Notice>
   );
 }

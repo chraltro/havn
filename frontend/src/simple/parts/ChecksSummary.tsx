@@ -48,11 +48,13 @@ export default function ChecksSummary({ checks: found, against = [], state, mend
   // What differs because the calculation was changed is one thing to know, and the rest of it is in the list.
   const changed = checks.find((c) => c.id === "calculation_changed");
   const open = changed ? [changed] : together(checks.filter((c) => c.status !== "pass" && !(part && c.id === "sources")).map((c) => ({ ...c, label: c.label.replace(ACCOUNTS, "") })));
+  // What stands in the open is not said once more in the list under it.
+  const said = new Set(changed ? [changed.id] : checks.filter((c) => c.status !== "pass" && !(part && c.id === "sources")).map((c) => c.id));
   return (
     <>
       {open.length > 0 && <ChecksList checks={open} />}
       <Disclosure label={[checksSummary(locale, checks, against, ofTime), mended.length > 0 && (mended.length === 1 ? t("checks.mended", { what: mended[0].split(/: |\.(?:\s|$)/)[0] }) : t("checks.mended_some", { count: mended.length }))].filter(Boolean).join(" ")} words={{ open: t("checks.show"), close: t("checks.hide") }} back>
-        <ChecksList checks={checks} />
+        <ChecksList checks={checks.filter((c) => !said.has(c.id))} />
         {mended.length > 0 && (
           <ul className="sv-moved sv-small">
             {mended.map((x) => (

@@ -139,7 +139,8 @@
 .sv-asked { overflow-wrap: anywhere; }
 .sv-lead > .sv-asked { margin-top: var(--sv-4); }
 .sv-lead { font-size: 1.0625rem; line-height: 1.5; color: var(--sv-soft); max-width: 62ch; margin-bottom: var(--sv-6); }
-h1 + .sv-lead, h1 + .sv-rows, h1 + form > .sv-lead, .sv-account { margin-top: var(--sv-4); }
+.sv-lead:has(+ .sv-small) { margin-bottom: var(--sv-3); }
+.sv-small + .sv-lead, h1 + .sv-lead, h1 + .sv-rows, h1 + form > .sv-lead, .sv-account { margin-top: var(--sv-4); }
 .sv-rows + .sv-small { margin-top: var(--sv-3); }
 .sv-small { font-size: 0.84375rem; color: var(--sv-soft); }
 .sv-section { margin-top: var(--sv-9); }
@@ -707,6 +708,9 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-people > li { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sv-4); align-items: baseline; }
 .sv-people > li > .sv-small:not(button) { grid-row: 2; }
 .sv-people > li > :is(.sv-made, .sv-field-error) { grid-column: 1 / -1; }
+/* With more than one thing to do they stand together on a line of their own. */
+.sv-people > li:has(> .sv-textlink ~ .sv-textlink) { display: flex; flex-wrap: wrap; gap: var(--sv-1) var(--sv-4); }
+.sv-people > li:has(> .sv-textlink ~ .sv-textlink) > :is(.sv-col, .sv-made, .sv-field-error, .sv-small:not(.sv-textlink)) { flex: 1 1 100%; }
 .sv-sees-values { border: 0; margin-top: var(--sv-4); max-height: 60vh; overflow-y: auto; }
 .sv-sees-values legend { font-weight: 500; }
 .sv-sees-values .sv-option { padding: 8px 0; }

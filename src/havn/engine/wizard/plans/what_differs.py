@@ -8,6 +8,7 @@ are as the invoices have them, and the reader is told what the books have more.
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from havn.engine.wizard.copy import pick, t
@@ -20,6 +21,15 @@ _IN = {"nb": "Forskjellen er i {periods}.", "en": "The difference is in {periods
 _AND = {"nb": " og ", "en": " and "}
 
 
+def _in_one(ours: str | None, theirs: str | None, period: str, locale: str) -> str:
+    from havn.engine.wizard.plans.reconcile import written_amount
+
+    left, right = Decimal(ours or 0), Decimal(theirs or 0)
+    amounts = {"left": left, "right": right, "difference": abs(left - right)}
+    return t("check.warn_one", locale, period=period[:1].upper() + period[1:],
+             **{k: written_amount(v, locale) for k, v in amounts.items()})
+
+
 def said(conn, control: dict, metric: Any, grain: str | None, same: Any, **numbers: dict) -> dict[str, str]:
     """The sentences, per language. ``numbers`` are those of ``check.warn_both``, in every language."""
     found = None if control.get("newest") else by_period.of_control(conn, str(control["sql"]), metric, grain, same)
@@ -27,7 +37,11 @@ def said(conn, control: dict, metric: Any, grain: str | None, same: Any, **numbe
     out = {}
     for locale in _IN:
         lines = [t("check.warn_both", locale, **{k: pick(v, locale) for k, v in numbers.items()})]
-        if days and grain and len(days) <= MOST_NAMED:
+        if len(days) == 1:
+            # The reader asked about 2026, and knows neither number of all the years together.
+            period = named(date.fromisoformat(days[0]), str(grain), locale)
+            lines = [_in_one(*found["differs"][days[0]], period, locale)]
+        elif days and grain and len(days) <= MOST_NAMED:
             names = [named(date.fromisoformat(d), grain, locale) for d in days]
             lines.append(_IN[locale].format(periods=_AND[locale].join([", ".join(names[:-1]), names[-1]] if names[1:] else names)))
         lines.append(str(pick(control.get("means"), locale) or ""))

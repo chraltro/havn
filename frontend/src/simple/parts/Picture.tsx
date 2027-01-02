@@ -12,7 +12,7 @@ import { useCopy } from "../context";
 import { cellUnit, headingOf, measured, sentence, whole, withUnit, wordOf } from "../format";
 import { CountedIn } from "../../charts/Tooltip";
 import { ofSeveral } from "../chartLook";
-import { columnLabel } from "../strings";
+import { columnLabel, noName } from "../strings";
 import { whichOf } from "../summary";
 import type { Column, FigureOf, Picture as PictureData } from "../types";
 
@@ -123,7 +123,7 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
           ? t("chart.other")
           : p.split
             ? s.name === null
-              ? t("value.none")
+              ? noName(locale, p.split)
               : p.split_grain
                 ? periodText(locale, s.name, p.split_grain)
                 : String(s.name)
@@ -170,7 +170,7 @@ function Drawn({ picture: p, name, look, marked, caption, measure, height = 240,
           text={text}
           print={680}
         />
-        {alone.length === 1 && <p className="sv-small sv-tile-note">{t("chart.one_slice", { name: alone[0][0] ?? t("value.none") })}</p>}
+        {alone.length === 1 && <p className="sv-small sv-tile-note">{t("chart.one_slice", { name: alone[0][0] ?? noName(locale, p.x ?? undefined) })}</p>}
         {note && <p className="sv-small sv-tile-note">{note}</p>}
       </>
     );

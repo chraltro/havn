@@ -50,7 +50,11 @@ the name: "Revenue (kr)", "Share (%)", "Change (%)", "Orders". Amounts have the 
 name when it is null. Names are in the language of the question, as a person
 would write them. Keep periods as dates. Order by what matters and take at most 12 rows. Leave out rows with a status
 such as cancelled, reversed or test. A column may be hidden from you: a name then comes as a label such as
-[customer_name 1]. Do not filter on such a column.
+[customer_name 1]. Do not filter on such a column. Whoever reads the text sees the name in its place, so a row about a
+customer, a supplier, a product or a person has the column with their name, and the text calls them by that label, never
+by a number, a code or a city.
+What is overdue, unpaid, open or recent is measured on the latest date in the data that belongs to it, such as the
+latest invoice date, as everywhere else in havn, and not on "today". Select that date too, and say it: "On 28 December 2026".
 When what they ask is about one they name, a customer for instance, and that column is hidden from you, you cannot find
 it. Do not say so and do not answer about the others. Answer {"by_name": "..."} alone: the whole question with the name
 as they wrote it, understood without earlier and never with a label in it. It is then answered as a table or a chart,

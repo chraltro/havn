@@ -96,7 +96,7 @@ def test_how_many_numbers_were_worked_out_again_is_said(db, monkeypatch):
     def rows():
         return next(c for c in r.reconcile(db, plan(), METRICS, seed="x", locale="nb") if c["id"] == "drill_sums_match")["detail"]
 
-    assert rows() == "8 tall er regnet ut på nytt fra radene bak. Det er alle"
+    assert rows() == "Alle 8 tall er regnet ut på nytt fra radene de er laget av"
     monkeypatch.setattr(r, "DRILL_S", -1)
     monkeypatch.setattr(r, "SAMPLE_ROWS", 1)
     assert rows() == "6 av 8 tall er regnet ut på nytt fra radene bak"

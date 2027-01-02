@@ -35,6 +35,8 @@ MOST_MONTHS = 36
 LONG_NAME = 20
 #: Lists that are looked into for the one to open on.
 MOST_TRIED = 12
+#: The share of its amounts a list has to have in common with the first to be chosen for the reader.
+ALIKE = 0.25
 
 Fetch = Callable[[str, int], dict]
 Ask = Callable[[str], list[list]]
@@ -103,10 +105,10 @@ def _chosen(found: dict[str, Choice], left: str, right: str, ask: Ask) -> tuple[
     if not one or right in found:
         return one, found.get(right)
     elsewhere = [c for c in found.values() if not c.ledger and c.side.table.startswith("landing.") and c != one]
-    if len(elsewhere) > 1:
-        alike = {c.id: sum(n for n, in ask(lists.alike_sql(one.side, c.side))) for c in elsewhere[:MOST_TRIED]}
-        elsewhere.sort(key=lambda c: -alike.get(c.id, 0))
-    return one, next(iter(elsewhere), None)
+    alike = [(n, has, c) for c in elsewhere[:MOST_TRIED] for n, has in ask(lists.alike_sql(one.side, c.side))]
+    n, has, best = max(alike, key=lambda x: x[0], default=(0, 1, None))
+    # Two lists of other money would open with a large difference that is none.
+    return one, best if n >= ALIKE * (has or 1) else None
 
 
 def _called(found: list[Choice], locale: str) -> list[dict]:

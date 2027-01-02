@@ -1017,7 +1017,8 @@ class TestChange:
             assert "same as before" in step["error"] and "once more" not in step["props"]["choices"]
 
     def test_the_answer_stays_until_the_changed_one_is_confirmed(self, project, provider):
-        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan(), without_credit_notes])
+        put_right = lambda p: {k: v for k, v in without_credit_notes(p).items() if k != "title"}  # noqa: E731
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan(), put_right])
         with client_for(project) as c:
             connect_sample(c)
             body = built(c)
@@ -1027,6 +1028,8 @@ class TestChange:
             body = step_to(c, r.json(), "wrong", text="leave out credit notes", expect="plan_review")
             assert "keep" in [a["id"] for a in body["step"]["actions"]]
             body = step_to(c, body, "build", expect="proposal")
+            # What was asked last, and not the question it all began with, stands over the work.
+            assert body["session"]["asked"] == "leave out credit notes"
             # What it does to the numbers is said before any of them is changed.
             assert body["step"]["props"]["asked"] == "leave out credit notes" and body["step"]["props"]["rows"]
             assert all(r["before"] != r["after"] for r in body["step"]["props"]["rows"])
@@ -1051,6 +1054,25 @@ class TestChange:
             assert kept["goal"] == "revenue per customer (leave out credit notes)"
             assert {x["status"] for x in c.post("/api/simple/answers/revenue-per-customer/check").json()["checks"]} == {"pass"}
         assert fake.purposes() == ["route_question", "build_plan", "route_reply", "build_plan"]
+
+    def test_an_answer_that_was_asked_on_from_is_among_what_was_asked_before(self, project, provider):
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan(), without_credit_notes])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = built(c)
+            first = total(body)
+            body = step_to(c, body, "wrong", text="only the invoices", expect="plan_review")
+            body = step_to(c, step_to(c, body, "build", expect="proposal"), "use", expect="result")
+            step_to(c, body, "confirm", expect="question_done")
+            recent = c.get("/api/simple/home").json()["recent"]
+            assert {r.get("slug") or r["text"] for r in recent} == {"revenue-per-customer", "revenue per customer"}
+            left = next(r["id"] for r in recent if r.get("id"))
+            # It opens as it was, can be saved, and what it is made from is still there.
+            earlier = c.get(f"/api/wizard/sessions/{left}").json()
+            assert earlier["step"]["state"] == "result" and total(earlier) == pytest.approx(first)
+            assert "wz_revenue_by_customer" in relations("gold")
+            step_to(c, earlier, "confirm", expect="question_done")
+            assert answer_file(project, "revenue-per-customer-2")["goal"] == "revenue per customer"
 
     @pytest.mark.parametrize("only", ["", "amount_ex_vat > 0"])
     def test_other_steps_of_time_are_held_against_the_same_time(self, project, provider, only):

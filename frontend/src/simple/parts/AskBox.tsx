@@ -72,9 +72,12 @@ export function ReadyOnPhone(props: Ready) {
 }
 
 /** The question first: typed, or one of the ready ones. */
+/** What stands there unsent: somebody who looks at another page first finds it again. In memory only. */
+let typed = "";
+
 export default function AskBox({ ready, busy, first, lead, children, asked, onAsk, waiting, onTakeBack }: Props) {
   const { t } = useCopy();
-  const [text, setText] = useState(() => (waiting && "text" in waiting.ask ? waiting.ask.text : ""));
+  const [text, setText] = useState(() => (waiting && "text" in waiting.ask ? waiting.ask.text : typed));
   const [empty, setEmpty] = useState(false);
   const says = useId();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -85,8 +88,10 @@ export default function AskBox({ ready, busy, first, lead, children, asked, onAs
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (busy || waiting) return;
-    if (text.trim()) onAsk({ text: text.trim() });
-    else {
+    if (text.trim()) {
+      typed = "";
+      onAsk({ text: text.trim() });
+    } else {
       setEmpty(true);
       field.current?.focus();
     }
@@ -106,7 +111,7 @@ export default function AskBox({ ready, busy, first, lead, children, asked, onAs
           disabled={busy || !!waiting}
           aria-describedby={empty ? says : undefined}
           onChange={(now) => {
-            setText(now);
+            setText((typed = now));
             setEmpty(false);
           }}
         />

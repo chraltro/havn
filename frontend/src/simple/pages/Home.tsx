@@ -45,6 +45,8 @@ const OPEN = {
   load_source: "home.open_load_source",
 } as const;
 
+/** Answers that are listed for somebody who cannot ask. */
+const NEWEST = 6;
 /** Answers that are held against what the reader saw last. */
 const MOVED = 8;
 /** Answers that are read before anybody opens them, after the page itself is done. */
@@ -431,6 +433,22 @@ export default function Home() {
         </ActionBar>
       )}
       {front && !board && !chosen.length && !data.first_number && data.answers.length > 0 && <p className="sv-small sv-empty-front">{t("home.none_front")}</p>}
+      {/* Whoever only reads has nothing to ask here, and would else see nothing of what the others have made. */}
+      {front && !data.can_ask && !board && !chosen.length && data.answers.length > 0 && (
+        <section className="sv-section">
+          <h2>{t("home.newest")}</h2>
+          <ul className="sv-rows sv-recent">
+            {data.answers.slice(0, NEWEST).map((a) => (
+              <li key={a.slug}>
+                <Link className="sv-textlink" href={`/simple/a/${encodeURIComponent(a.slug)}`}>
+                  {a.title}
+                </Link>
+                {a.updated_at && <span className="sv-small">{when(locale, a.updated_at)}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {open.length > 0 && (
         <ul className="sv-rows sv-open">
           {open.slice(0, allOpen ? undefined : 1).map((s) => (

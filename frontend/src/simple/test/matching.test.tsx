@@ -89,8 +89,14 @@ describe("two lists held against each other", () => {
     expect(calls[0].at).toContain("left=books&right=shop");
   });
 
-  it("says what is needed when there is only one list", async () => {
+  it("leaves the other list to be chosen when none of them is about the same money", async () => {
     await open(() => ({ body: data({ right: null, result: null, months: [], month: null }) }));
+    expect(await screen.findByText(/^Velg listen som skal holdes opp mot/)).toBeInTheDocument();
+    expect(screen.getAllByRole("combobox")).toHaveLength(2);
+  });
+
+  it("says what is needed when there is only one list", async () => {
+    await open(() => ({ body: data({ lists: data().lists.slice(0, 1), right: null, result: null, months: [], month: null }) }));
     expect(await screen.findByText(/Det trengs to lister med dato og beløp/)).toBeInTheDocument();
   });
 });

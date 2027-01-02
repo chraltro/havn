@@ -27,7 +27,7 @@ def asked(project_dir: Path, user: str, locale: str, about: Callable) -> list[di
         if s.kind != "new_question" or not (s.state in READY or is_kept(s)):
             continue
         said = about(s)
-        if said.get("about") and (s.data.get("change") or s.data.get("replaces")):
+        if said.get("about") and any(s.data.get(k) for k in ("change", "replaces", "feedback")):
             # "Per month instead" says nothing by itself: the answer it became has a name.
             said = {**said, "about": pick((s.data.get("plan") or {}).get("title"), locale) or said["about"], "changed": True}
         out.append({"id": s.id, "text": said.get("about"), "private": bool(said.get("private")),

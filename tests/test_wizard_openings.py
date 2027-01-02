@@ -233,6 +233,7 @@ MONTHS = [date(2026, 12 - i, 1) for i in range(12)] + [date(2025, 12 - i, 1) for
     ("Sales per month in Q3", "month", {"period": "2026-07-01"}, date(2026, 9, 1)),
     ("Salg per måned i 2025", "month", {"period": "2025-01-01"}, date(2025, 12, 1)),
     # One period that is named is the one the question is about, and so is the newest where none is.
+    ("Salg i 2025 (Vis det måned for måned)", "month", {"period": "2025-12-01"}, date(2025, 12, 1)),
     ("Hva solgte vi for i mars?", "month", {"period": "2026-03-01", "title": {"nb": "Salg per måned"}}, None),
     ("Salg per måned", "month", {}, None),
 ])

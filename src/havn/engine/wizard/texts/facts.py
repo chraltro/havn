@@ -525,9 +525,15 @@ class _Lines:
         # A line about too few persons has no number here, and is there all the same.
         held_back = sum(1 for r in self._rows(self.facts.asked) if r[self.at[self.facts.first.lower()]] is None) \
             if small_groups.RULE in self.facts.answer else 0
+        # What has no customer is a line of the answer, and none of its customers.
+        without = [k for k in order if k == (None,)]
         out: dict[str, Any] = {"split_by": ", ".join(self.facts.name(d) for d in self.dims),
                                "order": "smallest first" if self.lowest_first else "largest first",
-                               "number_of_lines": len(self.value) + held_back, "lines": [self._line(k) for k in order[:TOP]]}
+                               "number_of_lines": len(self.value) + held_back - len(without),
+                               "lines": [self._line(k) for k in order[:TOP]]}
+        if without:
+            out["one_more_line"] = {**self._line(without[0]),
+                                    "about": "what belongs to no name; never count it as one of them"}
         if held_back:
             out["lines_not_shown"] = held_back
         if last := rest[-ENDS:]:

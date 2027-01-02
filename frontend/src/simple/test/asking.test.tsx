@@ -68,10 +68,10 @@ describe("a question asked without network", () => {
       body.session.revision += written ? 1 : 0;
       return { body };
     });
-    expect(await screen.findByText(/skriver om tallene/)).toBeInTheDocument();
+    expect(await screen.findByText(/skriver en tekst om dem/)).toBeInTheDocument();
     written = true;
     expect(await screen.findByText("Oslo er størst.", undefined, { timeout: 4000 })).toBeInTheDocument();
-    expect(screen.queryByText(/skriver om tallene/)).toBeNull();
+    expect(screen.queryByText(/skriver en tekst om dem/)).toBeNull();
   });
 
   it("is kept, said without alarm, and sent once when the network is back", async () => {

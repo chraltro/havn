@@ -336,7 +336,7 @@ def test_checks_made_again_for_a_report_know_the_sources_by_name(shop, monkeypat
             "rows": {"en": "lines", "nb": "linjer"}, "finds": {"en": "an order", "nb": "en ordre"}}
     answer(project, "rev", "revenue", links=[{"left": "landing.sheet_budget", **link}, {"left": "landing.shop_line", **link}])
     found = {c["id"]: c["label"] for c in one(shop, "rev", "month:2026-11")["checks"] if c["id"].startswith("link")}
-    assert found == {"link_1": "Link between Budget 2026 and The shop"}, "two tables of one source are no link to check"
+    assert found == {"link_1": "Link between Budget 2026 and The shop (lines)"}, "two tables of one source are no link to check"
     assert [c["id"] for c in answers.load_checks(project, "rev")["checks"] if c["id"].startswith("link")] == ["link_1"]
 
 

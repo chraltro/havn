@@ -362,11 +362,11 @@ export default function Dashboard({ id }: { id: string }) {
 
   if (!data) return <LoadState failure={failure} retry={reload} />;
 
-  const pick = async (next: string | null) => {
+  const pick = async (next: string | null, all = edit) => {
     const usual = next === null || (next === data.usual_period && !data.own_periods);
     setChosen(next ?? data.usual_period ?? null);
     setWaiting(true);
-    if (edit || usual) {
+    if (all || usual) {
       // The dashboard's own, for everybody who has not chosen one.
       period.current = null;
       forgetPeriod(id);
@@ -374,7 +374,7 @@ export default function Dashboard({ id }: { id: string }) {
       period.current = next;
       choosePeriod(id, next);
     }
-    if (edit && !usual) {
+    if (all && !usual) {
       await save(null, () => dashboards.change(id, { period: next }, locale), true);
       setWaiting(false);
       return;
@@ -595,14 +595,23 @@ export default function Dashboard({ id }: { id: string }) {
           </>
         )}
         <div className="sv-dash-tools">
-          {!empty && <PeriodPicker period={data.period} chosen={waiting && chosen ? chosen : data.period.id} own={eachItsOwn} onPick={pick} />}
+          {!empty && <PeriodPicker period={data.period} chosen={waiting && chosen ? chosen : data.period.id} own={eachItsOwn} onPick={(next) => void pick(next)} />}
           {ShowSomebody && data.can.share && !empty && !edit && (
             <ShowSomebody as="link" kind="dashboard" about={id} title={data.title} say={setNote} />
           )}
           {more}
         </div>
         {!empty && <FilterStrip board={data} picked={chose} onPick={choose} onView={view} />}
-        {!empty && !edit && !waiting && !eachItsOwn && <OwnChoice period={data.period} usual={data.usual_period} mine={data.own_periods && !!chosenPeriod(id)} onPick={pick} onBack={() => pick(null)} />}
+        {!empty && (!edit || !!chosenPeriod(id)) && !waiting && !eachItsOwn && (
+          <OwnChoice
+            period={data.period}
+            usual={data.usual_period}
+            mine={data.own_periods && !!chosenPeriod(id)}
+            onPick={(next) => void pick(next)}
+            onBack={() => pick(null)}
+            onAll={data.can.change ? () => pick(data.period.id, true) : undefined}
+          />
+        )}
         {by && (
           <p className="sv-small" role="status">
             {t(by.undone ? "dash.others_undid" : "dash.others", { who: by.who, what: by.what })}

@@ -53,13 +53,15 @@ interface Choice {
   mine?: boolean;
   onPick: (id: string) => void;
   onBack: () => void;
+  /** Makes it the page's own, for somebody who may change the page. */
+  onAll?: () => void;
 }
 
 /**
  * Says that the month that is running is left out of the last twelve, or that the period shown is the reader's own.
  * One press for the other. Nothing when there is nothing to say.
  */
-export function OwnChoice({ period, usual, mine, onPick, onBack }: Choice) {
+export function OwnChoice({ period, usual, mine, onPick, onBack, onAll }: Choice) {
   const { locale, t } = useCopy();
   const name = usePeriodName();
   const running = runningMonth(period);
@@ -83,6 +85,13 @@ export function OwnChoice({ period, usual, mine, onPick, onBack }: Choice) {
       {own && (
         <span className="sv-noprint">
           {t("period.yours")}{" "}
+          {onAll && (
+            <>
+              <button type="button" className="sv-textlink" onClick={onAll}>
+                {t("period.to_all")}
+              </button>{" "}
+            </>
+          )}
           <button type="button" className="sv-textlink" onClick={onBack}>
             {mine ? t("period.back_own") : t("period.back_to", { period: name(usual!) })}
           </button>

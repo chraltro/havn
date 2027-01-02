@@ -53,6 +53,7 @@ from havn.engine.wizard.flows.question.shared import (
     sources_behind,
     user_of,
 )
+from havn.engine.wizard.flows.question.stays import let_go
 from havn.engine.wizard.numbers import (
     left_empty,
     money,
@@ -562,7 +563,7 @@ def confirm_answer(ctx: Ctx, *, replace: bool = False) -> None:
                                      session_id=ctx.session.id, columns=columns_by_relation(ctx))
         except Exception:  # noqa: BLE001
             logger.warning("No registry candidate for answer %s", slug, exc_info=True)
-    undo_later(ctx, (ctx.data.get("before") or {}).get("build"))
+    let_go(ctx, ctx.data.get("before"), undo_later)
     # The way shared costs are divided here is the company's from now on.
     kept = splitting.keep(ctx.rt.project_dir, plan["answer"], ctx.locale)
     ctx.data["files"] = [f"simple/answers/{slug}.yml", *built_files, *(["simple/rules.yml"] if kept else [])]

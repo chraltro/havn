@@ -4,7 +4,7 @@ import { ChartActions } from "../../charts/Card";
 import type { Stop } from "../../charts/Frame";
 import { Choose, Saving } from "../../charts/Held";
 import { useCopy } from "../context";
-import { columnLabel, tr } from "../strings";
+import { columnLabel, noName, tr } from "../strings";
 import { covers } from "../download";
 import { nameBeside } from "../rowsOf";
 import { cell, countedWord, decimals, isNumeric, isYesterday, measuredAs, numbered, period } from "../format";
@@ -57,6 +57,16 @@ export function askedFirst(table: Table, headline: Headline | null): Table {
   return { ...table, rows: [...table.rows.filter(own), ...table.rows.filter((r) => !own(r))] };
 }
 
+/** Only the rows of the period the answer is about, when it is about names in one period and the table has others too. */
+export function ofPeriod(table: Table, headline: Headline | null): Table | null {
+  const p = headline?.picture;
+  if (!p || !headline.period || headline.comparison || p.grain || p.split || p.x === headline.grain || table.totals || table.stops || table.at) return null;
+  const i = table.columns.findIndex((c) => c.name === headline.grain);
+  const at = headline.period.slice(0, 10);
+  const rows = i < 0 ? [] : table.rows.filter((r) => String(r[i]).slice(0, 10) === at);
+  return rows.length && rows.length < table.rows.length ? { ...table, rows, row_count: rows.length } : null;
+}
+
 interface Props {
   title: string;
   headline: Headline | null;
@@ -105,6 +115,7 @@ interface Props {
 export default function ResultView({ title, company, headline, explained, caveat, onCard, stars, table, fileTable, chart, checks, against, time, checksState, dated, method, before, last, shownAs, drillParams, opens, loadDrill, addressOf, figure, onCurrency }: Props) {
   const { locale, t } = useCopy();
   const [at, setAt] = useState<DrillAt | null>(null);
+  const [every, setEvery] = useState(false);
   const part = !!time && time.id !== "all";
   const holds = headline && chartHolds(locale, headline);
   const measure = headline?.metric ?? [chart?.y ?? []].flat()[0] ?? null;
@@ -135,7 +146,7 @@ export default function ResultView({ title, company, headline, explained, caveat
       places: decimals(table.rows.map((r) => r[i]), table.columns[i], true),
       where: [...from]
         .sort((a, b) => a.at - b.at)
-        .map((f) => [cell(locale, row[f.at], table.columns[f.at]) || t("value.none"), nameBeside(locale, table, row, f.at)].filter((x, n) => x && (!n || !said.includes(x))))
+        .map((f) => [cell(locale, row[f.at], table.columns[f.at]) || noName(locale, table.columns[f.at].name, table.columns[f.at].label), nameBeside(locale, table, row, f.at)].filter((x, n) => x && (!n || !said.includes(x))))
         .map((x, n) => (x.length > 1 ? x.join(" ") : numbered(locale, x[0], table.columns[from[n].at])))
         .concat(name !== measure && name ? columnLabel(locale, name, table.columns[i].label) : [])
         .join(", "),
@@ -178,11 +189,24 @@ export default function ResultView({ title, company, headline, explained, caveat
   const inChart = !!opening && (chart?.type === "table" ? inTable : drawsNames(opening, headline?.picture));
   // What somebody has written of it goes before the page's own words.
   const theirs = explained?.text;
+  // Who asked about one year gets the rows and the sum of that year first, and can ask for the rest.
+  const asked = ofPeriod(table, headline);
+  const listed = (asked && !every ? asked : null) ?? askedFirst(table, headline);
+  const filed = (asked && !every ? ofPeriod(fileTable ?? table, headline) : null) ?? askedFirst(fileTable ?? table, headline);
   const rows = (
     <>
+      {asked && (
+        <label className="sv-shown-as sv-noprint">
+          <span className="sv-small">{t("answer.rows_of")}</span>
+          <select className="sv-btn sv-btn-row" value={every ? "every" : "asked"} onChange={(e) => setEvery(e.target.value === "every")}>
+            <option value="asked">{period(locale, headline!.period!, headline!.grain!)}</option>
+            <option value="every">{t("answer.rows_every")}</option>
+          </select>
+        </label>
+      )}
       {table.rows.some((row) => canOpen(row)) && <p className="sv-small sv-hint sv-noprint">{t("answer.drill_hint")}</p>}
-      <DataTable table={askedFirst(table, headline)} label={title} openColumn={opening ? table.columns.find((c) => isNumeric(c.type))?.name : measure} canOpen={canOpen} onOpen={open} asked={chart} amounts={headline?.look?.amounts} />
-      <Download title={title} named={[covers(locale, table, headline), company]} table={askedFirst(fileTable ?? table, headline)} about={[company, ...(opening ? openingLines(opening) : [headline && figureText(locale, headline)]), caveat, checks.length && !checksState ? checksSummary(locale, worthSaying(checks), against ?? [], part) : null]} />
+      <DataTable key={String(every)} table={listed} label={title} openColumn={opening ? table.columns.find((c) => isNumeric(c.type))?.name : measure} canOpen={canOpen} onOpen={open} asked={chart} amounts={headline?.look?.amounts} />
+      <Download title={title} named={[covers(locale, listed, headline), company]} table={filed} about={[company, ...(opening ? openingLines(opening) : [headline && figureText(locale, headline)]), caveat, checks.length && !checksState ? checksSummary(locale, worthSaying(checks), against ?? [], part) : null]} />
     </>
   );
   // Someone who asked for a table gets it where the chart would stand, and not once more further down.

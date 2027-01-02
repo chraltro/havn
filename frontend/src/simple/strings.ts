@@ -379,7 +379,7 @@ export const STRINGS = {
   "checks.passed": { nb: "{count|kontroll|kontroller} stemmer", en: "{count|check agrees|checks agree}" },
   "checks.failed": { nb: "{count|kontroll|kontroller} stemmer ikke", en: "{count|check does|checks do} not agree" },
   "checks.noted": { nb: "{count|kontroll|kontroller} har en merknad", en: "{count|check has|checks have} a note" },
-  "checks.missing": { nb: "{count|rad|rader} uten treff", en: "{count|row|rows} without a match" },
+  "checks.missing": { nb: "{count|rad|rader} står igjen uten det de hører til", en: "{count|row|rows} left over without what they belong to" },
   "names.line": { nb: "{name}: svarene viser {count} ulike tall.", en: "{name}: the answers show {count} different numbers." },
   "names.show": { nb: "Se hvorfor", en: "See why" },
   "names.hide": { nb: "Skjul", en: "Hide" },
@@ -416,7 +416,7 @@ export const STRINGS = {
   },
   "checks.none": { nb: "Ikke kontrollert ennå.", en: "Not checked yet." },
   "check.pass": { nb: "Stemmer", en: "Agrees" },
-  "check.missing": { nb: "{count} mangler", en: "{count} missing" },
+  "check.missing": { nb: "{count} står igjen", en: "{count} left over" },
   "check.warn": { nb: "Avvik", en: "Differs" },
   "check.not_all": { nb: "ikke helt", en: "not all of it" },
   "check.fail": { nb: "Stemmer ikke", en: "Does not agree" },
@@ -491,8 +491,11 @@ export const STRINGS = {
     nb: "Claude har tatt noen valg for å svare. Spør du igjen, kan svaret bli litt annerledes.",
     en: "Claude made some choices to answer this. Ask again and the answer may differ a little.",
   },
+  "answer.rows_of": { nb: "Periode", en: "Period" },
+  "answer.rows_every": { nb: "Alle perioder", en: "All periods" },
   "answer.rows": { nb: "Vis tallene", en: "Show the numbers" },
   "answer.rows_close": { nb: "Skjul tallene", en: "Hide the numbers" },
+  "answers.loaded": { nb: "tall hentet {when}", en: "numbers loaded {when}" },
   "answer.built": { nb: "Regnet ut {built}, data hentet {synced}.", en: "Calculated {built}, data loaded {synced}." },
   "answer.built_only": { nb: "Regnet ut {built}.", en: "Calculated {built}." },
   "answer.excel": { nb: "Last ned som Excel", en: "Download as Excel" },
@@ -523,7 +526,7 @@ export const STRINGS = {
   "explain.edit_save": { nb: "Lagre teksten", en: "Save the text" },
   "explain.model": { nb: "språkmodellen", en: "the language model" },
   "explain.write": { nb: "La språkmodellen skrive hva tallene sier", en: "Have the language model write what the numbers say" },
-  "explain.writing": { nb: "Språkmodellen skriver om tallene.", en: "The language model is writing about the numbers." },
+  "explain.writing": { nb: "Tallene er ferdige. Språkmodellen skriver en tekst om dem.", en: "The numbers are ready. The language model is writing a text about them." },
   "explain.failed": { nb: "Det ble ingen tekst denne gangen. Tallet står som før.", en: "There is no text this time. The number stands as before." },
 
   "sources.title": { nb: "Datakilder", en: "Data sources" },
@@ -926,6 +929,7 @@ export const STRINGS = {
   "present.pace": { nb: "Hvor lenge hver side står", en: "How long each page stays" },
   "present.seconds": { nb: "{count} sekunder", en: "{count} seconds" },
   "present.end": { nb: "Avslutt", en: "End" },
+  "home.newest": { nb: "Nyeste svar", en: "Newest answers" },
   "home.none_front": { nb: "Forsiden din er tom. Åpne et svar eller et dashbord og velg «Legg på forsiden» under Mer.", en: "Your front page is empty. Open an answer or a dashboard and choose “Add to front page” under More." },
   "answer.on_front": { nb: "Lagt på forsiden din.", en: "Added to your front page." },
   "answer.off_front": { nb: "Tatt bort fra forsiden din.", en: "Removed from your front page." },
@@ -963,9 +967,10 @@ export const STRINGS = {
   "bin.back": { nb: "Hent tilbake", en: "Bring back" },
   "bin.back_named": { nb: "Hent tilbake {title}", en: "Bring back {title}" },
   "bin.gone": { nb: "{title} er slettet.", en: "{title} is deleted." },
-  "period.yours": { nb: "Ditt valg.", en: "Your choice." },
+  "period.yours": { nb: "Bare du ser denne perioden.", en: "Only you see this period." },
+  "period.to_all": { nb: "Bruk den for alle", en: "Use it for everybody" },
   "period.each_own": { nb: "Velg periode", en: "Choose a period" },
-  "period.back_own": { nb: "Tilbake til perioden hvert svar har selv", en: "Back to the period each answer has itself" },
+  "period.back_own": { nb: "La hvert svar ha sin egen periode", en: "Let each answer have its own period" },
   "period.back_to": { nb: "Tilbake til {period}", en: "Back to {period}" },
   "period.for_all": { nb: "Perioden du velger nå, gjelder for alle.", en: "The period you choose now is for everyone." },
   "theme.look": { nb: "Utseende", en: "Look" },
@@ -1152,7 +1157,7 @@ export const STRINGS = {
   },
   "tile.empty_always": { nb: "Svaret har ingen tall ennå.", en: "The answer has no numbers yet." },
   "tile.failed": { nb: "Tallet kunne ikke hentes.", en: "The number could not be loaded." },
-  "tile.hidden": { nb: "Du har ikke tilgang til tallene i dette svaret.", en: "You do not have access to the numbers in this answer." },
+  "tile.hidden": { nb: "Svaret bygger på noe som er skjult her, for eksempel navn på kunder.", en: "This answer rests on something that is hidden here, such as the names of customers." },
   "tile.deleted": { nb: "Svaret er slettet.", en: "The answer has been deleted." },
   "tile.updated": { nb: "Oppdatert {when}.", en: "Updated {when}." },
   "tile.refreshing": { nb: "Oppdateres nå.", en: "Updating now." },
@@ -1421,6 +1426,8 @@ export const STRINGS = {
   "findings.may_differ": { nb: "Skrevet av en språkmodell ut fra tallene. Et nytt forsøk kan trekke frem andre ting.", en: "Written by a language model from the numbers. Another try may bring up other things." },
 
   "value.none": { nb: "tom", en: "empty" },
+  "value.a_name": { nb: "navn", en: "name" },
+  "value.without": { nb: "uten {what}", en: "no {what}" },
 
   "chart.one_desc": { nb: "den største", en: "the largest" },
   "chart.some_desc": { nb: "de {count} største", en: "the {count} largest" },
@@ -1873,6 +1880,13 @@ export function tr(locale: Locale, id: StringId, values?: Record<string, string 
     return one === undefined ? value : `${value} ${value === "1" ? one : many}`;
   });
 }
+
+/** What stands where a name is missing: "uten kunde", so that nobody takes it for the name of one. */
+export const noName = (locale: Locale, name?: string, label?: string): string => {
+  // A column that nobody has given a word for would be "uten cust name".
+  const known = label || (name && `column.${name.toLowerCase().replace(/_\d+$/, "")}` in STRINGS);
+  return tr(locale, "value.without", { what: known ? columnLabel(locale, name!, label).toLowerCase() : tr(locale, "value.a_name") });
+};
 
 /** A column's name in words: the answer's own word for it, else a known one translated, else the name as written. */
 export function columnLabel(locale: Locale, name: string, label?: string): string {

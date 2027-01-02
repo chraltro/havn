@@ -34,7 +34,8 @@ MAX_MODELS_DESCRIBED = 30
 MOST_ROWS = 3
 MOST_STEPS = 2
 #: What makes up one version of the answer: its plan, and what was built and checked from it.
-VERSION = ("plan", "plan_source", "playbook_id", "checks", "build", "feedback", "saved", "twice")
+VERSION = ("plan", "plan_source", "playbook_id", "checks", "build", "feedback", "saved", "twice",
+           "explanation")
 #: ``(id, copy key, cron)``; ``None`` means the job only runs when asked.
 SCHEDULES = (
     ("daily", "schedule.daily", "0 6 * * *"),

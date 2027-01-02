@@ -206,7 +206,7 @@ export default function Matching(asked: Asked) {
     <div className="sv-page">
       <Heading name={t("match.title")} />
       <p className="sv-lead">{t("match.text")}</p>
-      {!on.left || !on.right ? (
+      {!on.left || on.lists.length < 2 ? (
         <p>
           {t("match.too_few")}{" "}
           <Link className="sv-textlink" href="/simple/sources">
@@ -231,7 +231,9 @@ export default function Matching(asked: Asked) {
             />
           )}
           {data?.gone && <p role="status">{t("match.gone")}</p>}
-          {data?.result ? (
+          {data && !data.right ? (
+            <p role="status">{t("match.choose", { list: named(data.left) })}</p>
+          ) : data?.result ? (
             <Result of={data.result} month={data.month!} left={named(data.left)} right={named(data.right)} />
           ) : data ? (
             <p role="status">

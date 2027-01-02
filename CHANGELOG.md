@@ -12,6 +12,16 @@ All notable changes to havn are documented in this file.
   check “Invoiced excluding VAT”". It needs Claude Code as the provider; the others answer all at once.
 
 ### Changed
+- An answer somebody has gone on from stays among what they have asked before, when the next one is about something else.
+  It used to go when a new question was asked under it.
+- "Month by month in 2026" shows the whole of 2026, on the answer and on a dashboard. It used to show December.
+- When a check differs in one period only, it says which and both numbers of it, and not the total of every year.
+- The table behind an answer about one period opens with the names of that period. All periods are one choice away.
+- What is invoiced is held against the ledger more often, also when the number is made for a dashboard.
+- "Compare two lists" opens with two lists only when they have amounts in common, and else asks for the other one.
+- Whoever may change a dashboard can make the period they have chosen the one everybody sees, with one press.
+- Someone who can only read answers finds the newest ones on an empty front page.
+- A question that is not sent yet is still there after a look at another page.
 - A question is sent back to the language model less often before it is answered: a check of a part now counts for every
   number the part is in, and a year named in the question is the period shown.
 - A code typed wrong in the source, such as a letter O for a 0 in a job number, is not put right on a guess. Its rows are
@@ -29,6 +39,13 @@ All notable changes to havn are documented in this file.
   withheld from wages. Answers that are saved already have it too.
 
 ### Fixed
+- Someone with only the simple view got an error, in English, when they opened "To be reviewed".
+- What is overdue is measured on the same day in an answer in words as in any other, and says which. Customers are called
+  by their name there, also when names are hidden from the language model.
+- While a later question is worked out, that question stands on the page, and not the first one.
+- An amount that belongs to no customer is called "no customer", and is not counted as one of the customers.
+- A server error is no longer said to be a missing network.
+- The list of answers says that its times are of the numbers. The list of people is in order on a phone.
 - The panel behind a number that is something less something else shows what it is made of also when the amounts lie in
   one column: invoices, less materials, less hours.
 - A tile on a dashboard is not called "Earned per customer 2" when the first one is not there.

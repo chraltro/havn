@@ -75,7 +75,7 @@ describe("a chart of several numbers", () => {
 
   it("says what a split leaves out, and tells the rest from what has no name", () => {
     show(<Picture picture={split} name="Omsetning" />);
-    expect(legend()).toEqual(["Verktøy", "tom", "Andre"]);
+    expect(legend()).toEqual(["Verktøy", "uten navn", "Andre"]);
     expect(screen.getByText("De 2 største av 9. Resten er lagt sammen som Andre. Størst regnet over hele tiden diagrammet viser.")).toBeInTheDocument();
   });
 

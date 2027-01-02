@@ -481,13 +481,23 @@ describe("the period of the board and one's own", () => {
     const d = board({ usual_period: usual });
     const calls = serve(answers({ ...d, period: { ...d.period, id: "last_year" } }));
     show(<Dashboard id={ID} />);
-    expect(await screen.findByText(/^Ditt valg\./)).toBeInTheDocument();
+    expect(await screen.findByText(/^Bare du ser denne perioden\./)).toBeInTheDocument();
     const before = calls.length;
     await userEvent.setup().click(screen.getByRole("button", { name: /^Tilbake til/ }));
     await waitFor(() => expect(localStorage.getItem(`havn_simple_period_${ID}`)).toBe(""));
     // The page reads other periods ahead as well.
     await waitFor(() => expect(calls.slice(before).some((c) => c.at.startsWith(`GET ${AT}`) && !c.at.includes("period="))).toBe(true));
     expect(sent(calls)).toEqual([]);
+  });
+
+  it("makes the reader's own period the one everybody sees, with one press", async () => {
+    localStorage.setItem(`havn_simple_period_${ID}`, "last_year");
+    const d = board({ usual_period: usual });
+    const calls = serve(answers({ ...d, period: { ...d.period, id: "last_year" } }));
+    show(<Dashboard id={ID} />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Bruk den for alle" }));
+    await waitFor(() => expect(JSON.stringify(sent(calls))).toContain('"period":"last_year"'));
+    expect(localStorage.getItem(`havn_simple_period_${ID}`)).toBe("");
   });
 
   it("says which days a period that follows the calendar is", async () => {
@@ -498,7 +508,7 @@ describe("the period of the board and one's own", () => {
 
   it("says nothing when it is the board's own", async () => {
     await open(board({ usual_period: usual }));
-    expect(screen.queryByText(/Ditt valg/)).toBeNull();
+    expect(screen.queryByText(/Bare du ser/)).toBeNull();
   });
 
   it("says that the running month is left out of the last twelve, and adds it with one press", async () => {
@@ -741,7 +751,7 @@ describe("one tile", () => {
   it("says why it has no number", () => {
     for (const [problem, words] of Object.entries({
       empty: "Ingen tall i denne perioden.",
-      hidden: "Du har ikke tilgang til tallene i dette svaret.",
+      hidden: "Svaret bygger på noe som er skjult her, for eksempel navn på kunder.",
       failed: "Tallet kunne ikke hentes.",
       deleted: "Svaret er slettet.",
     }))

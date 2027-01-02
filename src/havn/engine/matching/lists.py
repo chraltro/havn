@@ -117,13 +117,15 @@ def days_sql(side: Side) -> str:
 
 
 def alike_sql(side: Side, other: Side) -> str:
-    """How many of the amounts in ``other`` are in ``side`` too, whichever way each of them counts."""
+    """How many of the amounts in ``other`` are in ``side`` too, whichever way each of them counts, and how many
+    it has."""
     def amount(s: Side) -> str:
         return f"ABS(CAST(ROUND({quote_identifier(s.amount)} * 100) AS BIGINT))"
 
-    return (f"SELECT COUNT(DISTINCT {amount(other)}) AS alike FROM {_from(other)} "
-            f"WHERE {amount(other)} IN (SELECT {amount(side)} FROM {_from(side)} "
-            f"WHERE {quote_identifier(side.amount)} IS NOT NULL{_kept(side)}){_kept(other)}")
+    return (f"SELECT COUNT(DISTINCT {amount(other)}) FILTER ({amount(other)} IN "
+            f"(SELECT {amount(side)} FROM {_from(side)} "
+            f"WHERE {quote_identifier(side.amount)} IS NOT NULL{_kept(side)})) AS alike, "
+            f"COUNT(DISTINCT {amount(other)}) AS has FROM {_from(other)} WHERE TRUE{_kept(other)}")
 
 
 def _from(side: Side) -> str:

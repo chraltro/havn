@@ -384,6 +384,32 @@ describe("the first page", () => {
     expect(window.location.pathname).toBe("/simple/new/ws_new");
   });
 
+  it("shows a reader with an empty front page the newest answers, and nobody else", async () => {
+    const answers = structuredClone(fixtures.home.answers).map((a: object) => ({ ...a, front: null }));
+    await visit("/simple", home({ answers, first_number: null, can_ask: false, can_connect: false }));
+    const newest = (await screen.findByRole("heading", { name: "Nyeste svar" })).closest("section")!;
+    expect(within(newest).getAllByRole("link")[0]).toHaveAttribute("href", `/simple/a/${answers[0].slug}`);
+    cleanup();
+    await visit("/simple", home({ answers, first_number: null }));
+    await screen.findByRole("textbox");
+    expect(screen.queryByRole("heading", { name: "Nyeste svar" })).toBeNull();
+  });
+
+  it("keeps a question that is not sent when another page is looked at", async () => {
+    const { user } = await visit("/simple", home());
+    await user.type(await screen.findByRole("textbox"), "Hva solgte vi");
+    cleanup();
+    await visit("/simple", home());
+    const box = await screen.findByRole("textbox");
+    expect(box).toHaveValue("Hva solgte vi");
+    await user.clear(box);
+  });
+
+  it("does not blame the network when the server is the one in trouble", async () => {
+    await visit("/simple", () => ({ status: 500, body: { detail: "boom" } }));
+    expect(await screen.findByText("Noe gikk galt på serveren. Prøv igjen.")).toBeInTheDocument();
+  });
+
   it("offers a reader nothing but to arrange their own page", async () => {
     await visit("/simple", home({ can_ask: false, can_connect: false }));
     await screen.findByRole("link", { name: /Omsetning/ });
@@ -582,7 +608,7 @@ describe("an answer", () => {
       return calls.some((c) => c.at.includes("/wizard/sessions/")) ? answer({ explanation: TEXT }) : answer({ can });
     });
     await user.click(await screen.findByRole("button", { name: /^La språkmodellen skrive/ }));
-    expect(await screen.findByText(/skriver om tallene/)).toBeInTheDocument();
+    expect(await screen.findByText(/skriver en tekst om dem/)).toBeInTheDocument();
     expect(await screen.findByText(TEXT.text, {}, { timeout: 5000 })).toBeInTheDocument();
   });
 

@@ -155,7 +155,8 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Du har ikke tilgang til å stille nye spørsmål. Be en administrator om tilgang.",
         "en": "You do not have access to ask new questions. Ask an administrator for access.",
     },
-    "progress.waiting_gate": {"nb": "Venter på en annen kjøring", "en": "Waiting for another run"},
+    "progress.waiting_gate": {"nb": "Venter til noe annet er ferdig, for eksempel henting av nye tall",
+                              "en": "Waiting for something else to finish, such as fetching new numbers"},
     # --- new_source ----------------------------------------------------------
     "choose_source.title": {"nb": "Hvor ligger dataene?", "en": "Where is the data?"},
     "choose_source.placeholder": {
@@ -757,14 +758,10 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "En tabell bak tallet har mistet verdier, så det kan være feil selv om kontrollene stemmer",
         "en": "A table behind the figure has lost values, so it may be wrong even where the checks agree",
     },
-    "check.lost_all": {
-        "nb": "{column} i {table} er nå tom i alle rader, og hadde verdier før",
-        "en": "{column} in {table} is now empty in every row, and had values before",
-    },
-    "check.lost_more": {
-        "nb": "{column} i {table} er nå tom i langt flere rader enn før",
-        "en": "{column} in {table} is now empty in far more rows than before",
-    },
+    "check.lost_all": {"nb": "{column} i {table} er nå tom i alle rader, og hadde verdier før",
+                       "en": "{column} in {table} is now empty in every row, and had values before"},
+    "check.lost_more": {"nb": "{column} i {table} er nå tom i langt flere rader enn før",
+                        "en": "{column} in {table} is now empty in far more rows than before"},
     "check.calculation_changed": {
         "nb": "Beregningen er endret etter at kontrollene ble skrevet. De holder den nye opp mot den gamle",
         "en": "The calculation was changed after the checks were written. They hold the new one against the old",
@@ -980,30 +977,18 @@ COPY: dict[str, dict[str, str]] = {
     "check.rows": {"nb": "{rows|rad|rader}", "en": "{rows|row|rows}"},
     "check.drill_sums_match": {"nb": "Tallene stemmer med radene bak", "en": "The numbers equal the rows behind them"},
     "check.not_row_by_row": {"nb": "ikke kontrollert rad for rad", "en": "not checked row by row"},
-    "check.drill_checked": {
-        "nb": "{rows} av {all} tall er regnet ut på nytt fra radene bak",
-        "en": "{rows} of {all} numbers were worked out again from the rows behind",
-    },
-    "check.drill_all": {
-        "nb": "{rows} tall er regnet ut på nytt fra radene bak. Det er alle",
-        "en": "{rows|number was|numbers were} worked out again from the rows behind. That is all of them",
-    },
-    "check.drill_no_metric": {
-        "nb": "Svaret har ingen kolonne for tallet sitt",
-        "en": "The answer has no column for its figure",
-    },
-    "check.drill_no_column": {
-        "nb": "Radene bak deles på {name}, som svaret ikke har noen kolonne for",
-        "en": "The rows behind are split by {name}, which the answer has no column for",
-    },
-    "check.drill_no_measure": {
-        "nb": "Spørringen for radene bak henter ikke kolonnen den skal summere",
-        "en": "The query for the rows behind does not select the column it adds up",
-    },
-    "check.drill_differs": {
-        "nb": "Svaret har {left} for {where}, men radene bak gir {right}",
-        "en": "The answer has {left} for {where}, but the rows behind it give {right}",
-    },
+    "check.drill_checked": {"nb": "{rows} av {all} tall er regnet ut på nytt fra radene bak",
+                            "en": "{rows} of {all} numbers were worked out again from the rows behind"},
+    "check.drill_all": {"nb": "Alle {rows} tall er regnet ut på nytt fra radene de er laget av",
+                        "en": "All {rows|number was|numbers were} worked out again from the rows they are made of"},
+    "check.drill_no_metric": {"nb": "Svaret har ingen kolonne for tallet sitt",
+                              "en": "The answer has no column for its figure"},
+    "check.drill_no_column": {"nb": "Radene bak deles på {name}, som svaret ikke har noen kolonne for",
+                              "en": "The rows behind are split by {name}, which the answer has no column for"},
+    "check.drill_no_measure": {"nb": "Spørringen for radene bak henter ikke kolonnen den skal summere",
+                               "en": "The query for the rows behind does not select the column it adds up"},
+    "check.drill_differs": {"nb": "Svaret har {left} for {where}, men radene bak gir {right}",
+                            "en": "The answer has {left} for {where}, but the rows behind it give {right}"},
     "check.no_name": {"nb": "rader uten verdi", "en": "rows without a value"},
     "check.the_whole": {"nb": "hele svaret", "en": "all of it"},
     "check.ledger_owed": {"nb": "Saldo på kundefordringer i hovedboken", "en": "The balance of the receivables accounts in the ledger"},
@@ -1016,10 +1001,8 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Alle {all} {unit} samlet: begge gir {value}. Hver for seg er de ikke kontrollert.",
         "en": "All {all} {unit} together: both give {value}. They are not checked one by one.",
     },
-    "check.control_balances": {
-        "nb": "Alle {all} {unit} samlet stemmer. Hver for seg er de ikke kontrollert.",
-        "en": "All {all} {unit} together agree. They are not checked one by one.",
-    },
+    "check.control_balances": {"nb": "Alle {all} {unit} samlet stemmer. Hver for seg er de ikke kontrollert.",
+                               "en": "All {all} {unit} together agree. They are not checked one by one."},
     "check.period_pass": {"nb": "{period}: begge gir {value}.", "en": "{period}: both give {value}."},
     "check.each_period": {
         "nb": "Alle {all} {unit} stemmer hver for seg, {span}.",
@@ -1040,6 +1023,12 @@ COPY: dict[str, dict[str, str]] = {
     "check.warn_both": {
         "nb": "Totalen avviker fra kontrollen med {difference}. Svaret gir {left}, kontrollen gir {right}.",
         "en": "The total differs from the control by {difference}. The answer gives {left}, the control gives {right}.",
+    },
+    "check.warn_one": {
+        "nb": "{period}: svaret gir {left}, kontrollen gir {right}. Forskjellen er {difference}. "
+              "Resten av tiden er de like.",
+        "en": "{period}: the answer gives {left}, the control gives {right}. They differ by {difference}, and agree "
+              "the rest of the time.",
     },
     "check.no_table": {
         "nb": "Tabellen {name} finnes ikke. Kjør oppdateringen på nytt, eller lag svaret på nytt om tabellen er borte for godt.",
@@ -1115,12 +1104,12 @@ COPY: dict[str, dict[str, str]] = {
     "check.sources_some": {"nb": "ikke kontrollert mot alle kildene", "en": "not checked against every source"},
     "links.rows": {"nb": "rader fra {source}", "en": "rows from {source}"},
     "links.finds": {"nb": "treff i {source}", "en": "a match in {source}"},
-    "check.link": {"nb": "Kobling mellom {left} og {right}", "en": "Link between {left} and {right}"},
+    "check.link": {"nb": "Kobling mellom {left} og {right}{rows}", "en": "Link between {left} and {right}{rows}"},
     "check.link_found": {"nb": "{found} av {all} {rows} fant {finds}.", "en": "{found} of {all} {rows} found {finds}."},
-    "check.link_lost": {"nb": "Sum på radene uten treff: {value}.", "en": "Sum of the rows without a match: {value}."},
+    "check.link_lost": {"nb": "Summen{what} på de andre er {value}.", "en": "The sum{what} of the others is {value}."},
     "check.link_back": {
-        "nb": "Motsatt vei har {found} av {all} rader treff.",
-        "en": "The other way, {found} of {all} rows have a match.",
+        "nb": "Av de {all} radene der er {found} i bruk.",
+        "en": "Of the {all} rows there, {found} are in use.",
     },
     "check.empty_part": {"nb": "Alle delene finnes i dataene", "en": "Every part is in the data"},
     "check.part_is_zero": {
@@ -1189,9 +1178,18 @@ COPY: dict[str, dict[str, str]] = {
     "yours.without": {"nb": "Du har ikke tilgang til {tables}, så noe kan mangle i tallene.", "en": "You do not have access to {tables}, so something may be missing from the numbers."},
     "yours.part": {"nb": "Tallene gjelder bare det du har tilgang til.", "en": "The numbers are only of what you have access to."},
     "yours.part_of": {"nb": "Tallene gjelder bare det du har tilgang til. {by}.", "en": "The numbers are only of what you have access to. {by}."},
-    "question_done.files": {"nb": "For den som vedlikeholder havn: {count} filer", "en": "For whoever maintains havn: {count} files"},
-    "question_done.files_commit": {"nb": "For den som vedlikeholder havn: {count} filer, lagret i Git", "en": "For whoever maintains havn: {count} files, saved in Git"},
-    "question_done.files_left": {"nb": "For den som vedlikeholder havn: {count} filer, ikke lagt inn i Git", "en": "For whoever maintains havn: {count} files, not committed to Git"},
+    "question_done.files": {
+        "nb": "Til den som vedlikeholder havn: {count} filer. Du trenger ikke gjøre noe",
+        "en": "For whoever maintains havn: {count} files. There is nothing you need to do",
+    },
+    "question_done.files_commit": {
+        "nb": "Til den som vedlikeholder havn: {count} filer, lagret i Git",
+        "en": "For whoever maintains havn: {count} files, saved in Git",
+    },
+    "question_done.files_left": {
+        "nb": "Til den som vedlikeholder havn: {count} filer, ikke i Git ennå. Du trenger ikke gjøre noe",
+        "en": "For whoever maintains havn: {count} files, not in Git yet. There is nothing you need to do",
+    },
     "question_done.often": {
         "nb": "Alle tall fra {sources} oppdateres {often}.",
         "en": "Every number from {sources} is updated {often}.",
@@ -1289,7 +1287,7 @@ COPY: dict[str, dict[str, str]] = {
     "change.proposing": {"nb": "Finner ut hva som skal endres", "en": "Working out what to change"},
     "task.change": {"nb": "Leser det du skrev, og ser på dashbordet", "en": "Reading what you wrote, and the dashboard"},
     "change.review": {"nb": "Endringer på {title}", "en": "Changes to {title}"},
-    "change.col_tile": {"nb": "Flis", "en": "Tile"},
+    "change.col_tile": {"nb": "Kort", "en": "Card"},
     "change.col_change": {"nb": "Endring", "en": "Change"},
     "change.rest": {"nb": "Resten av dashbordet blir som det er.", "en": "The rest of the dashboard stays as it is."},
     "change.renamed": {"nb": "Dashbordet får navnet «{title}».", "en": "The dashboard is named “{title}”."},
@@ -1334,7 +1332,8 @@ COPY: dict[str, dict[str, str]] = {
     "day.waiting": {"nb": "{amount} er ikke fakturert ennå", "en": "{amount} is not invoiced yet"},
     "day.sold_shop": {"nb": "Salget i nettbutikken {day}: {amount}.", "en": "Sales in the web shop on {day}: {amount}."},
     "day.sold_books": {"nb": "Salget i regnskapet {day}: {amount}.", "en": "Sales in the books on {day}: {amount}."},
-    "open.nameless": {"nb": "Uten navn", "en": "No name"},
+    "open.a_name": {"nb": "navn", "en": "name"},
+    "open.nameless": {"nb": "Uten {what}", "en": "No {what}"},
     "open.against": {"nb": "{when} mot {before}", "en": "{when} against {before}"},
     "open.since": {"nb": "siden {when}", "en": "since {when}"},
     "open.as_of": {"nb": "per {when}", "en": "as of {when}"},
@@ -1414,7 +1413,7 @@ COPY: dict[str, dict[str, str]] = {
     "change.text_added": {"nb": "Legges til: «{text}»", "en": "Is added: “{text}”"},
     "change.text_now": {"nb": "Får ordene «{text}»", "en": "Now says “{text}”"},
     "change.text_tile": {"nb": "Tekst", "en": "Text"},
-    "change.unnamed_tile": {"nb": "Flis uten navn", "en": "Tile without a name"},
+    "change.unnamed_tile": {"nb": "Kort uten navn", "en": "Card without a name"},
     "change.refused": {
         "nb": "Dette kan ikke vises slik du ba om, og blir som før: {titles}.",
         "en": "This cannot be shown the way you asked, and stays as it was: {titles}.",
@@ -1522,8 +1521,8 @@ COPY: dict[str, dict[str, str]] = {
     },
     "problem.run_failed": {"nb": "Kjøringen feilet: {message}", "en": "The run failed: {message}"},
     "problem.gate_timeout": {
-        "nb": "En annen kjøring holdt warehouse opptatt i over fem minutter.",
-        "en": "Another run kept the warehouse busy for more than five minutes.",
+        "nb": "havn var opptatt med noe annet, for eksempel å hente nye tall, i over fem minutter.",
+        "en": "havn was busy with something else, such as fetching new numbers, for more than five minutes.",
     },
     # --- new_export -----------------------------------------------------------
     "export.describe": {"nb": "Hva skal eksporteres?", "en": "What should be exported?"},

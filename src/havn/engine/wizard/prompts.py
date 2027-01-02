@@ -496,7 +496,9 @@ Rules the plan must follow:
     no bronze or landing table holds the amounts, read an existing silver or gold table your models build on; never a
     model of this plan. It must compute a grand total (no dimensions, no grain) independently of your models, over the
     same dates as they hold. strict is true when it must match to the cent, as a sum over the same rows as the model's does;
-    when it is false, a control more than a quarter off still fails. The first metric needs a strict one.
+    when it is false, a control more than a quarter off still fails. The first metric needs a strict one. When the same
+    amounts are booked in another place too, as what is invoiced is on the income accounts of the ledger, that place is
+    one more control with strict false: the reader then hears of it when the two differ.
     metric says which metric of the answer a control is about, the first when it is left out, and a number without a
     control is shown as not checked. of is one of the aggregates in that metric's measure, written the same way, such as
     SUM(revenue), and the control computes that part. A number put together from several sums has them in its measure,

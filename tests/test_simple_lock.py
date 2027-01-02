@@ -167,9 +167,10 @@ def test_the_lock_needs_auth(locked):
 
 
 def test_paths_and_values():
-    for path in ("/simple", "/simple/new/ws_1", "/assets/index-abc.js", "/favicon.svg", "/favicon.ico", "/apple-touch-icon.png"):
+    for path in ("/simple", "/simple/new/ws_1", "/assets/index-abc.js", "/favicon.svg", "/favicon.ico", "/apple-touch-icon.png",
+                 "/api/judgements", "/api/judgements/gold.odd_postings/rules"):
         assert simple_only_may_open(path), path
-    for path in ("/", "/simpleton", "/docs", "/metrics", "/p/abc", "/api/auth/setup", "/assets", "/monaco/x.js"):
+    for path in ("/", "/simpleton", "/docs", "/metrics", "/p/abc", "/api/auth/setup", "/assets", "/monaco/x.js", "/api/judgementsx"):
         assert not simple_only_may_open(path), path
     assert is_simple_only({"attributes": {"simple_only": "True"}})
     for user in (None, {}, {"attributes": None}, {"attributes": {"simple_only": False}}, {"attributes": {"simple_only": "no"}}):

@@ -63,7 +63,7 @@ def test_a_correct_build_passes(conn):
     assert statuses(checks) == {"answer_runs": "pass", "drill_sums_match": "pass", "control_invoices_total": "pass"}
     by_id = {c["id"]: c for c in checks}
     assert by_id["answer_runs"]["detail"] == f"{CUSTOMERS} rows"
-    assert by_id["drill_sums_match"]["detail"].startswith(f"{CUSTOMERS} numbers")
+    assert by_id["drill_sums_match"]["detail"].startswith(f"All {CUSTOMERS} numbers")
     control = by_id["control_invoices_total"]
     assert control["left"] == control["right"] and control["difference"] == "0.00"
     assert failures(checks) == []
@@ -327,7 +327,7 @@ def test_a_ratio_is_recomputed_from_its_rows(ledger):
     checks = reconcile(ledger, plan, build(ledger, plan), seed="ws_1", locale="en")
     assert statuses(checks) == {"answer_runs": "pass", "drill_sums_match": "pass", "control_ledger_margin": "pass"}
     # December has no income: the answer is empty there, and so are its rows.
-    assert next(c for c in checks if c["id"] == "drill_sums_match")["detail"].startswith("12 numbers")
+    assert next(c for c in checks if c["id"] == "drill_sums_match")["detail"].startswith("All 12 numbers")
 
 
 def test_a_ratio_that_is_off_fails(ledger):
@@ -402,9 +402,9 @@ def test_an_answer_over_two_sources_passes(conn):
                                        "round(100 * sum(web_revenue) / sum(revenue), 2) FROM gold.wz_web_share_by_customer").fetchall()
     assert str(share) in got["parts"]["detail"]
     assert "Accounting" in got["sources"]["detail"] and "webshop" in got["sources"]["detail"]
-    assert got["link_1"]["label"] == "Link between webshop and Accounting"
+    assert got["link_1"]["label"] == "Link between webshop and Accounting (ordrer)"
     assert got["link_1"]["detail"].startswith(f"{int(orders) - 3} of {int(orders)} ordrer found en kunde i regnskapet.")
-    assert "Sum of the rows without a match" in got["link_1"]["detail"]
+    assert "of the others is" in got["link_1"]["detail"]
 
 
 def test_rows_that_find_no_partner_are_a_warning(conn):

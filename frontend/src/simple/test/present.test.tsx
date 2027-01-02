@@ -270,7 +270,7 @@ describe("the front page", () => {
     serve(answers({ ...own, period: { ...own.period, id: "all" } }));
     show(<Home />);
     const list = await screen.findByRole("combobox", { name: "Annen periode" });
-    expect(screen.queryByText(/Ditt valg/)).toBeNull();
+    expect(screen.queryByText(/Bare du ser/)).toBeNull();
     await userEvent.selectOptions(list, "Velg periode");
     await waitFor(() => expect(localStorage.getItem(`havn_simple_period_${ID}`)).toBeFalsy());
   });

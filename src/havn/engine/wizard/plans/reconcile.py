@@ -322,7 +322,7 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
                 continue
             far = abs(diff) > FAR_OFF * abs(value or Decimal(0))
             refused = strict or far or apart
-            said = what_differs.said(conn, control, part, None if refused else spec.grain, same_amount,
+            said = what_differs.said(conn, control, part, None if refused else spec.grain or "month", same_amount,
                                      difference=_f(diff), left=_f(total), right=_f(value))
             checks.append(_check(cid, clabel, "fail" if refused else "warn", said,
                                  f"{'the part ' + str(control['of']) if control.get('of') else 'the metric'}"
@@ -661,6 +661,16 @@ def _matched(conn, side: str, other: str, link: dict) -> tuple[int, int, Decimal
     return rows, found, (_dec(lost) or Decimal(0)) if amount else None, share
 
 
+def _summed(amount: str) -> dict[str, str]:
+    """Which column a sum is of, where it is one: 16 says nothing before it is 16 of «hours»."""
+    named = {lo: f" av «{amount}»" if lo == "nb" else f" of “{amount}”" for lo in LOCALES}
+    return named if str(amount).isidentifier() else dict.fromkeys(LOCALES, "")
+
+
+def _in_brackets(words: dict) -> dict[str, str]:
+    return {lo: f" ({x})" if x else "" for lo, x in words.items()}
+
+
 def _link_check(conn, i: int, link: dict, sources: SourceMap | None) -> dict:
     """How many of the left table's rows found a partner in the right one, and the other way round.
 
@@ -671,8 +681,10 @@ def _link_check(conn, i: int, link: dict, sources: SourceMap | None) -> dict:
         key = sources.source_of.get(table.lower()) if sources else None
         return sources.name(key, locale) if sources and key else table.split(".", 1)[-1]
 
-    label = _t("check.link", left={lo: name(link["left"], lo) for lo in LOCALES},
-               right={lo: name(link["right"], lo) for lo in LOCALES})
+    of = {k: {lo: pick(link.get(k), lo) for lo in LOCALES} for k in ("rows", "finds")}
+    # Two links between the same two places are about different rows, and the name says which.
+    label = _t("check.link", rows=_in_brackets(of["rows"]), **{side: {lo: name(link[side], lo) for lo in LOCALES}
+                                                               for side in ("left", "right")})
     try:
         rows, found, lost, share = _matched(conn, "left", "right", link)
         others, other_found, other_lost, _ = _matched(conn, "right", "left", link)
@@ -681,13 +693,13 @@ def _link_check(conn, i: int, link: dict, sources: SourceMap | None) -> dict:
     share = min(share, Decimal(found) / rows if rows else Decimal(0))
     number = {k: _f(Decimal(v)) for k, v in {"rows": rows, "found": found, "others": others, "back": other_found}.items()}
     parts = [_t("check.link_found", all=number["rows"], found=number["found"],
-                rows={lo: pick(link.get("rows"), lo) for lo in LOCALES},
-                finds={lo: pick(link.get("finds"), lo) for lo in LOCALES})]
+                **of)]
     if lost:
-        parts.append(_t("check.link_lost", value=_f(lost)))
-    parts.append(_t("check.link_back", found=number["back"], all=number["others"]))
+        parts.append(_t("check.link_lost", value=_f(lost), what=_summed(link["left_amount"])))
+    # That all of them are in use goes without saying.
+    parts += [_t("check.link_back", found=number["back"], all=number["others"])] * (other_found < others)
     if other_lost:
-        parts.append(_t("check.link_lost", value=_f(other_lost)))
+        parts.append(_t("check.link_lost", value=_f(other_lost), what=_summed(link["right_amount"])))
     status = "fail" if not found else "pass" if share >= LINK_SHARE else "warn"
     missing = {"missing": rows - found} if status == "pass" and found < rows else {}
     return _check(f"link_{i + 1}", label, status, {lo: " ".join(p[lo] for p in parts) for lo in LOCALES},

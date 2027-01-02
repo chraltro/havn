@@ -27,8 +27,8 @@ def test_a_sale_with_no_invoice_is_said_with_its_month_and_hides_nothing():
     found = _checks("UNION ALL SELECT 3000, DATE '2026-03-10', -50.00")
     assert found["control_invoiced"]["status"] == "pass"
     ledger = found["control_ledger_revenue"]
-    assert ledger["status"] == "warn" and "med −50,00" in ledger["detail"]
-    assert "Forskjellen er i mars 2026. Regnskapet har da salg som er ført uten faktura" in ledger["detail"]
+    assert ledger["status"] == "warn" and "Mars 2026: svaret gir" in ledger["detail"]
+    assert "Forskjellen er 50,00. Resten av tiden er de like. Regnskapet har da salg som er ført uten faktura" in ledger["detail"]
 
 
 def test_books_that_lack_a_third_of_the_sales_are_not_an_answer():

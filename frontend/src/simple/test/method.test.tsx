@@ -99,11 +99,18 @@ describe("the list of checks", () => {
     expect(screen.getByText(/1 kontroll stemmer, 2 kontroller har en merknad/)).toBeInTheDocument();
   });
 
+  it("does not say what stands in the open once more in the list under it", async () => {
+    show(<ChecksSummary checks={[{ id: "a", label: "Salg", status: "fail", detail: "Totalen avviker" }, { id: "b", label: "Timer", status: "pass" }]} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: /stemmer/ }));
+    expect(screen.getAllByText("Salg")).toHaveLength(1);
+    expect(screen.getByText("Timer")).toBeInTheDocument();
+  });
+
   it("does not say that all is well without a word of the rows that found no match", () => {
     const link = { id: "link_1", label: "Kobling", status: "pass" as const, missing: 3 };
     const sales = { id: "a", label: "Salg", status: "pass" as const };
-    expect(checksSummary("nb", [sales, link], [])).toBe("Alle 2 kontroller stemmer. 3 rader uten treff.");
-    expect(checksSummary("nb", [sales, link, { ...sales, status: "warn" }], [])).toBe("2 kontroller stemmer, 1 kontroll har en merknad, 3 rader uten treff.");
+    expect(checksSummary("nb", [sales, link], [])).toBe("Alle 2 kontroller stemmer. 3 rader står igjen uten det de hører til.");
+    expect(checksSummary("nb", [sales, link, { ...sales, status: "warn" }], [])).toBe("2 kontroller stemmer, 1 kontroll har en merknad, 3 rader står igjen uten det de hører til.");
     expect(checksSummary("nb", [sales], [])).toBe("Kontrollen stemmer.");
   });
 
@@ -118,7 +125,7 @@ describe("the list of checks", () => {
       />,
     );
     const lines = screen.getAllByRole("listitem").map((li) => li.textContent);
-    expect(lines).toEqual(["Per drillSalg stemmer med kilden. Frakt er ikke kontrollert", "Kobling3 mangler1 016 av 1 019 rader fant treff.", "SalgStemmer"]);
+    expect(lines).toEqual(["Per drillSalg stemmer med kilden. Frakt er ikke kontrollert", "Kobling3 står igjen1 016 av 1 019 rader fant treff.", "SalgStemmer"]);
   });
 });
 

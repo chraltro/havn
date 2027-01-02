@@ -53,6 +53,7 @@ from havn.engine.wizard.flows.question.shared import (
     remember_names,
     sources_behind,
 )
+from havn.engine.wizard.flows.question.stays import let_go
 from havn.engine.wizard.llm import InvalidModelOutput
 from havn.engine.wizard.numbers import compare, hidden, statement
 from havn.engine.wizard.numbers.coverage import named
@@ -75,11 +76,10 @@ def version_now(ctx: Ctx) -> dict:
 def _new_version(ctx: Ctx, plan: dict, source: str) -> None:
     """Make ``plan`` the one being worked on. An answer that was built stands behind it until this one is confirmed."""
     if ctx.data.get("built"):
-        older = (ctx.data.get("before") or {}).get("build")
+        older = ctx.data.get("before")
         ctx.data["before"] = version_now(ctx)
-        if older:
-            with files_lock:
-                undo_files(ctx, older)
+        with files_lock:
+            let_go(ctx, older, undo_files)
         ctx.data["build"] = None
     feedback = list(ctx.data.get("feedback") or [])
     if ctx.data.get("mode") == "change" and ctx.data.get("change"):

@@ -39,8 +39,9 @@ LISTED = 5
 #: A stretch that began longer ago than this is told by its month, and else by its day.
 _MONTHS_SAID = 62
 
-#: "Per week", "hver måned", "daily": the question is about each of them.
-_EACH = {grain: re.compile(rf"\b(?:per|pr\.?|hver|hvert|each|every|by)\s+(?:{names})\b|\b(?:{every})\b", re.IGNORECASE)
+#: "Per week", "hver måned", "month for month", "daily": the question is about each of them.
+_EACH = {grain: re.compile(rf"\b(?:per|pr\.?|hver|hvert|each|every|by)\s+(?:{names})\b|"
+                          rf"\b(?:{names}) (?:for|by|etter|after) (?:{names})\b|\b(?:{every})\b", re.IGNORECASE)
          for grain, names, every in (
              ("day", "dag|day", "daglig|daily"), ("week", "uke|week", "ukentlig|weekly"),
              ("month", "måned|mnd|month", "månedlig|månedsvis|monthly"),
@@ -265,7 +266,7 @@ def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, 
     if not asked and len(listed) == LISTED + 1:
         count += 1
     shown, left = listed[:count], listed[count:]
-    missing = t("open.nameless", locale)
+    missing = t("open.nameless", locale, what=column_labels(answer, locale).get(dim, t("open.a_name", locale)).lower())
     beside = [r[value] for r in shown]
 
     def short(v: Any) -> str:
@@ -282,7 +283,9 @@ def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, 
         # What is taken from the whole counts the names that may not be shown as well.
         total = Decimal(str(whole)) if whole is not None else sum((Decimal(str(r[value])) for r in held), Decimal(0))
         rest = total - sum((Decimal(str(r[value])) for r in shown), Decimal(0))
-        out["total"] = t("open.sum_all", locale, count=len(held) + more, total=short(total))
+        # A line for what has no customer is none of the customers.
+        nameless = any(r[label] is None for r in held)
+        out["total"] = t("open.sum" if nameless else "open.sum_all", locale, count=len(held) + more, total=short(total))
         out["rest"] = t("open.rest_sum", locale, count=others, rest=amount(rest, unit, locale, amounts),
                         total=short(total))
     elif adds and len(shown) > 1:

@@ -16,7 +16,7 @@ ATTRIBUTE = "simple_only"
 
 _PATHS = frozenset({
     "/simple", "/favicon.svg", "/favicon.ico", "/apple-touch-icon.png", "/logo.svg",
-    "/api/auth/login", "/api/auth/me", "/api/auth/status", "/api/health", "/odata",
+    "/api/auth/login", "/api/auth/me", "/api/auth/status", "/api/health", "/odata", "/api/judgements",
     # That the numbers are from a backup somebody went back to is told to everybody.
     "/api/backup/restored",
 })
@@ -26,6 +26,9 @@ _PREFIXES = (
     # only read, through the query layer, and havn's own tables stay closed
     # to such a user there (Viewer.sees_internal).
     "/api/bi/", "/odata/",
+    # The rows that wait for a judgement are a page of the simple view too. Each of these asks for its own permission,
+    # and only names rows and columns: none takes SQL.
+    "/api/judgements/",
     # Someone signed in may open a public dashboard link, as anyone else can. The
     # routes themselves refuse such a user a link that needs an account.
     "/api/published/",

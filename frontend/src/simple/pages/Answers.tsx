@@ -18,8 +18,8 @@ export default function Answers() {
   const loose = open.filter((a) => a.text && !a.kept);
   const conversation = (id: string) => `/simple/new/${encodeURIComponent(id)}`;
   const saved = [
-    ...data.answers.map((a) => ({ href: `/simple/a/${encodeURIComponent(a.slug)}`, title: a.title, at: a.updated_at })),
-    ...open.filter((a) => a.kept).map((a) => ({ href: conversation(a.id!), title: a.text ?? t(a.private ? "recent.private" : "recent.nameless"), at: a.at })),
+    ...data.answers.map((a) => ({ href: `/simple/a/${encodeURIComponent(a.slug)}`, title: a.title, at: a.updated_at, loaded: true })),
+    ...open.filter((a) => a.kept).map((a) => ({ href: conversation(a.id!), title: a.text ?? t(a.private ? "recent.private" : "recent.nameless"), at: a.at, loaded: false })),
   ];
   // With none in words among them they stand in the order the server gives them.
   if (saved.length > data.answers.length) saved.sort((a, b) => Date.parse(b.at ?? "") - Date.parse(a.at ?? "") || 0);
@@ -33,7 +33,7 @@ export default function Answers() {
               <Link className="sv-textlink" href={a.href}>
                 {a.title}
               </Link>
-              {a.at && <span className="sv-small">{when(locale, a.at)}</span>}
+              {a.at && <span className="sv-small">{a.loaded ? t("answers.loaded", { when: when(locale, a.at) }) : when(locale, a.at)}</span>}
             </li>
           ))}
         </ul>

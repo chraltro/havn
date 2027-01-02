@@ -3,7 +3,7 @@ import { useCopy } from "../context";
 import { cell, decimals, headingOf, isNumeric, isTime, whole } from "../format";
 import { found, grouping, groups, pressed, sorted, sumsOf, totalOf, type Order } from "../rowsOf";
 import { roundsApart } from "../roundingNote";
-import { columnLabel, type StringId } from "../strings";
+import { columnLabel, noName, type StringId } from "../strings";
 import type { ChartConfig } from "../../charts/types";
 import { usePrinting } from "../../charts/usePrinting";
 import type { Chart, Locale, Table } from "../types";
@@ -286,7 +286,7 @@ export default function DataTable({ table: given, label, hiddenWords = "table.hi
                       >
                         {text === "" && (row[j] === null || row[j] === undefined) ? (
                           // A name that is missing is said, and else what is empty is empty.
-                          <span className={j === named || names(j) ? "sv-none" : "sv-sr"}>{t("value.none")}</span>
+                          <span className={j === named || names(j) ? "sv-none" : "sv-sr"}>{(j === named || names(j)) && !isTime(c) ? noName(locale, c.name, c.label) : t("value.none")}</span>
                         ) : onOpen && canOpen?.(row, c.name) ? (
                           <button
                             type="button"
@@ -317,7 +317,7 @@ export default function DataTable({ table: given, label, hiddenWords = "table.hi
                   <tr className="sv-subtotal">
                     {columns.map((c, j) => !same.includes(j) && (
                       <td key={c.name} className={classOf(c.type, j)}>
-                        {adds(j) ? say(sumIn(group.rows, j), j) : j === named && t("table.sum_in", { group: cell(locale, group.rows[0][by!], columns[by!], 0) || t("value.none") })}
+                        {adds(j) ? say(sumIn(group.rows, j), j) : j === named && t("table.sum_in", { group: cell(locale, group.rows[0][by!], columns[by!], 0) || noName(locale, columns[by!].name, columns[by!].label) })}
                       </td>
                     ))}
                   </tr>
